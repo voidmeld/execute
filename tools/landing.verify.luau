@@ -126,6 +126,26 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+		test.it("recognizes the physical checkout root and excludes neighboring sessions", function()
+			local source = Peers.source({ helpers = { "^worker " }, resources = {} }, "/work", 3, function()
+				return "3 1 S Fri Nov 27 01:02:03 2026 coordinator\n"
+					.. "4 1 S Fri Nov 27 01:02:03 2026 worker local\n"
+					.. "5 1 S Fri Nov 27 01:02:03 2026 worker neighbor\n"
+					.. "6 1 S Fri Nov 27 01:02:03 2026 worker physical\n"
+			end, function(pid)
+				return if pid == 4 then "/work/a" elseif pid == 5 then "/workers/b" else "/physical/c"
+			end, function()
+				return nil, nil
+			end, function()
+				error("unexpected signal")
+			end, "/physical")
+			test.expect(source.helpers()):toEqual({ a = true, c = true })
+			local peers = source.processes()
+			test.expect(#peers):toBe(2)
+			for _, peer in peers do
+				test.expect(peer.pid == 4 or peer.pid == 6):toBeTruthy()
+			end
+		end)
 		test.it("resumes acquired peers in reverse order after a failed check", function()
 			local order: { number } = {}
 			local ok = pcall(function()

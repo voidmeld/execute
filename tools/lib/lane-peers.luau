@@ -35,7 +35,8 @@ function Peers.source(
 	signal: (number, string) -> boolean,
 	physicalRoot: string?
 ): Inventory
-	local physical = physicalRoot or worktrees
+	local logical = worktrees:gsub("/+$", "") .. "/"
+	local physical = (physicalRoot or worktrees):gsub("/+$", "") .. "/"
 	local starts: { [number]: string } = {}
 	local function census(): ({ Peer }, { [string]: boolean })
 		local helpers: { [string]: boolean } = {}
@@ -77,14 +78,14 @@ function Peers.source(
 			else
 				local path = (if policy.checkoutArgument then command:match(assert(policy.checkoutArgument)) else nil)
 					or cwd(pid)
-				local prefix = if path and path:sub(1, #physical) == physical then physical else worktrees
+				local prefix = if path and path:sub(1, #physical) == physical then physical else logical
 				if path and path:sub(1, #prefix) == prefix then
 					local name = path:sub(#prefix + 1):match("^([^/]+)")
 					if name then
 						helpers[name] = true
-					end
-					if not excluded[pid] then
-						owners[pid] = command
+						if not excluded[pid] then
+							owners[pid] = command
+						end
 					end
 				end
 			end
