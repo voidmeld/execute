@@ -10,6 +10,7 @@ local Lanes = require("../../extensions/luau/lanes")
 
 export type Harness = {
 	engine: string,
+	command: string?,
 	model: string,
 	args: (string, string, string) -> { string },
 	reportOnStdout: boolean,
@@ -424,13 +425,16 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			local harness = deps.primary
 			local executable: string? = nil
 			if secondary and not deadline and deps.now() >= untilTime then
-				executable = deps.executable(secondary.engine)
+				executable = deps.executable(secondary.command or secondary.engine)
 				if executable then
 					harness = secondary
 				end
 			end
 			local binary = executable
-				or assert(deps.executable(deps.primary.engine), "missing primary harness " .. deps.primary.engine)
+				or assert(
+					deps.executable(deps.primary.command or deps.primary.engine),
+					"missing primary harness " .. deps.primary.engine
+				)
 			local run = launch(policy, repo, trees, root, brief, harness, binary, deadline, deps)
 			table.insert(runs, run)
 			saveRuns(root, runs)
@@ -450,6 +454,14 @@ function Queue.action(argv: { string }): string
 end
 
 function Queue.run(policy: Policy, action: string, repo: string, trees: string, deps: Deps)
+	local secondary = deps.secondary
+	assert(deps.primary.engine:match("^[%w][%w_%.%-]*$"), "expected a primary harness name")
+	if secondary then
+		assert(
+			secondary.engine:match("^[%w][%w_%.%-]*$") and secondary.engine ~= deps.primary.engine,
+			"expected a distinct secondary harness name"
+		)
+	end
 	assert(policy.resource:match("^[%w_]+$"), "invalid brief resource header")
 	for _, seconds in policy.caps do
 		assert(seconds > 0 and seconds < math.huge, "expected a positive lane cap")

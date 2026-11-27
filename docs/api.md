@@ -653,7 +653,19 @@ Failures remain in the results ledger. A recovered in-flight entry requires revi
 Set `retireAfterRelease` to keep the worktree until release succeeds. Configure an optional backlog file
 for line union, a JSON timing file with a `files` map and optional locator-to-path function, and an evidence
 directory. Evidence conflicts can be untracked only if Git confirms that exact path is ignored.
+Execute removes the conflicting files from Git and the worktree. Other evidence files remain available for review.
 Other conflicts abort the rebase and retain the lane. The check callback can validate a complete result.
+
+Build `landing.Policy` from these five functions.
+
+| Function | Return value |
+| --- | --- |
+| `config(home, lane, reason)` | A `Lanes.Landing`. For ordinary landings, set `release` to `{"git", "merge", "--ff-only"}` to advance the primary checkout. For a release reason, supply the publication command. Execute appends the reviewed commit. |
+| `lock(repo)` | The shared landing and direct-push lock path. |
+| `queue(repo)` | The queue directory, also used by the tick at `stateDir/land-queue`. |
+| `commands(config)` | The result of `land-host.new` with the project's command timeouts, diagnostic summary, release-in-progress probe and release log path. |
+| `peers(config)` | An inventory of the processes this coordinator owns. Add a `pool` when checks share machine-wide slots. |
+
 
 `lane-peers.real(policy, worktrees)` inventories matching helpers and configured resource processes.
 Supply process patterns for resources owned by the operation and helpers under the worktree root.
@@ -679,6 +691,14 @@ New lanes use the primary until reset. A completed report, unrelated failure or 
 a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
 interval. It accepts relative delays, epoch resets and local clock hints.
 
+For a local command, construct the standard host with `lane-operations.host`. Supply `primary`,
+`secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
+The host launches each worker in its own worktree, passes the brief on stdin, and monitors the report.
+Give each harness a stable `engine` name for the ledger. Set `command` when its executable differs from that
+name, for example an absolute path. A harness argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
+harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
+`legacyHarness` identifies the launcher used by existing seven-column run ledgers.
+
 ## Machine-wide check slots and journal retention
 
 Point every checkout at one host directory and configure the same positive slot count.
@@ -695,10 +715,3 @@ sibling. Pin active source IDs and evidence paths across channels. Unrecognized,
 groups are held. Removal requires enough successful versions to establish a cutoff and removes each
 publication proof last for interruption recovery. A dry run returns the same file and byte counts without
 writing history or removing files. Pass a completed ID only after promotion succeeds.
-
-For a local command, construct the standard host with `lane-operations.host`. Supply `primary`,
-`secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
-The host launches each worker in its own worktree, passes the brief on stdin, and monitors the report.
-A harness argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
-harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
-`legacyHarness` identifies the launcher used by existing seven-column run ledgers.
