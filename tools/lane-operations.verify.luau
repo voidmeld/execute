@@ -4,11 +4,55 @@ local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Queue = require("./lib/lane-operations")
+local LandQueue = require("./lib/land-queue")
+local task = require("@std/task")
 local quota = require("./lib/lane-quota")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("configured lane operations", function()
+		test.it("starts the configured landing after its durable owner is recorded", function()
+			Temporary.run(Temporary.root(), "landing-host", function(dir)
+				local worker: Queue.Harness = {
+					engine = "native",
+					model = "default",
+					reportOnStdout = true,
+					args = function()
+						return {}
+					end,
+					exhaustedUntil = function()
+						return nil
+					end,
+				}
+				local host = Queue.host({
+					primary = worker,
+					peers = { helpers = {}, resources = {} },
+					executable = function()
+						return nil
+					end,
+					landCommand = {
+						"/bin/sh",
+						"-c",
+						[[test "$1" = -- && test "$3" = 'ready $ (now)' && printf 'LANDED %s abc123\n' "$2"]],
+						"fixture",
+					},
+				})
+				LandQueue.enqueue(dir, "ready", "ready $ (now)")
+				local message = ""
+				local deadline = os.clock() + 15
+				while message == "" do
+					LandQueue.drain(dir, dir, host.land, function(line)
+						message = line
+					end, host.identity)
+					assert(os.clock() < deadline, "detached landing did not complete")
+					task.wait(0.05)
+				end
+				test.expect(message):toContain("LANDED ready abc123")
+				test.expect(LandQueue.held(dir).ready):toBeFalsy()
+				return true
+			end)
+		end)
+
 		test.it("keeps a reset printed for the current local minute on the same day", function()
 			local reset = 1795788000
 			local detect = quota({ "^capacity reached" }, {}, 3600)

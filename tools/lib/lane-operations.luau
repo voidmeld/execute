@@ -335,7 +335,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		saveRuns(root, runs)
 	end
 	if action ~= "status" then
-		local failed = LandQueue.failed(root .. "/land-queue")
+		local held = LandQueue.held(root .. "/land-queue")
 		deps.hygiene({
 			repo = repo,
 			trunk = policy.main,
@@ -349,7 +349,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			extraManagedRoots = policy.extraManagedRoots,
 			dryRun = not tick,
 		}, function(name)
-			return known[name] == true or resumes[name] ~= nil or failed[name] == true
+			return known[name] == true or resumes[name] ~= nil or held[name] == true
 		end, deps.print)
 		if not tick then
 			return
@@ -477,7 +477,7 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 	local lock = root .. "/tick.lock"
 	fs.createDirectory(lock)
 	local ok, problem = pcall(function()
-		LandQueue.drain(root .. "/land-queue", repo, deps.land, deps.print)
+		LandQueue.drain(root .. "/land-queue", repo, deps.land, deps.print, deps.identity)
 		cycle(policy, repo, trees, root, action, deps)
 	end)
 	local starting = Files.readFile(lock .. "/starting")
@@ -523,24 +523,36 @@ function Queue.host(config: HostConfig): Deps
 			assert(result.ok, argv[1] .. ": " .. result.stderr)
 			return result.stdout
 		end,
-		land = function(repo, lane, reason)
-			local argv = table.clone(config.landCommand)
+		land = function(repo, lane, reason, output)
+			local argv = {
+				"/bin/sh",
+				"-c",
+				'log=$1; shift; nohup "$@" </dev/null >"$log" 2>&1 & echo $!',
+				"landing",
+				output,
+				"/bin/sh",
+				"-c",
+				[[
+base=${1%.log}; shift
+while test -f "$base.running"; do
+	if test -f "$base.pid" && read -r owner <"$base.pid" && test "$owner" = "$$"; then
+		exec "$@"
+	fi
+	sleep 0.1
+done
+]],
+				"landing",
+				output,
+			}
+			table.move(config.landCommand, 1, #config.landCommand, #argv + 1, argv)
 			table.insert(argv, "--")
 			table.insert(argv, lane)
 			if reason then
 				table.insert(argv, reason)
 			end
 			local result = capture(argv, { cwd = repo })
-			if not result.ok then
-				local _, at = result.stdout:find("FAIL " .. lane .. ": ", 1, true)
-				error(
-					if at then result.stdout:sub(at + 1) else "land exited " .. result.exitcode .. ": " .. result.stderr,
-					0
-				)
-			end
-			local landed, commit = result.stdout:match("LANDED (%S+) (%x+)%s*$")
-			assert(landed == lane and commit, "missing landed commit for " .. lane)
-			return commit
+			assert(result.ok, result.stderr)
+			return LaneProcess.parsePid(result.stdout:match("^%s*(%d+)%s*$") or "")
 		end,
 	}
 end

@@ -39,6 +39,40 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it("keeps one detached landing active and preserves the release boundary across ticks", function()
+			Temporary.run(Temporary.root(), "detached-landing", function(dir)
+				local first = Queue.enqueue(dir, "first", "approved")
+				local second = Queue.enqueue(dir, "second")
+				local calls: { string } = {}
+				local owner: string? = "original"
+				local function tick()
+					Queue.drain(dir, dir, function(_, lane, reason)
+						table.insert(calls, lane .. "/" .. (reason or ""))
+						owner = lane
+						return 77
+					end, function() end, function()
+						return owner
+					end)
+				end
+				tick()
+				Queue.enqueue(dir, "next", "next release")
+				local path = dir .. "/" .. first:gsub("%.txt$", ".log")
+				fs.writeStringToFile(path, "LANDED first abcdef\n")
+				tick()
+				test.expect(calls):toEqual({ "first/" })
+				test.expect(Queue.held(dir).second):toBeTruthy()
+				owner = "recycled"
+				tick()
+				test.expect(calls):toEqual({ "first/", "second/approved" })
+				fs.writeStringToFile(dir .. "/" .. second:gsub("%.txt$", ".log"), "FAIL second: check failed\n")
+				owner = nil
+				tick()
+				test.expect(Queue.failed(dir).second):toBeTruthy()
+				tick()
+				test.expect(calls):toEqual({ "first/", "second/approved", "next/next release" })
+				return true
+			end)
+		end)
 		test.it("drops only ignored evidence from the index and refuses mixed conflicts before writing", function()
 			Temporary.run(Temporary.root(), "evidence", function(dir)
 				local function run(argv: { string }): process.ProcessResult

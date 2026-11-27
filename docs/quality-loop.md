@@ -64,6 +64,7 @@ usable. Resolve stalls and cap overruns, then review the reported commits and ev
 still exist. Refill from the highest open owner items.
 
 Enqueue reviewed lanes in order. Put the batch's user-facing release reason on its last entry. One
-consumer drains that snapshot serially and asks for one release on the final landing. Entries arriving
+consumer drains that snapshot serially and asks for one release on the final landing. Keep servicing
+worker reports and dispatch while the landing runs. Entries arriving
 during the drain belong to the next batch. Inspect every failure, including interrupted landings, before
 requeueing. Land or explicitly discard idle work. Report verified releases and decisions requiring the owner.
