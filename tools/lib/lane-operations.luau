@@ -206,6 +206,7 @@ local function launch(
 	root: string,
 	brief: Brief,
 	harness: Harness,
+	executable: string,
 	deadline: number?,
 	deps: Deps
 ): Run
@@ -213,7 +214,6 @@ local function launch(
 	local tree = trees .. "/" .. name
 	local base = root .. "/reports/" .. name
 	local report = base .. ".txt"
-	local executable = assert(deps.executable(harness.engine), "missing harness " .. harness.engine)
 	local input = brief.brief
 	if deadline then
 		assert(fs.exists(tree), "missing worktree for continuation: " .. tree)
@@ -421,13 +421,17 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
 		if eligible and (not brief.resource or selected[brief.name]) then
-			local harness = if secondary
-					and not deadline
-					and deps.now() >= untilTime
-					and deps.executable(secondary.engine)
-				then secondary
-				else deps.primary
-			local run = launch(policy, repo, trees, root, brief, harness, deadline, deps)
+			local harness = deps.primary
+			local executable: string? = nil
+			if secondary and not deadline and deps.now() >= untilTime then
+				executable = deps.executable(secondary.engine)
+				if executable then
+					harness = secondary
+				end
+			end
+			local binary = executable
+				or assert(deps.executable(deps.primary.engine), "missing primary harness " .. deps.primary.engine)
+			local run = launch(policy, repo, trees, root, brief, harness, binary, deadline, deps)
 			table.insert(runs, run)
 			saveRuns(root, runs)
 			fs.remove(root .. "/tick.lock/starting")

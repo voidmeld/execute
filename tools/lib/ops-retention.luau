@@ -65,12 +65,8 @@ local function history<T>(policy: Policy<T>, root: string, completed: string?): 
 		assert(policy.valid(id) and not table.find(recent, id) and #recent < policy.keep, "invalid history at " .. path)
 		table.insert(recent, id)
 	end
-	if completed then
+	if completed and not table.find(recent, completed) then
 		assert(policy.valid(completed), "invalid completed release")
-		local previous = table.find(recent, completed)
-		if previous then
-			table.remove(recent, previous)
-		end
 		table.insert(recent, 1, completed)
 		recent[policy.keep + 1] = nil
 		Files.writeFile(path, table.concat(recent, "\n") .. "\n")

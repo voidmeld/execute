@@ -28,7 +28,7 @@ function Slots.priority(trunk: string, releaseTrees: string, requested: boolean)
 		"HEAD",
 	})
 	assert(git.ok, git.stderr)
-	local common, checkout, branch = git.stdout:gsub("\\\\", "/"):match("^([^\r\n]+)[\r\n]+([^\r\n]+)[\r\n]+([^\r\n]+)")
+	local common, checkout, branch = git.stdout:gsub("\\", "/"):match("^([^\r\n]+)[\r\n]+([^\r\n]+)[\r\n]+([^\r\n]+)")
 	assert(common and checkout and branch, "cannot identify check checkout")
 	if common == checkout .. "/.git" then
 		return branch == trunk

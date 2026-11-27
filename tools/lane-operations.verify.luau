@@ -96,6 +96,16 @@ return function(suite: Verify.Harness)
 				tick()
 				test.expect(starts[5]):toBe("e/extra-model")
 				test.expect(fs.readFileToString(root .. "/runs.tsv")):toContain("\tover the cap\tnative")
+				deps.executable = function(name)
+					return if name == "native" then name else nil
+				end
+				brief("f", "no")
+				tick()
+				test.expect(starts[6]):toBe("f/native-model")
+				deps.secondary = nil
+				brief("g", "no")
+				tick()
+				test.expect(starts[7]):toBe("g/native-model")
 				return true
 			end)
 		end)

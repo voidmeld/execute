@@ -47,7 +47,7 @@ because shared checks time out during integration.
 
 ## Landing discipline
 
-- Land each lane as soon as it reports. A finished lane that sits unlanded is lost throughput.
+- Review each lane when it reports and enqueue the accepted commits in the current batch.
 - Watch reports by change, not by first sight, so a rewritten report is noticed.
 - Make no direct pushes to the trunk while a landing runs; queue them behind it.
 - After resolving a merge conflict, run the checks that each side's change relied on.
