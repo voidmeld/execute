@@ -17,11 +17,13 @@ local function mkdir(path: string)
 	assert(ok or fs.type(path) == "dir", tostring(err))
 end
 
+export type Reserve = (string, number?) -> string
+
 function Slots.withRun<T>(
 	root: string,
 	priority: boolean,
 	limit: number,
-	work: ((string) -> string) -> T,
+	work: (Reserve) -> T,
 	identity: Lock.Identity?,
 	waitForSlot: ((number) -> ())?
 ): T
@@ -31,11 +33,24 @@ function Slots.withRun<T>(
 	mkdir(priorities)
 	local id = owner(identity)
 	local request = id .. "." .. Files.unique()
+	for _, entry in fs.listDirectory(root) do
+		local pending = entry.name:match("^pending%-(.+)$")
+		if pending and entry.type == "dir" and not Lock.alive(pending, identity) then
+			local path = root .. "/" .. entry.name
+			local options: fs.RemoveDirectoryOptions = { recursive = true }
+			local ok, err = pcall(fs.removeDirectory, path, options)
+			assert(ok or not fs.exists(path), tostring(err))
+		end
+	end
 	if priority then
 		fs.writeStringToFile(priorities .. "/" .. request, "")
 	end
-	local function reserve(shard: string): string
+	local function reserve(shard: string, onlySlot: number?): string
 		assert(shard:match("^[%w_%-]+$"), "invalid worker name")
+		assert(
+			not onlySlot or (onlySlot >= 1 and onlySlot <= limit and onlySlot % 1 == 0),
+			"slot outside configured limit"
+		)
 		local marker = id .. "." .. shard .. "-" .. Files.unique()
 		local staging = root .. "/pending-" .. marker
 		fs.createDirectory(staging)
@@ -43,7 +58,7 @@ function Slots.withRun<T>(
 		local poll = 0.1
 		while true do
 			if priority or not Lock.occupied(priorities, identity) then
-				for slot = 1, limit do
+				for slot = onlySlot or 1, onlySlot or limit do
 					local name = "slot-" .. slot
 					local path = root .. "/" .. name
 					if Lock.tryTake(staging, path, identity) then
@@ -101,4 +116,21 @@ function Slots.release(root: string, ticket: string)
 	end
 end
 
+export type Pool = { directory: string, limit: number, identity: Lock.Identity? }
+function Slots.drainBeforePause<T>(pool: Pool, pause: () -> (), work: () -> T): T
+	return Slots.withRun(pool.directory, true, pool.limit, function(reserve)
+		local held: { string } = {}
+		local ok, err = pcall(function()
+			for slot = 1, pool.limit do
+				table.insert(held, reserve("pause", slot))
+			end
+			pause()
+		end)
+		for _, ticket in held do
+			Slots.release(pool.directory, ticket)
+		end
+		assert(ok, tostring(err))
+		return work()
+	end, pool.identity)
+end
 return Slots

@@ -1,5 +1,7 @@
 --!strict
 local fs = require("@std/fs")
+local system = require("@std/system")
+local Files = require("./ops-files")
 local json = require("@std/json")
 local process = require("@std/process")
 
@@ -45,26 +47,34 @@ local function resolveBacklog(
 )
 	local ours, theirs = stages["2"], stages["3"]
 	if ours and theirs then
-		local width = 7
-		for _, blob in { ours, theirs } do
-			for marks in git("cat-file", "blob", blob):gmatch("[<=>]+") do
-				width = math.max(width, #marks + 1)
+		local scratch = tostring(system.tmpdir()) .. "/execute-merge-" .. Files.unique()
+		fs.createDirectory(scratch)
+		local ok, result = pcall(function()
+			local width = 7
+			for stage, name in { "base", "ours", "theirs" } do
+				local blob = stages[tostring(stage)]
+				local bytes = if blob then git("cat-file", "blob", blob) else ""
+				for marks in bytes:gmatch("[<=>]+") do
+					width = math.max(width, #marks + 1)
+				end
+				fs.writeStringToFile(scratch .. "/" .. name, bytes)
 			end
-		end
-		local base = stages["1"] or assert(git("hash-object", "-w", "/dev/null"):match("^%x+"))
-		local merged = run({
-			"git",
-			"-c",
-			"merge.conflictStyle=merge",
-			"merge-file",
-			"--object-id",
-			"--stdout",
-			"--marker-size=" .. width,
-			ours,
-			base,
-			theirs,
-		})
-		fs.writeStringToFile(cwd .. "/" .. path, unionHunks(path, merged, width))
+			local merged = run({
+				"git",
+				"-c",
+				"merge.conflictStyle=merge",
+				"merge-file",
+				"--stdout",
+				"--marker-size=" .. width,
+				scratch .. "/ours",
+				scratch .. "/base",
+				scratch .. "/theirs",
+			})
+			return unionHunks(path, merged, width)
+		end)
+		fs.removeDirectory(scratch, { recursive = true })
+		assert(ok, tostring(result))
+		fs.writeStringToFile(cwd .. "/" .. path, result)
 	else
 		git("checkout", if ours then "--ours" else "--theirs", "--", path)
 	end

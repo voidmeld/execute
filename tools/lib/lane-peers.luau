@@ -5,6 +5,7 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 
+local Slots = require("./ops-slots")
 local Peers = {}
 export type Policy = {
 	helpers: { string },
@@ -17,6 +18,7 @@ type Peer = { pid: number, command: string }
 export type Result = { stdout: string, stderr: string, exitcode: number }
 type Inspect = (pid: number) -> (string?, string?)
 export type Source = {
+	pool: Slots.Pool?,
 	processes: () -> { Peer },
 	pause: (number) -> (() -> ())?,
 }
@@ -196,8 +198,7 @@ function Peers.withPaused<T>(source: Source, run: () -> T): T
 			end
 		end
 	end
-	local ok, result = pcall(function()
-		scan()
+	local function check(): T
 		local wait = start(run)
 		while true do
 			local result = wait(3)
@@ -211,6 +212,14 @@ function Peers.withPaused<T>(source: Source, run: () -> T): T
 				end
 			end
 		end
+	end
+	local ok, result = pcall(function()
+		local pool = source.pool
+		if pool then
+			return Slots.drainBeforePause(pool, scan, check)
+		end
+		scan()
+		return check()
 	end)
 	if not ok then
 		table.insert(errors, tostring(result))
@@ -227,9 +236,9 @@ end
 
 Peers.SHIP_WINDOW = "EXECUTE_CHECK_WINDOW"
 
-function Peers.shipGuard<T>(directory: string, run: () -> T): T
+function Peers.shipGuard<T>(directory: string, run: () -> T, acquireSeconds: number?): T
 	local function await(marker: string)
-		local deadline = os.clock() + 300
+		local deadline = os.clock() + (if marker == "paused" then acquireSeconds or 300 else 300)
 		while not fs.exists(directory .. "/" .. marker) do
 			assert(fs.exists(directory) and os.clock() < deadline, "landing did not confirm " .. marker)
 			task.wait(0.1)

@@ -1,5 +1,6 @@
 --!strict
 local fs = require("@std/fs")
+local json = require("@std/json")
 local process = require("@std/process")
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
@@ -54,10 +55,10 @@ return function(suite: Verify.Harness)
 				fs.createDirectory(dir .. "/notes")
 				fs.writeStringToFile(dir .. "/.gitignore", "/notes/\n")
 				local function commit(value: string)
-					for _, path in { "notes/proof", "notes-other" } do
+					for _, path in { "notes/contact [phone].md", "notes-other" } do
 						fs.writeStringToFile(dir .. "/" .. path, value)
 					end
-					git("add", "-f", "--", "notes/proof", "notes-other", ".gitignore")
+					git("add", "-f", "--", "notes/contact [phone].md", "notes-other", ".gitignore")
 					git("commit", "-qm", value)
 				end
 				commit("base")
@@ -74,10 +75,57 @@ return function(suite: Verify.Harness)
 				git("checkout", "--ours", "--", "notes-other")
 				git("add", "notes-other")
 				test.expect(Conflicts.resolve({ evidenceDir = "notes" }, dir, run, "HEAD")):toBeTruthy()
-				test.expect(git("ls-files", "--", "notes/proof")):toBe("")
+				test.expect(git("ls-files", "--", "notes")):toBe("")
+				test.expect(fs.exists(dir .. "/notes/contact [phone].md")):toBeFalsy()
 				return true
 			end)
 		end)
+		test.it(
+			"unions conflicting backlog hunks and retains timings only for surviving and newly added paths",
+			function()
+				Temporary.run(Temporary.root(), "backlog", function(dir)
+					local function run(argv: { string }): process.ProcessResult
+						return process.run(argv, { cwd = dir })
+					end
+					local function git(...: string): string
+						local result = run({ "git", ... })
+						assert(result.ok, result.stderr)
+						return result.stdout
+					end
+					local function write(path: string, bytes: string)
+						fs.writeStringToFile(dir .. "/" .. path, bytes)
+					end
+					git("init", "-qb", "trunk")
+					git("config", "user.name", "Fixture")
+					git("config", "user.email", "fixture@example.invalid")
+					write("queue.md", "shared\n")
+					write("timing.json", [[{"files":{"old":1,"stay":2}}]])
+					write("old", "1")
+					write("stay", "1")
+					git("add", ".")
+					git("commit", "-qm", "base")
+					git("switch", "-qc", "work")
+					git("rm", "old")
+					write("new", "1")
+					write("queue.md", "lane\nshared\n")
+					write("timing.json", [[{"files":{"new":3,"stay":9}}]])
+					git("add", ".")
+					git("commit", "-qm", "lane change")
+					git("switch", "trunk")
+					write("queue.md", "trunk\nshared\n")
+					write("timing.json", [[{"unit":"seconds","files":{"old":5,"stay":4}}]])
+					git("commit", "-qam", "upstream change")
+					git("switch", "work")
+					test.expect(run({ "git", "rebase", "trunk" }).ok):toBeFalsy()
+					test.expect(Conflicts.resolve({ backlog = "queue.md", timing = "timing.json" }, dir, run, "trunk"))
+						:toBeTruthy()
+					test.expect(fs.readFileToString(dir .. "/queue.md")):toBe("trunk\nlane\nshared\n")
+					test.expect(json.deserialize(fs.readFileToString(dir .. "/timing.json")))
+						:toEqual(json.deserialize([[{"unit":"seconds","files":{"stay":4,"new":3}}]]))
+					return true
+				end)
+			end
+		)
 		test.it("resumes acquired peers in reverse order after a failed check", function()
 			local order: { number } = {}
 			local ok = pcall(function()

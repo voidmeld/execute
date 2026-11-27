@@ -686,12 +686,19 @@ Point every checkout at one host directory and configure the same positive slot 
 Reserve a worker name before starting the child, pass its ticket to `adopt` in the child, and `release`
 the ticket after the worker exits. Priority remains advertised while the run waits and works.
 Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
-Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
+A peer pause can first drain the configured pool, pause owned workers, and release the slots to its priority check. Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
 
 Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the
 per-channel history path, number of successes to retain, known journal directories and filename classifier.
-Each target identifies its current releases, validates the numbered publication and recognizes each resolved
+Each target identifies its current releases, supplies the version of each successful publication, validates a terminal proof and recognizes each resolved
 sibling. Pin active source IDs and evidence paths across channels. Unrecognized, unfinished and ambiguous
 groups are held. Removal requires enough successful versions to establish a cutoff and removes each
 publication proof last for interruption recovery. A dry run returns the same file and byte counts without
 writing history or removing files. Pass a completed ID only after promotion succeeds.
+
+For a local command, construct the standard host with `lane-operations.host`. Supply `primary`,
+`secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
+The host launches each worker in its own worktree, passes the brief on stdin, and monitors the report.
+A harness argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
+harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
+`legacyHarness` identifies the launcher used by existing seven-column run ledgers.

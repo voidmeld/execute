@@ -29,8 +29,15 @@ export type Policy = {
 export type Idle = { id: string, message: string }
 local Queue = {}
 type Brief = { name: string, brief: string, resource: boolean, cap: number }
-type Run =
-	{ lane: Lanes.Run, resource: boolean, cap: number, identity: string?, engine: string, exhaustedUntil: number? }
+type Run = {
+	lane: Lanes.Run,
+	resource: boolean,
+	cap: number,
+	identity: string?,
+	engine: string,
+	exhaustedUntil: number?,
+	legacy: boolean?,
+}
 
 export type Deps = {
 	land: LandQueue.Land,
@@ -127,6 +134,7 @@ local function readRuns(root: string, legacy: string): { Run }
 			cap = assert(tonumber(cap)),
 			identity = if identity == "-" then nil else identity,
 			engine = engine or legacy,
+			legacy = engine == nil,
 			exhaustedUntil = if exhausted then assert(tonumber(exhausted)) else nil,
 		})
 	end
@@ -174,17 +182,21 @@ local function observeIdle(root: string, deps: Deps)
 	Files.writeFile(file, table.concat(lines))
 end
 
-local function logTail(file: string): string
+local function exhaustion(file: string, harness: Harness, now: number): number?
 	if not fs.exists(file) then
-		return ""
+		return nil
 	end
-	local size = fs.metadata(file).size
+	local metadata = fs.metadata(file)
+	local size = metadata.size
 	local length = math.min(size, 16384)
 	local bytes = buffer.create(length)
 	local handle = fs.open(file, "r")
 	local count = fs.readIntoBuffer(handle, bytes, size - length, length)
 	fs.close(handle)
-	return buffer.readstring(bytes, 0, count)
+	return harness.exhaustedUntil(
+		buffer.readstring(bytes, 0, count),
+		math.min(now, math.floor(metadata.modified:toSeconds()))
+	)
 end
 
 local function launch(
@@ -222,7 +234,7 @@ local function launch(
 	end
 	local started = deps.now()
 	local redirect = if harness.reportOnStdout
-		then [[nohup sh -c 'report=$1; shift; "$@" >"$report.partial" && mv "$report.partial" "$report"' report "$report" "$@" <"$brief" >>"$log" 2>&1]]
+		then [[nohup sh -c 'report=$1; shift; if "$@" >"$report.partial"; then mv "$report.partial" "$report"; else cat "$report.partial"; exit 1; fi' report "$report" "$@" <"$brief" >>"$log" 2>&1]]
 		else [[nohup "$@" <"$brief" >"$log" 2>&1]]
 	Files.writeFile(root .. "/tick.lock/starting", name .. "\n")
 	local pidText = deps.run({
@@ -281,14 +293,14 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				lane.report
 			).size > 0,
 		}, now, run.cap)
-		if not alive and lane.pid ~= nil then
+		if not alive and (lane.pid ~= nil or run.legacy) then
 			if
 				secondary
 				and run.engine == secondary.engine
 				and secondary.exhaustedUntil
 				and status == "exited without a report"
 			then
-				run.exhaustedUntil = secondary.exhaustedUntil(logTail(root .. "/reports/" .. lane.name .. ".log"), now)
+				run.exhaustedUntil = exhaustion(root .. "/reports/" .. lane.name .. ".log", secondary, now)
 				if run.exhaustedUntil then
 					untilTime = math.max(untilTime, run.exhaustedUntil)
 				end

@@ -12,6 +12,12 @@ function Lock.owner(pid: number, identity: Identity?): string?
 	return if start then tostring(pid) .. "." .. start:gsub("%W", "_") else nil
 end
 
+function Lock.alive(marker: string, identity: Identity?): boolean
+	local owner, pid = marker:match("^((%d+)%.[%w_]+)")
+	assert(owner and pid, "invalid lock owner: " .. marker)
+	return Lock.owner(assert(tonumber(pid)), identity) == owner
+end
+
 function Lock.occupied(path: string, identity: Identity?): boolean
 	local listed, entries = pcall(fs.listDirectory, path)
 	if not listed then
@@ -20,9 +26,8 @@ function Lock.occupied(path: string, identity: Identity?): boolean
 	end
 	local occupied = false
 	for _, entry in entries do
-		local owner, pid = entry.name:match("^((%d+)%.[%w_]+)")
-		assert(owner and pid and entry.type == "file", "invalid lock owner in " .. path)
-		if Lock.owner(assert(tonumber(pid)), identity) == owner then
+		assert(entry.type == "file", "invalid lock owner in " .. path)
+		if Lock.alive(entry.name, identity) then
 			occupied = true
 		else
 			local marker = path .. "/" .. entry.name
