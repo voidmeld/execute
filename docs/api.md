@@ -660,3 +660,21 @@ Supply process patterns for resources owned by the operation and helpers under t
 `withPaused` takes an owned inventory, catches newcomers during a check and resumes only acquired
 processes on exit. A child release command wraps its check with `shipGuard` when `EXECUTE_CHECK_WINDOW`
 is set so packaging, publishing and waiting can proceed with peers running.
+
+## Dispatching capped lanes
+
+Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory of queued briefs. Configure
+the state directory, branch prefix, trunk, named resource, its slot limit and allowed cap labels in seconds.
+The first line of a brief reserves the resource with `yes` or `no`. A separate `cap: <label>` line and
+an assignment are required. A live worker holds its slot through its report or cap overrun until it exits.
+A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
+landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
+
+Declare a primary harness with its executable, model, argument builder, report destination and exhaustion
+detector. The primary is the orchestrator's native harness and the default. Optionally declare a
+secondary for extra capacity. While its executable is available and its quota permits, the tick prefers it.
+A confirmed exhaustion on exit records the reset time on disk. The tick resumes the unfinished lane in the
+same worktree on the primary, preserving the original deadline and reserving capacity before continuing.
+New lanes use the primary until reset. A completed report, unrelated failure or expired cap never triggers
+a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
+interval. It accepts relative delays, epoch resets and local clock hints.

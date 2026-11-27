@@ -11,6 +11,7 @@ return table.freeze({
 	"extensions/luau/worker-setup.verify.luau",
 	"extensions/luau/worktree.lute.verify.luau",
 	"tools/landing.verify.luau",
+	"tools/lane-operations.verify.luau",
 	"tools/tick-lanes.verify.luau",
 	"tools/type-policy.verify.luau",
 })
