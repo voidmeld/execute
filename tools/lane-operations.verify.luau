@@ -5,7 +5,7 @@ local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Queue = require("./lib/lane-operations")
 local LandQueue = require("./lib/land-queue")
-local task = require("@std/task")
+local process = require("@std/process")
 local quota = require("./lib/lane-quota")
 
 return function(suite: Verify.Harness)
@@ -33,20 +33,22 @@ return function(suite: Verify.Harness)
 					landCommand = {
 						"/bin/sh",
 						"-c",
-						[[test "$1" = -- && test "$3" = 'ready $ (now)' && printf 'LANDED %s abc123\n' "$2"]],
+						[[test "$1" = -- && test "$3" = 'ready $ (now)' && printf 'LANDED %s abc123\n' "$2" && echo done >complete]],
 						"fixture",
 					},
 				})
 				LandQueue.enqueue(dir, "ready", "ready $ (now)")
 				local message = ""
-				local deadline = os.clock() + 15
-				while message == "" do
-					LandQueue.drain(dir, dir, host.land, function(line)
-						message = line
-					end, host.identity)
-					assert(os.clock() < deadline, "detached landing did not complete")
-					task.wait(0.05)
+				assert(process.run({ "mkfifo", dir .. "/complete" }).ok)
+				local function report(line: string)
+					message = line
 				end
+				LandQueue.drain(dir, dir, host.land, report, host.identity)
+				local completed = process.run({ "cat", dir .. "/complete" }, { timeout = 15 })
+				test.expect(completed.stdout):toBe("done\n")
+				LandQueue.drain(dir, dir, host.land, report, function()
+					return nil
+				end)
 				test.expect(message):toContain("LANDED ready abc123")
 				test.expect(LandQueue.held(dir).ready):toBeFalsy()
 				return true
