@@ -10,6 +10,8 @@ local LandHost = {}
 export type Policy = {
 	conflicts: Conflicts.Policy,
 	timeout: ({ string }) -> number,
+	run: (({ string }, process.ProcessRunOptions?) -> process.ProcessResult)?,
+	checkEnvironment: { [string]: string }?,
 	summary: (string) -> string,
 	releaseRunning: () -> boolean,
 	beforeCheck: { { string } }?,
@@ -45,7 +47,7 @@ local function real(policy: Policy): Deps
 		end)
 	end
 	return {
-		run = process.run,
+		run = policy.run or process.run,
 		releaseRunning = policy.releaseRunning,
 		interrupted = function()
 			return interrupted
@@ -67,7 +69,15 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 			local reattach = command[2] == "switch" and command[3] == "--" and command[4] == config.branch
 			assert(command[1] == "git" and (command[3] == "--abort" or recreate or reattach), "interrupted")
 		end
-		return deps.run(command, { cwd = cwd, timeout = timeout })
+		local options: process.ProcessRunOptions = { cwd = cwd, timeout = timeout }
+		if policy.checkEnvironment and #config.check == #command and begins(command, config.check) then
+			local env = table.clone(process.env)
+			for name, value in policy.checkEnvironment do
+				env[name] = value
+			end
+			options.env = env
+		end
+		return deps.run(command, options)
 	end
 	local function checked(command: { string }, cwd: string): process.ProcessResult
 		local result = capture(command, cwd, policy.timeout(command))

@@ -1,6 +1,13 @@
 --!strict
 local function wallTime(date: typeof(os.date("*t", 0))): number
-	return os.time({ year = date.year, month = date.month, day = date.day, hour = date.hour, min = date.min, sec = date.sec })
+	return os.time({
+		year = date.year,
+		month = date.month,
+		day = date.day,
+		hour = date.hour,
+		min = date.min,
+		sec = date.sec,
+	})
 end
 
 local function printedReset(message: string, now: number): number?

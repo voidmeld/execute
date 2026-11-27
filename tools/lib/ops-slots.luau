@@ -22,7 +22,8 @@ function Slots.withRun<T>(
 	priority: boolean,
 	limit: number,
 	work: ((string) -> string) -> T,
-	identity: Lock.Identity?
+	identity: Lock.Identity?,
+	waitForSlot: ((number) -> ())?
 ): T
 	assert(limit >= 1 and limit % 1 == 0 and limit < math.huge, "expected a positive slot limit")
 	mkdir(root)
@@ -54,7 +55,12 @@ function Slots.withRun<T>(
 					end
 				end
 			end
-			task.wait(poll)
+			local wait = waitForSlot
+			if wait then
+				wait(poll)
+			else
+				task.wait(poll)
+			end
 			poll = math.min(2, poll * 2)
 		end
 	end

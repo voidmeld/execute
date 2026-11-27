@@ -1,6 +1,5 @@
 --!strict
 local fs = require("@std/fs")
-local task = require("@std/task")
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
@@ -14,41 +13,37 @@ return function(suite: Verify.Harness)
 			Temporary.run(Temporary.root(), "check-slots", function(root)
 				fs.createDirectory(root .. "/slot-1")
 				fs.writeStringToFile(root .. "/slot-1/1.gone.worker", "")
-				local events: { string } = {}
-				local errors: { string } = {}
-				local done = 0
-				local function start(priority: boolean, name: string)
-					task.spawn(function()
-						local ok, err = pcall(function()
-							Slots.withRun(root, priority, 1, function(reserve)
-								local ticket = reserve(name)
-								Slots.adopt(root, ticket)
-								table.insert(events, name)
-								Slots.release(root, ticket)
-								return true
-							end)
-						end)
-						if not ok then
-							table.insert(errors, tostring(err))
-						end
-						done += 1
-					end)
+				local waits = 0
+				local holds = root .. "/priority"
+				fs.createDirectory(holds)
+				local request = holds .. "/1.alive"
+				fs.writeStringToFile(request, "")
+				local function identity(pid: number): string?
+					return if pid == 1 then "alive" else "worker"
 				end
-				Slots.withRun(root, false, 1, function(reserve)
-					local ticket = reserve("held")
-					start(false, "helper")
-					start(true, "release")
-					task.wait(0.15)
-					test.expect(#events):toBe(0)
+				Slots.withRun(root, true, 1, function(reserve)
+					local ticket = reserve("release")
+					Slots.adopt(root, ticket, identity)
 					Slots.release(root, ticket)
 					return true
-				end)
-				local deadline = os.clock() + 10
-				while done < 2 and os.clock() < deadline do
-					task.wait(0.05)
-				end
-				test.expect(errors):toEqual({})
-				test.expect(events):toEqual({ "release", "helper" })
+				end, identity)
+				Slots.withRun(
+					root,
+					false,
+					1,
+					function(reserve)
+						local ticket = reserve("helper")
+						test.expect(waits):toBe(1)
+						Slots.release(root, ticket)
+						return true
+					end,
+					identity,
+					function()
+						waits += 1
+						assert(waits == 1, "failed to grant the free slot")
+						fs.remove(request)
+					end
+				)
 				return true
 			end)
 		end)

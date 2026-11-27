@@ -6,7 +6,12 @@ local process = require("@std/process")
 local task = require("@std/task")
 
 local Peers = {}
-export type Policy = { helpers: { string }, resources: { string }, checkoutArgument: string? }
+export type Policy = {
+	helpers: { string },
+	resources: { string },
+	excludeTree: ((string) -> boolean)?,
+	checkoutArgument: string?,
+}
 
 type Peer = { pid: number, command: string }
 export type Result = { stdout: string, stderr: string, exitcode: number }
@@ -34,6 +39,7 @@ function Peers.source(
 		local commands: { [number]: string } = {}
 		local owners: { [number]: string } = {}
 		local stopped: { [number]: boolean } = {}
+		local excludedTree: { [number]: boolean } = {}
 		table.clear(starts)
 		for line in list():gmatch("[^\n]+") do
 			local id, parent, state, start, command =
@@ -44,6 +50,10 @@ function Peers.source(
 				stopped[pid] = state:find("[TZ]") ~= nil
 				starts[pid] = start
 				commands[pid] = command
+				local exclude = policy.excludeTree
+				if exclude then
+					excludedTree[pid] = exclude(command)
+				end
 			end
 		end
 		assert(parents[self], "could not find landing process in peer census")
@@ -79,6 +89,10 @@ function Peers.source(
 			local at: number? = pid
 			local owner: string? = nil
 			while at and at ~= self do
+				if excludedTree[at] then
+					owner = nil
+					break
+				end
 				owner = owner or owners[at]
 				at = parents[at]
 			end
