@@ -639,3 +639,24 @@ date, or generated manifests are undeclared.
 `describeFinding(finding: Finding) -> string`
 
 `describeFinding` turns a finding into a message that names the subject, describes the problem, and explains how to fix it.
+
+## Reviewed landings on a POSIX host
+
+Use the packaged host modules under `tools/lib` from an authorized operator entry point.
+Supply repository and worktree paths, branch conventions, commands, timeouts and a queue under an
+ignored operations directory. `landing.command(policy, home, argv)` dispatches enqueue, land and guarded
+trunk push. `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
+`land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
+Failures remain in the results ledger. A recovered in-flight entry requires review before retry.
+
+`land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
+Set `retireAfterRelease` to keep the worktree until release succeeds. Configure an optional backlog file
+for line union, a JSON timing file with a `files` map and optional locator-to-path function, and an evidence
+directory. Evidence conflicts can be untracked only if Git confirms that exact path is ignored.
+Other conflicts abort the rebase and retain the lane. The check callback can validate a complete result.
+
+`lane-peers.real(policy, worktrees)` inventories matching helpers and configured resource processes.
+Supply process patterns for resources owned by the operation and helpers under the worktree root.
+`withPaused` takes an owned inventory, catches newcomers during a check and resumes only acquired
+processes on exit. A child release command wraps its check with `shipGuard` when `EXECUTE_CHECK_WINDOW`
+is set so packaging, publishing and waiting can proceed with peers running.

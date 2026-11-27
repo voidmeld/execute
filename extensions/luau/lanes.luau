@@ -38,6 +38,7 @@ export type Landing = {
 	check: { string },
 	release: { string }?,
 	otherPids: { number },
+	retireAfterRelease: boolean?,
 	pausePatterns: { string }?,
 }
 
@@ -221,6 +222,30 @@ local function pollingCheck(
 	end
 end
 
+local function retire(config: Landing, host: Host, commit: string, remove: { string }, delete: { string })
+	local function checked(argv: { string }, cwd: string): string
+		local result = host.run(argv, cwd)
+		assert(result.exitcode == 0, table.concat(argv, " ") .. ": " .. result.stderr)
+		return (result.stdout:gsub("[\r\n]+$", ""))
+	end
+	local branch = "refs/heads/" .. config.branch
+	assert(checked({ "git", "symbolic-ref", "HEAD" }, config.worktree) == branch, "lane branch changed during landing")
+	checked({ "git", "switch", "--detach" }, config.worktree)
+	local deleted = false
+	local ok, problem = pcall(function()
+		checked(delete, config.repo)
+		deleted = true
+		checked(remove, config.repo)
+	end)
+	if not ok then
+		if deleted then
+			checked({ "git", "update-ref", branch, commit, "" }, config.repo)
+		end
+		checked({ "git", "switch", "--", config.branch }, config.worktree)
+		error(problem, 0)
+	end
+end
+
 local function land(lane: Landing, host: Host): string
 	assert(lane.branch ~= lane.main, "choose a lane branch distinct from the main branch")
 	assert(lane.setup[1] and lane.check[1], "supply setup and check commands")
@@ -280,12 +305,19 @@ local function land(lane: Landing, host: Host): string
 
 	local finished, problem = pcall(function()
 		assert(cleanHead() == commit, "lane moved after push")
-		run(host, lane.repo, { "git", "worktree", "remove", "--", path })
-		run(host, lane.repo, { "git", "update-ref", "--no-deref", "-d", branch, commit })
+		local remove = { "git", "worktree", "remove", "--", path }
+		local delete = { "git", "update-ref", "--no-deref", "-d", branch, commit }
+		if not lane.retireAfterRelease then
+			run(host, lane.repo, remove)
+			run(host, lane.repo, delete)
+		end
 		if release then
 			local command = table.clone(release)
 			table.insert(command, commit)
 			run(host, lane.repo, command)
+		end
+		if lane.retireAfterRelease then
+			retire(lane, host, commit, remove, delete)
 		end
 	end)
 	if not finished then
