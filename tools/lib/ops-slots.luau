@@ -8,6 +8,36 @@ local Lock = require("./land-lock")
 local Files = require("./ops-files")
 local Slots = {}
 
+function Slots.limit(value: string?, default: number): number
+	local limit = if value then tonumber(value) else default
+	assert(limit and limit >= 1 and limit < math.huge and limit % 1 == 0, "expected a positive check slot count")
+	return limit
+end
+
+function Slots.priority(trunk: string, releaseTrees: string, requested: boolean): boolean
+	if requested then
+		return true
+	end
+	local git = process.run({
+		"git",
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-common-dir",
+		"--show-toplevel",
+		"--abbrev-ref",
+		"HEAD",
+	})
+	assert(git.ok, git.stderr)
+	local common, checkout, branch = git.stdout:gsub("\\\\", "/"):match("^([^\r\n]+)[\r\n]+([^\r\n]+)[\r\n]+([^\r\n]+)")
+	assert(common and checkout and branch, "cannot identify check checkout")
+	if common == checkout .. "/.git" then
+		return branch == trunk
+	end
+	local primary = common:match("^(.+)/%.git$")
+	local prefix = if primary then primary .. "/" .. releaseTrees .. "/" else nil
+	return prefix ~= nil and checkout:sub(1, #prefix) == prefix
+end
+
 local function owner(identity: Lock.Identity?): string
 	return assert(Lock.owner(process.pid(), identity), "missing process identity")
 end
@@ -65,7 +95,8 @@ function Slots.withRun<T>(
 						if priority or not Lock.occupied(priorities, identity) then
 							return name .. "/" .. marker
 						end
-						fs.move(path, staging)
+						fs.createDirectory(staging)
+						fs.move(path .. "/" .. marker, staging .. "/" .. marker)
 						break
 					end
 				end
