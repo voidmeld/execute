@@ -678,3 +678,20 @@ same worktree on the primary, preserving the original deadline and reserving cap
 New lanes use the primary until reset. A completed report, unrelated failure or expired cap never triggers
 a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
 interval. It accepts relative delays, epoch resets and local clock hints.
+
+## Machine-wide check slots and journal retention
+
+Point every checkout at one host directory and configure the same positive slot count.
+`ops-slots.withRun(directory, priority, count, work)` passes a reservation function to the scheduler.
+Reserve a worker name before starting the child, pass its ticket to `adopt` in the child, and `release`
+the ticket after the worker exits. Priority remains advertised while the run waits and works.
+Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
+Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
+
+Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the
+per-channel history path, number of successes to retain, known journal directories and filename classifier.
+Each target identifies its current releases, validates the numbered publication and recognizes each resolved
+sibling. Pin active source IDs and evidence paths across channels. Unrecognized, unfinished and ambiguous
+groups are held. Removal requires enough successful versions to establish a cutoff and removes each
+publication proof last for interruption recovery. A dry run returns the same file and byte counts without
+writing history or removing files. Pass a completed ID only after promotion succeeds.
