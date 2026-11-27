@@ -102,7 +102,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		if install and packagesChanged then
 			checked(install.command, cwd)
 		end
-		if command[1] == "git" then
+		if #command == 4 and begins(command, { "git", "merge", "--ff-only" }) then
 			return merged
 		end
 		if policy.beforeRelease then

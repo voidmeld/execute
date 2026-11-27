@@ -1,5 +1,8 @@
 --!strict
 local fs = require("@std/fs")
+local process = require("@std/process")
+local Peers = require("./lane-peers")
+local hygiene = require("./lane-hygiene-host")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
@@ -21,6 +24,7 @@ export type Policy = {
 	branchPrefix: string,
 	extraManagedRoots: { string }?,
 	legacyHarness: string?,
+	worktreeCommand: (({ string }) -> { string })?,
 }
 export type Idle = { id: string, message: string }
 local Queue = {}
@@ -213,7 +217,8 @@ local function launch(
 	else
 		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
 		assert(not fs.exists(report), "report already exists: " .. report)
-		deps.run({ "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }, repo)
+		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
+		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
 	end
 	local started = deps.now()
 	local redirect = if harness.reportOnStdout
@@ -455,6 +460,61 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 	if not ok then
 		error(problem, 0)
 	end
+end
+
+export type HostConfig = {
+	primary: Harness,
+	secondary: Harness?,
+	peers: Peers.Policy,
+	landCommand: { string },
+	idle: (() -> { Idle })?,
+	executable: (string) -> string?,
+	capture: (({ string }, process.ProcessRunOptions?) -> process.ProcessResult)?,
+}
+
+function Queue.host(config: HostConfig): Deps
+	local capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult = config.capture or process.run
+	return {
+		primary = config.primary,
+		secondary = config.secondary,
+		idle = config.idle,
+		executable = config.executable,
+		hygiene = hygiene,
+		now = function()
+			return os.time()
+		end,
+		identity = function(pid)
+			return (Files.processState(pid))
+		end,
+		helpers = function(trees)
+			return Peers.real(config.peers, trees .. "/").helpers()
+		end,
+		print = print,
+		run = function(argv, cwd)
+			local result = capture(argv, { cwd = cwd, timeout = 900 })
+			assert(result.ok, argv[1] .. ": " .. result.stderr)
+			return result.stdout
+		end,
+		land = function(repo, lane, reason)
+			local argv = table.clone(config.landCommand)
+			table.insert(argv, "--")
+			table.insert(argv, lane)
+			if reason then
+				table.insert(argv, reason)
+			end
+			local result = capture(argv, { cwd = repo })
+			if not result.ok then
+				local _, at = result.stdout:find("FAIL " .. lane .. ": ", 1, true)
+				error(
+					if at then result.stdout:sub(at + 1) else "land exited " .. result.exitcode .. ": " .. result.stderr,
+					0
+				)
+			end
+			local landed, commit = result.stdout:match("LANDED (%S+) (%x+)%s*$")
+			assert(landed == lane and commit, "missing landed commit for " .. lane)
+			return commit
+		end,
+	}
 end
 
 return Queue

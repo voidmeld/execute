@@ -82,14 +82,11 @@ return function(suite: Verify.Harness)
 								current = function()
 									return { ["4"] = true }
 								end,
-								proof = function(id)
-									return "receipts/" .. id .. ".proof"
+								successVersion = function(id, files)
+									return if files["receipts/" .. id .. ".proof"] then tonumber(id) else nil
 								end,
-								publication = function(id, files)
-									if files["receipts/" .. id .. ".proof"] then
-										return "ok", tonumber(id)
-									end
-									return nil, nil
+								terminal = function(id)
+									return "ok", tonumber(id), "receipts/" .. id .. ".proof"
 								end,
 								resolved = function(_, path)
 									return not path:find("unknown", 1, true)

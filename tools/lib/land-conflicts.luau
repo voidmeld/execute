@@ -150,7 +150,9 @@ function Conflicts.resolve(
 				"rebase conflict in " .. path
 			)
 		end
-		assert(mode == "100644" or mode == "100755", "expected a regular file at " .. path)
+		if path == policy.backlog or path == policy.timing then
+			assert(mode == "100644" or mode == "100755", "expected a regular file at " .. path)
+		end
 		local stages = conflicts[path] or {}
 		stages[assert(stage)] = assert(blob)
 		conflicts[path] = stages
@@ -161,7 +163,7 @@ function Conflicts.resolve(
 		elseif path == policy.timing then
 			resolveWeights(path, policy.timingPath, cwd, git, stages, onto)
 		else
-			git("rm", "--cached", "-f", "--", path)
+			git("--literal-pathspecs", "rm", "-f", "--", path)
 		end
 	end
 	return next(conflicts) ~= nil

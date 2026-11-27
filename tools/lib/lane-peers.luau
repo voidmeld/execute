@@ -30,8 +30,10 @@ function Peers.source(
 	list: () -> string,
 	cwd: (number) -> string?,
 	inspect: Inspect,
-	signal: (number, string) -> boolean
+	signal: (number, string) -> boolean,
+	physicalRoot: string?
 ): Inventory
+	local physical = physicalRoot or worktrees
 	local starts: { [number]: string } = {}
 	local function census(): ({ Peer }, { [string]: boolean })
 		local helpers: { [string]: boolean } = {}
@@ -73,8 +75,9 @@ function Peers.source(
 			else
 				local path = (if policy.checkoutArgument then command:match(assert(policy.checkoutArgument)) else nil)
 					or cwd(pid)
-				if path and path:sub(1, #worktrees) == worktrees then
-					local name = path:sub(#worktrees + 1):match("^([^/]+)")
+				local prefix = if path and path:sub(1, #physical) == physical then physical else worktrees
+				if path and path:sub(1, #prefix) == prefix then
+					local name = path:sub(#prefix + 1):match("^([^/]+)")
 					if name then
 						helpers[name] = true
 					end
@@ -135,6 +138,11 @@ function Peers.real(policy: Policy, worktrees: string): Inventory
 	end
 	local id = ps({ "/usr/bin/id", "-u" })
 	local user = assert(id.ok and id.stdout:match("^%s*(%d+)%s*$"), "could not identify the landing user")
+	local physical: string? = nil
+	if fs.exists(worktrees) then
+		local result = ps({ "realpath", worktrees })
+		physical = assert(result.ok and result.stdout:match("^(/.-)%s*$"), "could not resolve " .. worktrees) .. "/"
+	end
 	return Peers.source(policy, worktrees, process.pid(), function()
 		local result = ps({ "/bin/ps", "-U", user, "-ww", "-o", "pid=,ppid=,stat=,lstart=,command=" })
 		assert(result.ok, "peer census: " .. result.stderr)
@@ -147,7 +155,7 @@ function Peers.real(policy: Policy, worktrees: string): Inventory
 		return Files.processState(pid)
 	end, function(pid, signal)
 		return ps({ "kill", "-" .. signal, tostring(pid) }).ok
-	end)
+	end, physical)
 end
 
 local function start<T>(run: () -> T): (number) -> { value: T }?

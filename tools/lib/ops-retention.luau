@@ -7,9 +7,9 @@ export type Set = { [string]: boolean }
 export type Target<T> = {
 	name: string,
 	current: () -> Set?,
-	publication: (string, Set) -> (T?, number?),
-	resolved: (string, string, number, T) -> boolean,
-	proof: (string) -> string,
+	successVersion: (string, Set) -> number?,
+	terminal: (string, Set) -> (T?, number?, string?),
+	resolved: (string, string, number, T, Set) -> boolean,
 }
 export type Policy<T> = {
 	keep: number,
@@ -22,16 +22,44 @@ export type Policy<T> = {
 	targets: { Target<T> },
 }
 
-function Retention.entries(path: string): { fs.DirectoryEntry }
-	if not fs.exists(path) then
-		return {}
+local function safePath(path: string)
+	assert(path ~= "" and path:sub(1, 1) ~= "/" and not path:find("[\\:]"), "expected a relative journal directory")
+	for _, part in path:split("/") do
+		assert(part ~= "" and part ~= "." and part ~= "..", "invalid journal directory")
 	end
-	assert(fs.type(path) == "dir", "expected a directory at " .. path)
-	return fs.listDirectory(path)
+end
+
+local function directory(root: string, relative: string): string?
+	safePath(relative)
+	local path = root
+	for _, part in relative:split("/") do
+		local found = false
+		for _, entry in fs.listDirectory(path) do
+			if entry.name == part then
+				assert(entry.type == "dir", "expected a directory at " .. path .. "/" .. part)
+				found = true
+				break
+			end
+		end
+		if not found then
+			return nil
+		end
+		path ..= "/" .. part
+	end
+	return path
+end
+
+function Retention.entries(root: string, relative: string): { fs.DirectoryEntry }
+	local path = directory(root, relative)
+	return if path then fs.listDirectory(path) else {}
 end
 
 local function history<T>(policy: Policy<T>, root: string, completed: string?): Set
 	local path = root .. "/" .. policy.history
+	local parent = policy.history:match("^(.+)/[^/]+$")
+	if parent then
+		assert(directory(root, parent) or not completed, "missing release history directory")
+	end
 	local recent: { string } = {}
 	for id in (Files.readFile(path) or ""):gmatch("[^\r\n]+") do
 		assert(policy.valid(id) and not table.find(recent, id) and #recent < policy.keep, "invalid history at " .. path)
@@ -54,13 +82,6 @@ local function history<T>(policy: Policy<T>, root: string, completed: string?): 
 	return known
 end
 
-local function safePath(path: string)
-	assert(path ~= "" and path:sub(1, 1) ~= "/" and not path:find("[\\:]"), "expected a relative journal directory")
-	for _, part in path:split("/") do
-		assert(part ~= "" and part ~= "." and part ~= "..", "invalid journal directory")
-	end
-end
-
 function Retention.run<T>(
 	root: string,
 	policy: Policy<T>,
@@ -77,13 +98,7 @@ function Retention.run<T>(
 		groups[target.name] = {}
 	end
 	for _, dir in policy.directories do
-		safePath(dir)
-		local parent = root
-		for _, part in dir:split("/") do
-			parent ..= "/" .. part
-			assert(not fs.exists(parent) or fs.type(parent) == "dir", "unexpected journal directory " .. parent)
-		end
-		for _, file in Retention.entries(root .. "/" .. dir) do
+		for _, file in Retention.entries(root, dir) do
 			local name, id = policy.identify(dir, file.name)
 			if name and id and groups[name] and policy.valid(id) then
 				local sources = groups[name]
@@ -98,8 +113,12 @@ function Retention.run<T>(
 		local versions: { number } = {}
 		for id in known do
 			if sources[id] then
-				local _, version = target.publication(id, sources[id])
-				if version and not table.find(versions, version) then
+				local version = target.successVersion(id, sources[id])
+				if version then
+					if table.find(versions, version) then
+						table.clear(versions)
+						break
+					end
 					table.insert(versions, version)
 				end
 			end
@@ -119,11 +138,10 @@ function Retention.run<T>(
 			if pinned[id] or current[id] then
 				continue
 			end
-			local publication, version = target.publication(id, files)
-			if not publication or not version or version >= cutoff then
+			local publication, version, proof = target.terminal(id, files)
+			if not publication or not proof or not version or version >= cutoff then
 				continue
 			end
-			local proof = target.proof(id)
 			local batch: { { path: string, size: number } } = {}
 			local resolved = files[proof] == true
 			for path, regular in files do
@@ -132,7 +150,7 @@ function Retention.run<T>(
 					break
 				end
 				local size = fs.metadata(root .. "/" .. path).size
-				if not target.resolved(id, path, size, publication) then
+				if not target.resolved(id, path, size, publication, files) then
 					resolved = false
 					break
 				end
