@@ -87,8 +87,8 @@ local function printedReset(message: string, now: number): number?
 		return nil
 	end
 	local reset = wall - utcOffset(wall - utcOffset(now))
-	if not month and reset < now then
-		return reset + 86400
+	if not month and reset + 60 <= now then
+		return wall + 86400 - utcOffset(reset + 86400)
 	end
 	return reset
 end

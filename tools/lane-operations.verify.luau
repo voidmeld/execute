@@ -9,6 +9,13 @@ local quota = require("./lib/lane-quota")
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("configured lane operations", function()
+		test.it("keeps a reset printed for the current local minute on the same day", function()
+			local reset = 1795788000
+			local detect = quota({ "^capacity reached" }, {}, 3600)
+			local diagnostic = "capacity reached. Try again at " .. os.date("%I:%M %p", reset)
+			test.expect(detect(diagnostic, reset + 29)):toBe(reset)
+		end)
+
 		test.it("resumes an exhausted worker in place and dispatches the secondary again after reset", function()
 			Temporary.run(Temporary.root(), "lane-operation", function(repo)
 				local root = repo .. "/ops"
