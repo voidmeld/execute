@@ -25,7 +25,8 @@ them where users run the product. Workers run lanes.
 The loop runs as a cycle the product configures with three inputs: its judges, its rubric and its proof rules.
 
 1. **Judge.** A judge lane measures the product against the rubric, the owner's open objectives. Judges are
-   product-supplied: one may use the product as a user and keep the feature map's played status current,
+   product-supplied: one may use the product as a user, such as a browser playthrough of a web app or
+   example programs against a library's API, and keep the feature map current;
    another may measure the codebase and keep a codebase report current.
 2. **Rank.** Each judge ranks the five weakest things it found, worst first, each with evidence paths.
 3. **Brief.** The judge writes one focused fix brief per finding, naming the problem, its evidence and what
