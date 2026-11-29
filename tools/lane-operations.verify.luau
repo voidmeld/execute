@@ -294,6 +294,7 @@ return function(suite: Verify.Harness)
 				local signals: { string } = {}
 				local starts: { string } = {}
 				local alive: { [number]: string } = { [5] = "a", [6] = "b", [7] = "c", [8] = "d" }
+				local protected: { string } = {}
 				local deps: Queue.Deps = {
 					land = function()
 						error("unexpected landing")
@@ -301,7 +302,16 @@ return function(suite: Verify.Harness)
 					now = function()
 						return 5000
 					end,
-					hygiene = function() end,
+					hygiene = function(_, active)
+						for _, name in { "idle", "recent", "nested/recent" } do
+							if active(name) then
+								table.insert(protected, name)
+							end
+						end
+					end,
+					created = function(path)
+						return if path:find("recent", 1, true) then 4000 else 100
+					end,
 					identity = function(id)
 						return alive[id]
 					end,
@@ -358,10 +368,12 @@ return function(suite: Verify.Harness)
 					main = "trunk",
 					branchPrefix = "work/",
 					owners = { roots = { others }, orphanAge = 1800, markers = "doing" },
+					grace = 3600,
 				}
 				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: short\nWork.\n")
 				Queue.run(policy, "tick", repo, trees, deps)
 				test.expect(signals):toEqual({ "TERM 5", "TERM 6", "KILL 6" })
+				test.expect(protected):toEqual({ "recent" })
 				test.expect(starts):toEqual({})
 				return true
 			end)

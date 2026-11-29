@@ -714,6 +714,9 @@ name, for example an absolute path. A harness argument builder receives the work
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
 
+Set `grace` in seconds to keep hygiene away from a worktree that holds a live helper started outside the
+tick or that was created within that many seconds.
+
 A primary exhaustion holds new starts while no available secondary can take them. A worker on the primary
 that exits without a report within `quickExit` seconds (default 600), logs a detected exhaustion and leaves
 no commits or changes returns to the queue under its name: its worktree and branch are removed. Ticks print

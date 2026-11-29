@@ -30,6 +30,7 @@ export type Policy = {
 	worktreeCommand: (({ string }) -> { string })?,
 	objectives: string?,
 	quickExit: number?,
+	grace: number?,
 	owners: { roots: { string }, orphanAge: number, markers: string? }?,
 }
 export type Idle = { id: string, message: string }
@@ -61,6 +62,7 @@ export type Deps = {
 	resources: (() -> { ResourceProcess })?,
 	signal: ((number, string) -> boolean)?,
 	wait: ((number) -> ())?,
+	created: ((string) -> number?)?,
 }
 
 local function parseBrief(
@@ -530,7 +532,15 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			extraManagedRoots = policy.extraManagedRoots,
 			dryRun = not tick,
 		}, function(name)
-			return known[name] == true or resumes[name] ~= nil or held[name] == true
+			if known[name] == true or resumes[name] ~= nil or held[name] == true then
+				return true
+			elseif not policy.grace or name:find("/", 1, true) then
+				return false
+			elseif helpers()[name] ~= nil then
+				return true
+			end
+			local created = if deps.created then deps.created(trees .. "/" .. name) else nil
+			return created ~= nil and now - created < assert(policy.grace)
 		end, deps.print)
 		if not tick then
 			return
@@ -734,6 +744,10 @@ function Queue.host(config: HostConfig): Deps
 		end,
 		wait = function(seconds)
 			task.wait(seconds)
+		end,
+		created = function(path)
+			local ok, metadata = pcall(fs.metadata, path)
+			return if ok then math.floor(metadata.created:toSeconds()) else nil
 		end,
 		hygiene = hygiene,
 		now = function()
