@@ -695,11 +695,13 @@ the state directory, branch prefix, trunk, named resource, its slot limit and th
 `caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
-ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A live worker holds its slot through its report or cap overrun until it exits.
+ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the
+lane on the harness's light model, for mechanical work; other lanes, such as judge, design and
+user-visible work, use the heavy model. A live worker holds its slot through its report or cap overrun until it exits.
 A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
-Declare a primary harness with its executable, model, argument builder, report destination and exhaustion
+Declare a primary harness with its executable, heavy and light models, argument builder, report destination and exhaustion
 detector. The primary is the orchestrator's native harness and the default. Optionally declare a
 secondary for extra capacity. While its executable is available and its quota permits, the tick prefers it.
 A confirmed exhaustion on exit records the reset time on disk. The tick resumes the unfinished lane in the

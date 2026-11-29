@@ -13,7 +13,7 @@ local task = require("@std/task")
 export type Harness = {
 	engine: string,
 	command: string?,
-	model: string,
+	models: { heavy: string, light: string },
 	args: (string, string, string) -> { string },
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
@@ -58,7 +58,15 @@ function Queue.capSeconds(caps: Caps, limit: string): number?
 	local seconds = if amount then assert(tonumber(amount)) * (if unit == "h" then 3600 else 60) else nil
 	return if seconds and seconds >= caps.minimum and seconds <= caps.maximum then seconds else nil
 end
-type Brief = { name: string, brief: string, resource: boolean, cap: number, objective: string?, rank: number? }
+type Brief = {
+	name: string,
+	brief: string,
+	resource: boolean,
+	cap: number,
+	objective: string?,
+	rank: number?,
+	light: boolean?,
+}
 type Run = {
 	lane: Lanes.Run,
 	resource: boolean,
@@ -108,12 +116,19 @@ local function parseBrief(
 	local cap: number? = nil
 	local objective: string? = nil
 	local rank: number? = nil
+	local weight: string? = nil
 	local assignment = false
 	for line in rest:gmatch("[^\n]+") do
 		local limit = line:match("^cap: *(.-) *$")
 		local anchor = if policy.objectives then line:match("^objective: *(.-) *$") else nil
 		local position = line:match("^rank: *(%d+) *$")
-		if position then
+		local model = line:match("^model: *(.-) *$")
+		if model then
+			if weight or (model ~= "heavy" and model ~= "light") then
+				return nil, "use one model: heavy or model: light"
+			end
+			weight = model
+		elseif position then
 			if rank or tonumber(position) == 0 then
 				return nil, "use one rank: <positive number>"
 			end
@@ -136,7 +151,15 @@ local function parseBrief(
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
 	end
-	return { name = name, brief = path, resource = resource == "yes", cap = cap, objective = objective, rank = rank },
+	return {
+		name = name,
+		brief = path,
+		resource = resource == "yes",
+		cap = cap,
+		objective = objective,
+		rank = rank,
+		light = weight == "light",
+	},
 		nil
 end
 
@@ -409,7 +432,7 @@ local function launch(
 		base .. ".log",
 		report,
 		executable,
-		table.unpack(harness.args(tree, report, harness.model)),
+		table.unpack(harness.args(tree, report, if brief.light then harness.models.light else harness.models.heavy)),
 	}, tree)
 	local pid = LaneProcess.parsePid(pidText:match("^%s*(%d+)%s*$") or "")
 	local identity = deps.identity(pid)
@@ -522,6 +545,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 					resource = run.resource,
 					cap = run.cap,
 					objective = if parsed then parsed.objective else nil,
+					light = if parsed then parsed.light else nil,
 				}
 			end
 		end

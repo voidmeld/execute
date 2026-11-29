@@ -59,7 +59,8 @@ would have caught it. A worker that hits its cap stops and hands off its committ
 ## Harnesses
 
 Name the orchestrator's native worker harness as the primary. It is always configured and is the default.
-An optional secondary harness adds capacity: new lanes prefer it while it is installed and has quota. When
+Each harness declares a heavy model for judge, design and user-visible lanes and a light model for
+mechanical lanes, which ask for it with `model: light`. An optional secondary harness adds capacity: new lanes prefer it while it is installed and has quota. When
 the secondary reports exhaustion, its unfinished lanes resume in place on the primary and new lanes use the
 primary until the reset. When the primary is exhausted and no secondary can take work, the tick holds new
 starts until the reset instead of burning brief names.

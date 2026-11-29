@@ -15,7 +15,7 @@ return function(suite: Verify.Harness)
 			Temporary.run(Temporary.root(), "landing-host", function(dir)
 				local worker: Queue.Harness = {
 					engine = "native",
-					model = "default",
+					models = { heavy = "default", light = "small" },
 					reportOnStdout = true,
 					args = function()
 						return {}
@@ -90,7 +90,7 @@ return function(suite: Verify.Harness)
 					end,
 					primary = {
 						engine = "native",
-						model = "m",
+						models = { heavy = "m", light = "s" },
 						reportOnStdout = false,
 						args = function()
 							return {}
@@ -156,7 +156,7 @@ return function(suite: Verify.Harness)
 				local function harness(engine: string): Queue.Harness
 					return {
 						engine = engine,
-						model = engine .. "-model",
+						models = { heavy = engine .. "-model", light = engine .. "-light" },
 						reportOnStdout = false,
 						args = function(_, _, model)
 							return { "--model", model }
@@ -222,9 +222,9 @@ return function(suite: Verify.Harness)
 				live[11] = nil
 				fs.writeStringToFile(root .. "/reports/a.log", "limit reached\nretry-after: 30")
 				now += 10
-				brief("d", "no")
+				fs.writeStringToFile(root .. "/queue/d.txt", "editor: no\ncap: 1m\nmodel: light\nWork.\n")
 				tick()
-				test.expect(starts):toEqual({ "a/extra-model", "c/extra-model", "a/native-model", "d/native-model" })
+				test.expect(starts):toEqual({ "a/extra-model", "c/extra-model", "a/native-model", "d/native-light" })
 				test.expect(fs.readFileToString(root .. "/reports/a.resume")):toContain("original lane cap")
 				test.expect(fs.readFileToString(root .. "/extra-exhausted-until")):toBe("1040\n")
 				now = 1061
@@ -261,7 +261,7 @@ return function(suite: Verify.Harness)
 					local inputs: { string } = {}
 					local primary: Queue.Harness = {
 						engine = "native",
-						model = "native-model",
+						models = { heavy = "native-model", light = "native-light" },
 						reportOnStdout = false,
 						args = function(_, _, model)
 							return { "--model", model }
@@ -394,7 +394,7 @@ return function(suite: Verify.Harness)
 					end,
 					primary = {
 						engine = "native",
-						model = "m",
+						models = { heavy = "m", light = "s" },
 						reportOnStdout = false,
 						args = function()
 							return {}

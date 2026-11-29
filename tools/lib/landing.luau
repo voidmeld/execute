@@ -213,7 +213,9 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 				local config = policy.config(home, "push")
 				return "PUSHED " .. config.main .. " " .. Land.push(policy, config)
 			end
-			assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+			if not lane:match("^[%w][%w_%.%-]*$") then
+				error("invalid lane name", 0)
+			end
 			return "QUEUED " .. LandQueue.enqueue(policy.queue(policy.config(home, lane, reason).repo), lane, reason)
 		end)
 		return ok, if ok then result else "FAIL " .. tostring(lane or action) .. ": " .. tostring(result)
