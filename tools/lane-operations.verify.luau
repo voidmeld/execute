@@ -55,6 +55,19 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		test.it("sizes lane caps in minutes or hours within the configured bounds", function()
+			local caps: Queue.Caps = { minimum = 900, maximum = 172800, open = 1209600 }
+			test.expect(Queue.capSeconds(caps, "15m")):toBe(900)
+			test.expect(Queue.capSeconds(caps, "48h")):toBe(172800)
+			test.expect(Queue.capSeconds(caps, "none")):toBe(1209600)
+			test.expect(Queue.capSeconds(caps, "10m")):toBe(nil)
+			test.expect(Queue.capSeconds(caps, "49h")):toBe(nil)
+			test.expect(Queue.capSeconds(caps, "2d")):toBe(nil)
+			test.expect(Queue.capSeconds({ minimum = 900, maximum = 3600 }, "none")):toBe(nil)
+			test.expect(Queue.capRule(caps))
+				:toBe("use one cap: <minutes>m or <hours>h between 15m and 48h, or cap: none")
+		end)
+
 		test.it("keeps a reset printed for the current local minute on the same day", function()
 			local reset = 1795788000
 			local detect = quota({ "^capacity reached" }, {}, 3600)
@@ -118,7 +131,7 @@ return function(suite: Verify.Harness)
 					slots = function()
 						return 1
 					end,
-					caps = { short = 60 },
+					caps = { minimum = 60, maximum = 3600 },
 					main = "trunk",
 					branchPrefix = "work/",
 				}
@@ -128,7 +141,7 @@ return function(suite: Verify.Harness)
 				local function brief(name: string, heavy: string)
 					fs.writeStringToFile(
 						root .. "/queue/" .. name .. ".txt",
-						"editor: " .. heavy .. "\ncap: short\nWork.\n"
+						"editor: " .. heavy .. "\ncap: 1m\nWork.\n"
 					)
 				end
 				brief("a", "yes")
@@ -231,7 +244,7 @@ return function(suite: Verify.Harness)
 						slots = function()
 							return 1
 						end,
-						caps = { short = 600 },
+						caps = { minimum = 60, maximum = 3600, open = 7200 },
 						main = "trunk",
 						branchPrefix = "work/",
 						objectives = "BACKLOG.md",
@@ -239,14 +252,8 @@ return function(suite: Verify.Harness)
 					local function tick()
 						Queue.run(policy, "tick", repo, trees, deps)
 					end
-					fs.writeStringToFile(
-						root .. "/queue/fast-1.txt",
-						"editor: no\ncap: short\nobjective: speed\nWork.\n"
-					)
-					fs.writeStringToFile(
-						root .. "/queue/odd.txt",
-						"editor: no\ncap: short\nobjective: missing\nWork.\n"
-					)
+					fs.writeStringToFile(root .. "/queue/fast-1.txt", "editor: no\ncap: 10m\nobjective: speed\nWork.\n")
+					fs.writeStringToFile(root .. "/queue/odd.txt", "editor: no\ncap: 10m\nobjective: missing\nWork.\n")
 					tick()
 					test.expect(starts):toEqual({ "fast-1" })
 					test.expect(fs.readFileToString(inputs[1])):toContain(root .. "/next/fast-1.txt")
@@ -264,10 +271,7 @@ return function(suite: Verify.Harness)
 					test.expect(table.concat(printed, "\n")):toContain("ENGINE OUTAGE over")
 					test.expect(starts):toEqual({ "fast-1", "fast-1" })
 					fs.createDirectory(root .. "/next")
-					fs.writeStringToFile(
-						root .. "/next/fast-1.txt",
-						"editor: no\ncap: short\nobjective: speed\nMore.\n"
-					)
+					fs.writeStringToFile(root .. "/next/fast-1.txt", "editor: no\ncap: 10m\nobjective: speed\nMore.\n")
 					tick()
 					test.expect(fs.exists(root .. "/queue/fast-2.txt")):toBeFalsy()
 					fs.createDirectory(root .. "/land-queue")
@@ -364,13 +368,13 @@ return function(suite: Verify.Harness)
 					slots = function()
 						return 1
 					end,
-					caps = { short = 600 },
+					caps = { minimum = 60, maximum = 3600, open = 7200 },
 					main = "trunk",
 					branchPrefix = "work/",
 					owners = { roots = { others }, orphanAge = 1800, markers = "doing" },
 					grace = 3600,
 				}
-				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: short\nWork.\n")
+				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: 10m\nWork.\n")
 				Queue.run(policy, "tick", repo, trees, deps)
 				test.expect(signals):toEqual({ "TERM 5", "TERM 6", "KILL 6" })
 				test.expect(protected):toEqual({ "recent" })

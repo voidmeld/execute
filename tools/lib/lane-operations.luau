@@ -22,7 +22,7 @@ export type Policy = {
 	stateDir: string,
 	resource: string,
 	slots: () -> number,
-	caps: { [string]: number },
+	caps: Caps,
 	main: string,
 	branchPrefix: string,
 	extraManagedRoots: { string }?,
@@ -33,9 +33,31 @@ export type Policy = {
 	grace: number?,
 	owners: { roots: { string }, orphanAge: number, markers: string? }?,
 }
+export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
 export type ResourceProcess = { pid: number, age: number, path: string? }
 local Queue = {}
+
+local function span(seconds: number): string
+	return if seconds % 3600 == 0 then ("%dh"):format(seconds // 3600) else ("%dm"):format(seconds // 60)
+end
+
+function Queue.capRule(caps: Caps): string
+	return ("use one cap: <minutes>m or <hours>h between %s and %s%s"):format(
+		span(caps.minimum),
+		span(caps.maximum),
+		if caps.open then ", or cap: none" else ""
+	)
+end
+
+function Queue.capSeconds(caps: Caps, limit: string): number?
+	if limit == "none" then
+		return caps.open
+	end
+	local amount, unit = limit:match("^(%d+)([mh])$")
+	local seconds = if amount then assert(tonumber(amount)) * (if unit == "h" then 3600 else 60) else nil
+	return if seconds and seconds >= caps.minimum and seconds <= caps.maximum then seconds else nil
+end
 type Brief = { name: string, brief: string, resource: boolean, cap: number, objective: string? }
 type Run = {
 	lane: Lanes.Run,
@@ -95,10 +117,11 @@ local function parseBrief(
 			end
 			objective = anchor
 		elseif limit then
-			if cap or not policy.caps[limit] then
-				return nil, "invalid or repeated cap: " .. limit
+			local seconds = Queue.capSeconds(policy.caps, limit)
+			if cap or not seconds then
+				return nil, Queue.capRule(policy.caps)
 			end
-			cap = policy.caps[limit]
+			cap = seconds
 		elseif line:find("%S") then
 			assignment = true
 		end
@@ -693,9 +716,12 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 		)
 	end
 	assert(policy.resource:match("^[%w_]+$"), "invalid brief resource header")
-	for _, seconds in policy.caps do
-		assert(seconds > 0 and seconds < math.huge, "expected a positive lane cap")
-	end
+	local caps = policy.caps
+	assert(
+		caps.minimum >= 60 and caps.minimum <= caps.maximum and caps.maximum < math.huge,
+		"expected lane cap bounds of at least one minute"
+	)
+	assert(not caps.open or (caps.open >= caps.maximum and caps.open < math.huge), "expected a finite open cap")
 	local root = repo .. "/" .. policy.stateDir
 	if action == "status" or action == "preview" then
 		cycle(policy, repo, trees, root, action, deps)

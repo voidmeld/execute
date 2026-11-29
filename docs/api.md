@@ -691,9 +691,10 @@ is set so packaging, publishing and waiting can proceed with peers running.
 ## Dispatching capped lanes
 
 Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory of queued briefs. Configure
-the state directory, branch prefix, trunk, named resource, its slot limit and allowed cap labels in seconds.
-The first line of a brief reserves the resource with `yes` or `no`. A separate `cap: <label>` line and
-an assignment are required. A live worker holds its slot through its report or cap overrun until it exits.
+the state directory, branch prefix, trunk, named resource, its slot limit and the cap bounds in seconds:
+`caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
+A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
+an assignment are required. The run ledger records each lane's cap in seconds. A live worker holds its slot through its report or cap overrun until it exits.
 A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
