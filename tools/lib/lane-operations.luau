@@ -29,7 +29,6 @@ export type Policy = {
 	legacyHarness: string?,
 	worktreeCommand: (({ string }) -> { string })?,
 	objectives: string?,
-	quickExit: number?,
 	grace: number?,
 	owners: { roots: { string }, orphanAge: number, markers: string? }?,
 }
@@ -37,6 +36,7 @@ export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
 export type ResourceProcess = { pid: number, age: number, path: string? }
 local Queue = {}
+local QUICK_EXIT = 600
 
 local function span(seconds: number): string
 	return if seconds % 3600 == 0 then ("%dh"):format(seconds // 3600) else ("%dm"):format(seconds // 60)
@@ -484,7 +484,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 						outageUntil, outageDetail = found, detail
 					end
 					local ended = math.min(now, math.floor(fs.metadata(log).modified:toSeconds()))
-					local quick = ended - lane.startedAt <= (policy.quickExit or 600)
+					local quick = ended - lane.startedAt <= QUICK_EXIT
 					if
 						quick
 						and fs.exists(root .. "/queue/" .. lane.name .. ".txt")

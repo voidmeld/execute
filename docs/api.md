@@ -720,7 +720,7 @@ Set `grace` in seconds to keep hygiene away from a worktree that holds a live he
 tick or that was created within that many seconds.
 
 A primary exhaustion holds new starts while no available secondary can take them. A worker on the primary
-that exits without a report within `quickExit` seconds (default 600), logs a detected exhaustion and leaves
+that exits without a report within ten minutes, logs a detected exhaustion and leaves
 no commits or changes returns to the queue under its name: its worktree and branch are removed. Ticks print
 `ENGINE OUTAGE until <time>` with the number of held briefs and the last diagnostic line, then
 `ENGINE OUTAGE over` after the reset. The reset is stored in `<stateDir>/<primary>-exhausted-until`;
