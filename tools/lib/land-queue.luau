@@ -41,7 +41,8 @@ function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
 end
 
 type Entry = { id: string, lane: string, sequence: number, running: boolean }
-export type Land = (repo: string, lane: string, reason: string?, logPath: string) -> string | number
+export type Request = { name: string, reason: string? }
+export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
 type Identity = (number) -> string?
 
 local function snapshot(dir: string): { Entry }
@@ -65,55 +66,23 @@ local function snapshot(dir: string): { Entry }
 	end)
 end
 
-local function batch(dir: string, entries: { Entry }, recorded: { [string]: boolean }): (number, string)
-	local marker = dir .. "/batch"
-	local bytes = Files.readFile(marker)
-	if bytes then
-		local last, reason = bytes:match("^(%d+)\n(.*)$")
-		assert(last and reason, "invalid landing batch")
-		return assert(tonumber(last)), reason
-	end
-	local reasons: { string } = {}
-	local included: { [string]: boolean } = {}
-	for _, entry in entries do
-		if not entry.running and not recorded[entry.id] then
-			for line in fs.readFileToString(dir .. "/" .. entry.id .. ".txt"):gmatch("[^\n]+") do
-				if not included[line] then
-					table.insert(reasons, line)
-					included[line] = true
-				end
-			end
+local function outcomes(message: string): { [string]: string }
+	local results: { [string]: string } = {}
+	for line in message:gmatch("[^\r\n]+") do
+		local landed, commit = line:match("^LANDED (%S+) (%x+)%s*$")
+		local failed, detail = line:match("^FAIL ([^:%s]+): (.*)$")
+		if landed and commit then
+			results[landed] = "LANDED " .. landed .. " " .. commit
+		elseif failed and detail then
+			results[failed] = "FAIL " .. failed .. " " .. detail:gsub("%s+$", "")
 		end
 	end
-	local last = entries[#entries].sequence
-	local reason = table.concat(reasons, "\n")
-	Files.writeFile(marker, tostring(last) .. "\n" .. reason)
-	return last, reason
-end
-
-local function observed(entry: Entry, path: string, identity: Identity): (boolean?, string?)
-	local owner = Files.readFile(path .. ".pid") or ""
-	local pid, started = owner:match("^(%d+)\n(.+)$")
-	if pid and identity(assert(tonumber(pid))) == started then
-		return nil, nil
-	end
-	local output = Files.readFile(path .. ".log") or ""
-	local lane, commit = output:match("LANDED (%S+) (%x+)%s*$")
-	if lane == entry.lane and commit then
-		return true, commit
-	end
-	local _, last = output:find("FAIL " .. entry.lane .. ": ", 1, true)
-	return false,
-		if last then output:sub(last + 1):gsub("%s+$", "") else "interrupted landing. Review before enqueuing again."
+	return results
 end
 
 local function drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity)
 	local entries = snapshot(dir)
-	local marker = dir .. "/batch"
 	if #entries == 0 then
-		if fs.exists(marker) then
-			fs.remove(marker)
-		end
 		return
 	end
 	local results = dir .. "/results"
@@ -122,43 +91,69 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 	for id in history:gmatch("([^\t\n]+)\t[^\n]*\n") do
 		recorded[id] = true
 	end
-	local last, reason = batch(dir, entries, recorded)
-	for _, entry in entries do
-		if entry.sequence > last then
-			break
-		end
-		local path = dir .. "/" .. entry.id
-		local active = path .. ".running"
-		if not recorded[entry.id] then
-			local ok: boolean?, detail: string?
-			if entry.running then
-				ok, detail = observed(entry, path, identity)
-			else
-				fs.move(path .. ".txt", active)
-				local shipped = if entry.sequence == last and reason ~= "" then reason else nil
-				local started, result = pcall(land, repo, entry.lane, shipped, path .. ".log")
-				if started and type(result) == "number" then
-					assert(result > 0 and result % 1 == 0, "invalid landing PID")
-					Files.writeFile(path .. ".pid", tostring(result) .. "\n" .. (identity(result) or ""))
-					return
+	local function finish(batch: { Entry }, found: { [string]: string })
+		for _, entry in batch do
+			if not recorded[entry.id] then
+				recorded[entry.id] = true
+				local result = (
+					found[entry.lane]
+					or ("FAIL " .. entry.lane .. " interrupted landing. Review before enqueuing again.")
+				):gsub("%s+", " ")
+				history ..= entry.id .. "\t" .. result .. "\n"
+				Files.writeFile(results, history)
+				log(result .. " [" .. entry.id .. "]")
+			end
+			local path = dir .. "/" .. entry.id
+			for _, ext in { ".pid", ".log", ".running", ".txt" } do
+				if fs.exists(path .. ext) then
+					fs.remove(path .. ext)
 				end
-				ok, detail = started, tostring(result)
-			end
-			if ok == nil then
-				return
-			end
-			local result = (if ok then "LANDED " else "FAIL ") .. entry.lane .. " " .. assert(detail):gsub("%s+", " ")
-			history ..= entry.id .. "\t" .. result .. "\n"
-			Files.writeFile(results, history)
-			log(result .. " [" .. entry.id .. "]")
-		end
-		for _, ext in { ".running", ".txt", ".pid", ".log" } do
-			if fs.exists(path .. ext) then
-				fs.remove(path .. ext)
 			end
 		end
 	end
-	fs.remove(marker)
+	local running: { Entry } = {}
+	local pending: { Entry } = {}
+	for _, entry in entries do
+		table.insert(if entry.running then running else pending, entry)
+	end
+	if #running > 0 then
+		local leader = dir .. "/" .. running[1].id
+		local pid, started = (Files.readFile(leader .. ".pid") or ""):match("^(%d+)\n(.+)$")
+		if pid and identity(assert(tonumber(pid))) == started then
+			return
+		end
+		finish(running, outcomes(Files.readFile(leader .. ".log") or ""))
+	end
+	local batch: { Entry } = {}
+	local requests: { Request } = {}
+	for _, entry in pending do
+		local path = dir .. "/" .. entry.id
+		if recorded[entry.id] then
+			fs.remove(path .. ".txt")
+		else
+			fs.move(path .. ".txt", path .. ".running")
+			local reason = fs.readFileToString(path .. ".running")
+			table.insert(batch, entry)
+			table.insert(requests, { name = entry.lane, reason = if reason == "" then nil else reason })
+		end
+	end
+	if #batch == 0 then
+		return
+	end
+	local leader = dir .. "/" .. batch[1].id
+	local started, result = pcall(land, repo, requests, leader .. ".log")
+	if started and type(result) == "number" then
+		assert(result > 0 and result % 1 == 0, "invalid landing PID")
+		Files.writeFile(leader .. ".pid", tostring(result) .. "\n" .. (identity(result) or ""))
+		return
+	end
+	local found = if started then outcomes(tostring(result)) else {}
+	if not started then
+		for _, entry in batch do
+			found[entry.lane] = "FAIL " .. entry.lane .. " " .. tostring(result)
+		end
+	end
+	finish(batch, found)
 end
 
 function LandQueue.drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity?)

@@ -63,11 +63,10 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 	end
 	local function capture(command: { string }, cwd: string, timeout: number?): process.ProcessResult
 		if deps.interrupted() then
-			local recreate = command[2] == "update-ref"
-				and command[3] == "refs/heads/" .. config.branch
-				and command[5] == ""
-			local reattach = command[2] == "switch" and command[3] == "--" and command[4] == config.branch
-			assert(command[1] == "git" and (command[3] == "--abort" or recreate or reattach), "interrupted")
+			local recreate = command[2] == "update-ref" and command[5] == ""
+			local reattach = command[2] == "switch" and command[3] == "--"
+			local restore = command[2] == "reset" and command[3] == "--hard"
+			assert(command[1] == "git" and (command[3] == "--abort" or recreate or reattach or restore), "interrupted")
 		end
 		local options: process.ProcessRunOptions = { cwd = cwd, timeout = timeout }
 		if policy.checkEnvironment and #config.check == #command and begins(command, config.check) then
@@ -132,7 +131,13 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 	return {
 		run = function(command, cwd, peers)
 			local action = command[2]
-			if cwd == config.worktree and command[1] == "git" and action == "rebase" and command[3] ~= "--abort" then
+			if cwd ~= config.repo and command[1] == "git" and action == "rebase" and command[3] ~= "--abort" then
+				local onto = command[#command]
+				for index, argument in command do
+					if argument == "--onto" then
+						onto = command[index + 1]
+					end
+				end
 				local function run(argv: { string }): process.ProcessResult
 					return capture(argv, cwd, policy.timeout(command))
 				end
@@ -140,7 +145,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 					return run({ "/usr/bin/env", "GIT_EDITOR=true", "git", "-c", "rerere.enabled=false", "rebase", ... })
 				end
 				local result = replay(table.unpack(command, 3))
-				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run, command[#command]) do
+				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run, onto) do
 					result = replay("--continue")
 				end
 				return result

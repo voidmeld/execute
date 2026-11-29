@@ -523,7 +523,7 @@ function Queue.host(config: HostConfig): Deps
 			assert(result.ok, argv[1] .. ": " .. result.stderr)
 			return result.stdout
 		end,
-		land = function(repo, lane, reason, output)
+		land = function(repo, entries, output)
 			local argv = {
 				"/bin/sh",
 				"-c",
@@ -546,9 +546,9 @@ done
 			}
 			table.move(config.landCommand, 1, #config.landCommand, #argv + 1, argv)
 			table.insert(argv, "--")
-			table.insert(argv, lane)
-			if reason then
-				table.insert(argv, reason)
+			for _, entry in entries do
+				table.insert(argv, entry.name)
+				table.insert(argv, entry.reason or "")
 			end
 			local result = capture(argv, { cwd = repo })
 			assert(result.ok, result.stderr)

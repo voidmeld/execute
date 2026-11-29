@@ -644,22 +644,32 @@ date, or generated manifests are undeclared.
 
 Use the packaged host modules under `tools/lib` from an authorized operator entry point.
 Supply repository and worktree paths, branch conventions, commands, timeouts and a queue under an
-ignored operations directory. `landing.command(policy, home, argv)` dispatches enqueue, land and guarded
-trunk push. `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
+ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
+a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`.
+`land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
-The standard host starts one detached landing and returns to helper dispatch. Later ticks compare its PID
-and start identity before recording the terminal log and starting another entry. A durable batch marker
-preserves its final release and separates later enqueues. Custom launchers receive the output path as
-their fourth argument and return a PID or a synchronous commit string. Supply an optional fifth
-`identity(pid)` argument to `drain` for a custom process host. Failed or interrupted entries remain
-in the results ledger for review. `land-queue.held(dir)` identifies queued, running and failed lanes for hygiene.
+
+Each drain hands every queued entry to one batch landing. `landing.run(policy, home, entries)` fetches
+the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
+conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
+split in halves until the failing lanes are isolated; the rest still land. One push carries the batch.
+If any included entry has a reason, one release follows with the distinct reasons joined by `; `.
+Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
+`land-batch(base, entries, steps)` is the pure planning core for custom drivers.
+
+The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
+and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
+enqueued during a landing form the next batch. A launcher may instead return the landing output as a string.
+Supply an optional fifth `identity(pid)` argument to `drain` for a custom process host. Failed or
+interrupted entries remain in the results ledger for review. `land-queue.held(dir)` identifies queued,
+running and failed lanes for hygiene.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
-Set `retireAfterRelease` to keep the worktree until release succeeds. Configure an optional backlog file
-for line union, a JSON timing file with a `files` map and optional locator-to-path function, and an evidence
-directory. Evidence conflicts can be untracked only if Git confirms that exact path is ignored.
-Execute removes the conflicting files from Git and the worktree. Other evidence files remain available for review.
-Other conflicts abort the rebase and retain the lane. The check callback can validate a complete result.
+Configure an optional backlog file for line union, a JSON timing file with a `files` map and optional
+locator-to-path function, and an evidence directory. Evidence conflicts can be untracked only if Git
+confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
+Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.
+The check callback can validate a complete result.
 
 Build `landing.Policy` from these five functions.
 
