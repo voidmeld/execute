@@ -1,6 +1,5 @@
 --!strict
 local fs = require("@std/fs")
-local json = require("@std/json")
 local process = require("@std/process")
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
@@ -262,63 +261,51 @@ return function(suite: Verify.Harness)
 				test.expect(run({ "git", "merge", "lane" }).ok):toBeFalsy()
 				local original = git("ls-files", "-u")
 				test.expect(pcall(function()
-					return Conflicts.resolve({ evidenceDir = "notes" }, dir, run, "HEAD")
+					return Conflicts.resolve({ evidenceDir = "notes" }, dir, run)
 				end)):toBeFalsy()
 				test.expect(git("ls-files", "-u")):toBe(original)
 				git("checkout", "--ours", "--", "notes-other")
 				git("add", "notes-other")
-				test.expect(Conflicts.resolve({ evidenceDir = "notes" }, dir, run, "HEAD")):toBeTruthy()
+				test.expect(Conflicts.resolve({ evidenceDir = "notes" }, dir, run)):toBeTruthy()
 				test.expect(git("ls-files", "--", "notes")):toBe("")
 				test.expect(fs.exists(dir .. "/notes/contact [phone].md")):toBeFalsy()
 				return true
 			end)
 		end)
-		test.it(
-			"unions conflicting backlog hunks and retains timings only for surviving and newly added paths",
-			function()
-				Temporary.run(Temporary.root(), "backlog", function(dir)
-					local function run(argv: { string }): process.ProcessResult
-						return process.run(argv, { cwd = dir })
-					end
-					local function git(...: string): string
-						local result = run({ "git", ... })
-						assert(result.ok, result.stderr)
-						return result.stdout
-					end
-					local function write(path: string, bytes: string)
-						fs.writeStringToFile(dir .. "/" .. path, bytes)
-					end
-					git("init", "-qb", "trunk")
-					git("config", "user.name", "Fixture")
-					git("config", "user.email", "fixture@example.invalid")
-					write("queue.md", "shared\n")
-					write("timing.json", [[{"files":{"old":1,"stay":2}}]])
-					write("old", "1")
-					write("stay", "1")
-					git("add", ".")
-					git("commit", "-qm", "base")
-					git("switch", "-qc", "work")
-					git("rm", "old")
-					write("new", "1")
-					write("queue.md", "lane\nshared\n")
-					write("timing.json", [[{"files":{"new":3,"stay":9}}]])
-					git("add", ".")
-					git("commit", "-qm", "lane change")
-					git("switch", "trunk")
-					write("queue.md", "trunk\nshared\n")
-					write("timing.json", [[{"unit":"seconds","files":{"old":5,"stay":4}}]])
-					git("commit", "-qam", "upstream change")
-					git("switch", "work")
-					test.expect(run({ "git", "rebase", "trunk" }).ok):toBeFalsy()
-					test.expect(Conflicts.resolve({ backlog = "queue.md", timing = "timing.json" }, dir, run, "trunk"))
-						:toBeTruthy()
-					test.expect(fs.readFileToString(dir .. "/queue.md")):toBe("trunk\nlane\nshared\n")
-					test.expect(json.deserialize(fs.readFileToString(dir .. "/timing.json")))
-						:toEqual(json.deserialize([[{"unit":"seconds","files":{"stay":4,"new":3}}]]))
-					return true
-				end)
-			end
-		)
+		test.it("unions conflicting backlog hunks and refuses any other conflict", function()
+			Temporary.run(Temporary.root(), "backlog", function(dir)
+				local function run(argv: { string }): process.ProcessResult
+					return process.run(argv, { cwd = dir })
+				end
+				local function git(...: string): string
+					local result = run({ "git", ... })
+					assert(result.ok, result.stderr)
+					return result.stdout
+				end
+				local function write(path: string, bytes: string)
+					fs.writeStringToFile(dir .. "/" .. path, bytes)
+				end
+				git("init", "-qb", "trunk")
+				git("config", "user.name", "Fixture")
+				git("config", "user.email", "fixture@example.invalid")
+				write("queue.md", "shared\n")
+				git("add", ".")
+				git("commit", "-qm", "base")
+				git("switch", "-qc", "work")
+				write("queue.md", "lane\nshared\n")
+				git("commit", "-qam", "lane change")
+				git("switch", "trunk")
+				write("queue.md", "trunk\nshared\n")
+				git("commit", "-qam", "upstream change")
+				git("switch", "work")
+				test.expect(run({ "git", "rebase", "trunk" }).ok):toBeFalsy()
+				local none: Conflicts.Policy = {}
+				test.expect(pcall(Conflicts.resolve, none, dir, run)):toBeFalsy()
+				test.expect(Conflicts.resolve({ backlog = "queue.md" }, dir, run)):toBeTruthy()
+				test.expect(fs.readFileToString(dir .. "/queue.md")):toBe("trunk\nlane\nshared\n")
+				return true
+			end)
+		end)
 		test.it("recognizes the physical checkout root and excludes neighboring sessions", function()
 			local source = Peers.source({ helpers = { "^worker " }, resources = {} }, "/work", 3, function()
 				return "3 1 S Fri Nov 27 01:02:03 2026 coordinator\n"

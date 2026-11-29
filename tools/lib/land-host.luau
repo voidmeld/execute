@@ -132,12 +132,6 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		run = function(command, cwd, peers)
 			local action = command[2]
 			if cwd ~= config.repo and command[1] == "git" and action == "rebase" and command[3] ~= "--abort" then
-				local onto = command[#command]
-				for index, argument in command do
-					if argument == "--onto" then
-						onto = command[index + 1]
-					end
-				end
 				local function run(argv: { string }): process.ProcessResult
 					return capture(argv, cwd, policy.timeout(command))
 				end
@@ -145,7 +139,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 					return run({ "/usr/bin/env", "GIT_EDITOR=true", "git", "-c", "rerere.enabled=false", "rebase", ... })
 				end
 				local result = replay(table.unpack(command, 3))
-				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run, onto) do
+				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run) do
 					result = replay("--continue")
 				end
 				return result

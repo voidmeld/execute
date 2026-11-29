@@ -2,15 +2,12 @@
 local fs = require("@std/fs")
 local system = require("@std/system")
 local Files = require("./ops-files")
-local json = require("@std/json")
 local process = require("@std/process")
 
 local Conflicts = {}
 export type Policy = {
 	backlog: string?,
-	timing: string?,
 	evidenceDir: string?,
-	timingPath: ((string) -> string)?,
 }
 type Git = (...string) -> string
 type Stages = { [string]: string }
@@ -81,67 +78,7 @@ local function resolveBacklog(
 	git("add", "--", path)
 end
 
-local function pathSet(output: string): { [string]: boolean }
-	local paths: { [string]: boolean } = {}
-	for path in output:gmatch("[^%z]+") do
-		paths[path] = true
-	end
-	return paths
-end
-
-local function resolveWeights(
-	path: string,
-	timingPath: ((string) -> string)?,
-	cwd: string,
-	git: Git,
-	stages: Stages,
-	onto: string
-)
-	local function record(blob: string?): json.Object
-		if not blob then
-			return json.object({})
-		end
-		return assert(json.asObject(json.deserialize(git("cat-file", "blob", blob))), "expected an object in " .. path)
-	end
-	local upstream = record(stages["2"])
-	local files: json.Object = {}
-	local tracked = pathSet(git("ls-files", "-z"))
-	for locator, seconds in json.asObject(upstream.files) or {} do
-		if
-			type(locator) == "string"
-			and type(seconds) == "number"
-			and seconds >= 0
-			and tracked[if timingPath then timingPath(locator) else locator]
-		then
-			files[locator] = seconds
-		end
-	end
-	local added = pathSet(git("diff", "--cached", "--name-only", "--diff-filter=A", "--no-renames", "-z", onto, "--"))
-	for locator, seconds in json.asObject(record(stages["3"]).files) or {} do
-		if
-			type(locator) == "string"
-			and type(seconds) == "number"
-			and seconds >= 0
-			and added[if timingPath then timingPath(locator) else locator]
-		then
-			files[locator] = seconds
-		end
-	end
-	if not stages["2"] and next(files) == nil then
-		git("rm", "--", path)
-	else
-		upstream.files = json.object(files)
-		fs.writeStringToFile(cwd .. "/" .. path, json.serialize(upstream) .. "\n")
-		git("add", "--", path)
-	end
-end
-
-function Conflicts.resolve(
-	policy: Policy,
-	cwd: string,
-	run: ({ string }) -> process.ProcessResult,
-	onto: string
-): boolean
+function Conflicts.resolve(policy: Policy, cwd: string, run: ({ string }) -> process.ProcessResult): boolean
 	local function git(...: string): string
 		local result = run({ "git", ... })
 		assert(result.ok, result.stderr)
@@ -152,7 +89,7 @@ function Conflicts.resolve(
 		local mode, blob, stage, path = entry:match("^(%d+) (%x+) ([123])\t(.+)$")
 		assert(path, "invalid index entry: " .. entry)
 		local evidence = policy.evidenceDir
-		if path ~= policy.backlog and path ~= policy.timing then
+		if path ~= policy.backlog then
 			assert(
 				evidence
 					and path:sub(1, #evidence + 1) == evidence .. "/"
@@ -160,7 +97,7 @@ function Conflicts.resolve(
 				"rebase conflict in " .. path
 			)
 		end
-		if path == policy.backlog or path == policy.timing then
+		if path == policy.backlog then
 			assert(mode == "100644" or mode == "100755", "expected a regular file at " .. path)
 		end
 		local stages = conflicts[path] or {}
@@ -170,8 +107,6 @@ function Conflicts.resolve(
 	for path, stages in conflicts do
 		if path == policy.backlog then
 			resolveBacklog(path, cwd, run, git, stages)
-		elseif path == policy.timing then
-			resolveWeights(path, policy.timingPath, cwd, git, stages, onto)
 		else
 			git("--literal-pathspecs", "rm", "-f", "--", path)
 		end

@@ -665,8 +665,7 @@ interrupted entries remain in the results ledger for review. `land-queue.held(di
 running and failed lanes for hygiene.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
-Configure an optional backlog file for line union, a JSON timing file with a `files` map and optional
-locator-to-path function, and an evidence directory. Evidence conflicts can be untracked only if Git
+Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
 confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
 Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.
 The check callback can validate a complete result.
