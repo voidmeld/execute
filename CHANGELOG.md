@@ -5,6 +5,14 @@ may change a public contract.
 
 ## Unreleased
 
+- **Breaking.** The primary lane harness is now native: the orchestrator's own workers, declared with
+  `native = true` and no command or arguments. The tick launches lanes only on the secondary command-line
+  harness. While no secondary is configured, installed or within quota, the tick starts nothing and prints
+  `WAITING for native <primary>` with each waiting brief and its model, so the orchestrator starts them
+  itself instead of the tick spawning a second copy of it. Secondary exhaustion holds new starts until its
+  reset and then resumes unfinished lanes in place. The primary outage hold, its
+  `<primary>-exhausted-until` file, `ENGINE OUTAGE` lines and quick-exit requeue are removed. To migrate,
+  replace the primary's `command`, `args`, `reportOnStdout` and `exhaustedUntil` with `native = true`.
 - Optional POSIX host modules under `tools/lib` run a whole operation from configuration: capped lane
   dispatch with an exclusive resource and slot limit, primary and secondary worker harnesses with heavy
   and light models, outage holds, perpetual objective lanes, ranked judge briefs, cleanup of resources left

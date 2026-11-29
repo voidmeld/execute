@@ -700,32 +700,33 @@ user-visible work, use the heavy model. A live worker holds its slot through its
 A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
-Declare a primary harness with its executable, heavy and light models, argument builder, report destination and exhaustion
-detector. The primary is the orchestrator's native harness and the default. Optionally declare a
-secondary for extra capacity. While its executable is available and its quota permits, the tick prefers it.
-A confirmed exhaustion on exit records the reset time on disk. The tick resumes the unfinished lane in the
-same worktree on the primary, preserving the original deadline and reserving capacity before continuing.
-New lanes use the primary until reset. A completed report, unrelated failure or expired cap never triggers
+Declare the primary as a native harness: `{ engine, models = { heavy, light }, native = true }`. It is the
+orchestrator's own workers, always available, and the tick never launches it. Optionally declare a
+secondary command-line harness with its executable, heavy and light models, argument builder, report
+destination and exhaustion detector. The tick launches lanes only on the secondary, while its executable is
+available and its quota permits. A confirmed exhaustion on exit records the reset time in
+`<stateDir>/<secondary>-exhausted-until`; delete it to retry sooner. New starts are held until the reset,
+then the unfinished lane resumes in the same worktree on the secondary, preserving the original deadline and
+reserving capacity before continuing. A completed report, unrelated failure or expired cap never triggers
 a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
 interval. It accepts relative delays, epoch resets and local clock hints.
 
+While no secondary is configured, installed or within quota, the tick starts nothing and prints
+`WAITING for native <primary> (<reason>): <lane> (<model>), ...` listing each brief that would otherwise
+start, with the primary model it asks for and `in place` for a continuation. `status` prints the same line
+without the briefs. The orchestrator starts those lanes natively and moves their briefs out of the queue,
+for example into the `owners` marker directory.
+
 For a local command, construct the standard host with `lane-operations.host`. Supply `primary`,
 `secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
-The host launches each worker in its own worktree, passes the brief on stdin, and monitors the report.
-Give each harness a stable `engine` name for the ledger. Set `command` when its executable differs from that
-name, for example an absolute path. A harness argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
+The host launches each secondary worker in its own worktree, passes the brief on stdin, and monitors the report.
+Give each harness a stable `engine` name for the ledger. Set `command` when the secondary's executable differs from that
+name, for example an absolute path. Its argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
 
 Set `grace` in seconds to keep hygiene away from a worktree that holds a live helper started outside the
 tick or that was created within that many seconds.
-
-A primary exhaustion holds new starts while no available secondary can take them. A worker on the primary
-that exits without a report within ten minutes, logs a detected exhaustion and leaves
-no commits or changes returns to the queue under its name: its worktree and branch are removed. Ticks print
-`ENGINE OUTAGE until <time>` with the number of held briefs and the last diagnostic line, then
-`ENGINE OUTAGE over` after the reset. The reset is stored in `<stateDir>/<primary>-exhausted-until`;
-delete it to retry sooner. A primary worker that did commit resumes in place after the reset.
 
 Set `objectives` to a backlog path to allow perpetual briefs. A brief may add `objective: <anchor>` naming
 an `<a name="...">` anchor in that file. The worker is told to leave its follow-up brief in

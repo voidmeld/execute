@@ -10,10 +10,12 @@ local Lanes = require("../../extensions/luau/lanes")
 local Objectives = require("./lane-objectives")
 local task = require("@std/task")
 
+export type Models = { heavy: string, light: string }
+export type NativeHarness = { engine: string, models: Models, native: true }
 export type Harness = {
 	engine: string,
 	command: string?,
-	models: { heavy: string, light: string },
+	models: Models,
 	args: (string, string, string) -> { string },
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
@@ -36,7 +38,6 @@ export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
 export type ResourceProcess = { pid: number, age: number, path: string? }
 local Queue = {}
-local QUICK_EXIT = 600
 
 local function span(seconds: number): string
 	return if seconds % 3600 == 0 then ("%dh"):format(seconds // 3600) else ("%dm"):format(seconds // 60)
@@ -84,7 +85,7 @@ export type Deps = {
 	identity: (number) -> string?,
 	idle: (() -> { Idle })?,
 	helpers: (trees: string) -> { [string]: boolean },
-	primary: Harness,
+	primary: NativeHarness,
 	secondary: Harness?,
 	executable: (string) -> string?,
 	run: ({ string }, string) -> string,
@@ -265,9 +266,9 @@ local function observeIdle(root: string, deps: Deps)
 	Files.writeFile(file, table.concat(lines))
 end
 
-local function exhaustion(file: string, harness: Harness, now: number): (number?, string)
+local function exhaustion(file: string, harness: Harness, now: number): number?
 	if not fs.exists(file) then
-		return nil, ""
+		return nil
 	end
 	local metadata = fs.metadata(file)
 	local size = metadata.size
@@ -277,47 +278,15 @@ local function exhaustion(file: string, harness: Harness, now: number): (number?
 	local count = fs.readIntoBuffer(handle, bytes, size - length, length)
 	fs.close(handle)
 	local tail = buffer.readstring(bytes, 0, count)
-	local detail = ""
-	for line in tail:gmatch("[^\r\n]+") do
-		local trimmed = line:gsub("%c", " "):match("^%s*(.-)%s*$") or ""
-		if trimmed ~= "" then
-			detail = trimmed
-		end
-	end
-	return harness.exhaustedUntil(tail, math.min(now, math.floor(metadata.modified:toSeconds()))), detail:sub(1, 200)
+	return harness.exhaustedUntil(tail, math.min(now, math.floor(metadata.modified:toSeconds())))
 end
 
-local function readOutage(file: string?): (number, string)
-	local at, detail = ((if file then Files.readFile(file) else nil) or ""):match("^(%d+)\t?([^\n]*)")
-	return if at then assert(tonumber(at)) else 0, detail or ""
-end
-
-local function outageLine(untilAt: number, held: number, detail: string): string
-	return ("ENGINE OUTAGE until %s: holding %d queued brief%s (%s)"):format(
-		os.date("%Y-%m-%d %H:%M", untilAt),
-		held,
-		if held == 1 then "" else "s",
-		detail
+local function waitingLine(primary: NativeHarness, reason: string, briefs: { string }): string
+	return ("WAITING for native %s (%s)%s"):format(
+		primary.engine,
+		reason,
+		if #briefs > 0 then ": " .. table.concat(briefs, ", ") else ""
 	)
-end
-
-local function requeue(policy: Policy, repo: string, trees: string, run: Run, deps: Deps): boolean
-	local name = run.lane.name
-	local tree = trees .. "/" .. name
-	local branch = "refs/heads/" .. policy.branchPrefix .. name
-	local present = fs.exists(tree)
-	local commits = deps.run({ "git", "rev-list", "--count", policy.main .. ".." .. branch }, repo):match("^%s*(%d+)")
-	if commits ~= "0" or (present and deps.run({ "git", "-C", tree, "status", "--porcelain" }, repo) ~= "") then
-		return false
-	end
-	if present then
-		deps.run({ "git", "worktree", "remove", "--", tree }, repo)
-	end
-	deps.run({ "git", "update-ref", "-d", branch }, repo)
-	if fs.exists(run.lane.report) and fs.metadata(run.lane.report).size == 0 then
-		fs.remove(run.lane.report)
-	end
-	return true
 end
 
 local function laneOf(path: string, roots: { string }): (string?, string?)
@@ -463,14 +432,10 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local known: { [string]: boolean } = {}
 	local resource: { [string]: boolean } = {}
 	local resumes: { [string]: Brief } = {}
-	local requeued: { [string]: boolean } = {}
 	local secondary = deps.secondary
 	local marker = if secondary then root .. "/" .. secondary.engine .. "-exhausted-until" else nil
 	local untilTime = assert(tonumber((if marker then Files.readFile(marker) else nil) or "0"))
 	local previousUntil = untilTime
-	local outageFile = root .. "/" .. deps.primary.engine .. "-exhausted-until"
-	local outageUntil, outageDetail = readOutage(outageFile)
-	local previousOutage = outageUntil
 	local now = deps.now()
 	local listing: { string } = {}
 	local changed = false
@@ -480,45 +445,19 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			continue
 		end
 		local alive = lane.pid ~= nil and run.identity ~= nil and deps.identity(lane.pid) == run.identity
-		local harness = if secondary and run.engine == secondary.engine then secondary else deps.primary
+		local cli = if secondary and run.engine == secondary.engine then secondary else nil
 		local status = Lanes.classify({
 			startedAt = deadlines[lane.name] - run.cap,
 			alive = alive,
-			reported = (not alive or not harness.reportOnStdout) and LaneProcess.reported(lane.report) and fs.metadata(
-				lane.report
-			).size > 0,
+			reported = (not alive or (cli ~= nil and not cli.reportOnStdout))
+				and LaneProcess.reported(lane.report)
+				and fs.metadata(lane.report).size > 0,
 		}, now, run.cap)
 		if not alive and (lane.pid ~= nil or run.legacy) then
-			local log = root .. "/reports/" .. lane.name .. ".log"
-			if
-				secondary
-				and run.engine == secondary.engine
-				and secondary.exhaustedUntil
-				and status == "exited without a report"
-			then
-				run.exhaustedUntil = exhaustion(log, secondary, now)
+			if cli and status == "exited without a report" then
+				run.exhaustedUntil = exhaustion(root .. "/reports/" .. lane.name .. ".log", cli, now)
 				if run.exhaustedUntil then
 					untilTime = math.max(untilTime, run.exhaustedUntil)
-				end
-			elseif tick and run.engine == deps.primary.engine and status == "exited without a report" then
-				local found, detail = exhaustion(log, deps.primary, now)
-				if found then
-					if found > outageUntil then
-						outageUntil, outageDetail = found, detail
-					end
-					local ended = math.min(now, math.floor(fs.metadata(log).modified:toSeconds()))
-					local quick = ended - lane.startedAt <= QUICK_EXIT
-					if
-						quick
-						and fs.exists(root .. "/queue/" .. lane.name .. ".txt")
-						and requeue(policy, repo, trees, run, deps)
-					then
-						requeued[lane.name] = true
-						changed = true
-						deps.print(lane.name .. "\trequeued after harness exhaustion\t" .. log)
-						continue
-					end
-					run.exhaustedUntil = found
 				end
 			end
 			lane.pid = nil
@@ -551,18 +490,8 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		end
 		table.insert(listing, lane.name .. "\t" .. status .. "\t" .. lane.report)
 	end
-	if next(requeued) then
-		for index = #runs, 1, -1 do
-			if requeued[runs[index].lane.name] then
-				table.remove(runs, index)
-			end
-		end
-	end
 	if tick and marker and untilTime ~= previousUntil then
 		Files.writeFile(marker, tostring(untilTime) .. "\n")
-	end
-	if tick and outageUntil ~= previousOutage then
-		Files.writeFile(outageFile, tostring(outageUntil) .. "\t" .. outageDetail .. "\n")
 	end
 	if tick and changed then
 		saveRuns(root, runs)
@@ -650,9 +579,19 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			table.insert(resourceBriefs, { name = brief.name, brief = brief.brief })
 		end
 	end
+	local binary: string? = nil
+	local reason: string? = nil
+	if not secondary then
+		reason = "no secondary harness"
+	elseif now < untilTime then
+		reason = secondary.engine .. " exhausted until " .. os.date("%Y-%m-%d %H:%M", untilTime)
+	else
+		binary = deps.executable(secondary.command or secondary.engine)
+		reason = if binary then nil else secondary.engine .. " is not installed"
+	end
 	if not tick then
-		if now < outageUntil then
-			table.insert(listing, outageLine(outageUntil, #pending, outageDetail))
+		if reason and #pending > 0 then
+			table.insert(listing, waitingLine(deps.primary, reason, {}))
 		end
 		if fs.exists(root .. "/next") then
 			for _, entry in fs.listDirectory(root .. "/next") do
@@ -691,45 +630,29 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	for name in holding do
 		resource[name] = true
 	end
-	if previousOutage > 0 and now >= outageUntil then
-		fs.remove(outageFile)
-		deps.print("ENGINE OUTAGE over: starting queued briefs again")
-	end
 	local selected: { [string]: boolean } = {}
 	for _, brief in Lanes.selectStarts(resourceBriefs, resource, policy.slots()) do
 		selected[brief.name] = true
 	end
-	local held = 0
+	local waiting: { string } = {}
 	for _, brief in pending do
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
 		if eligible and (not brief.resource or selected[brief.name]) then
-			local harness = deps.primary
-			local executable: string? = nil
-			if secondary and not deadline and deps.now() >= untilTime then
-				executable = deps.executable(secondary.command or secondary.engine)
-				if executable then
-					harness = secondary
-				end
+			if secondary and binary then
+				local run = launch(policy, repo, trees, root, brief, secondary, binary, deadline, deps)
+				table.insert(runs, run)
+				saveRuns(root, runs)
+				fs.remove(root .. "/tick.lock/starting")
+				deps.print(brief.name .. "\tstarted\t" .. run.lane.report)
+			else
+				local model = if brief.light then deps.primary.models.light else deps.primary.models.heavy
+				table.insert(waiting, ("%s (%s%s)"):format(brief.name, model, if deadline then ", in place" else ""))
 			end
-			if not executable and deps.now() < outageUntil then
-				held += 1
-				continue
-			end
-			local binary = executable
-				or assert(
-					deps.executable(deps.primary.command or deps.primary.engine),
-					"missing primary harness " .. deps.primary.engine
-				)
-			local run = launch(policy, repo, trees, root, brief, harness, binary, deadline, deps)
-			table.insert(runs, run)
-			saveRuns(root, runs)
-			fs.remove(root .. "/tick.lock/starting")
-			deps.print(brief.name .. "\tstarted\t" .. run.lane.report)
 		end
 	end
-	if held > 0 then
-		deps.print(outageLine(outageUntil, held, outageDetail))
+	if reason and #waiting > 0 then
+		deps.print(waitingLine(deps.primary, reason, waiting))
 	end
 	observeIdle(root, deps)
 end
@@ -783,7 +706,7 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 end
 
 export type HostConfig = {
-	primary: Harness,
+	primary: NativeHarness,
 	secondary: Harness?,
 	resources: (() -> { ResourceProcess })?,
 	peers: Peers.Policy,
