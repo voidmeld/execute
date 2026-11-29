@@ -4,6 +4,14 @@ Use this loop to keep workers improving a product around the clock, including wh
 queued. The owner sets direction and judges taste. The CEO keeps the queue full, lands results and verifies
 them where users run the product. Workers run lanes.
 
+## Governing rules
+
+- **Pareto.** A few problems cause most of the user-felt quality gap and most of the code complexity.
+  Judges rank, and the top of the latest ranking always takes the next slots.
+- **As simple as possible, but no simpler.** Every change, to the product or to the process, prefers
+  deleting, folding and moving generic parts into a shared library. Stop where further simplification
+  would lose user-felt quality, a check that catches real breakage, or the proof that a fix worked.
+
 ## Order of work
 
 1. **Owner items.** Take the highest open owner item first. Owner feedback overrides CEO design calls.
@@ -30,7 +38,12 @@ The loop runs as a cycle the product configures with three inputs: its judges, i
 6. **Re-judge.** The next judge run checks each landed finding where users run the product and confirms or
    reopens it before ranking again.
 
-A judge runs as a perpetual objective lane: it writes its own next-run brief, so judging never stops.
+A judge runs as a perpetual objective lane on a product-set cadence and writes its own next-run brief, so
+judging never stops. An item a judge still finds broken after two runs goes back to the CEO to rethink the
+approach instead of a blind retry.
+
+The loop's health signal is the share of judged features rated good rising and the code scorecard falling.
+If either stalls across judge runs, change the loop itself: its judges, rubric, proof rules or lane shapes.
 
 ## Lane shapes
 
