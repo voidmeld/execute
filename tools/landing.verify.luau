@@ -1,0 +1,350 @@
+--!strict
+local fs = require("@std/fs")
+local process = require("@std/process")
+local Bdd = require("@verify/src/bdd")
+local Verify = require("@verify/src/core")
+local Temporary = require("@verify/src/checks").temporaryDirectory
+local Batch = require("./lib/land-batch")
+local Landing = require("./lib/landing")
+local Queue = require("./lib/land-queue")
+local Conflicts = require("./lib/land-conflicts")
+local Peers = require("./lib/lane-peers")
+
+return function(suite: Verify.Harness)
+	local test = Bdd.create(suite)
+	test.describe("reviewed landings", function()
+		test.it("lands each queued snapshot as one batch and holds interrupted work for review", function()
+			Temporary.run(Temporary.root(), "landing", function(dir)
+				Queue.enqueue(dir, "first", "first change")
+				Queue.enqueue(dir, "broken")
+				Queue.enqueue(dir, "last", "last change")
+				local calls: { string } = {}
+				local function land(_: string, entries: { Queue.Request }): string
+					local names: { string } = {}
+					local lines: { string } = {}
+					for _, entry in entries do
+						table.insert(names, entry.name .. "/" .. (entry.reason or ""))
+						table.insert(
+							lines,
+							if entry.name == "broken"
+								then "FAIL broken: failed check"
+								else "LANDED " .. entry.name .. " abc"
+						)
+					end
+					table.insert(calls, table.concat(names, " "))
+					Queue.enqueue(dir, "later")
+					return table.concat(lines, "\n")
+				end
+				Queue.drain(dir, dir, land, function() end)
+				test.expect(calls):toEqual({ "first/first change broken/ last/last change" })
+				test.expect(Queue.failed(dir).broken):toBeTruthy()
+				test.expect(Queue.failed(dir).last):toBeFalsy()
+				test.expect(Queue.held(dir).later):toBeTruthy()
+				local interrupted = Queue.enqueue(dir, "uncertain", "publish")
+				fs.move(dir .. "/" .. interrupted, dir .. "/" .. interrupted:gsub("%.txt$", ".running"))
+				Queue.drain(dir, dir, function(_, entries)
+					test.expect(#entries):toBe(1)
+					test.expect(entries[1].name):toBe("later")
+					return "LANDED later def"
+				end, function() end)
+				test.expect(Queue.failed(dir).uncertain):toBeTruthy()
+				test.expect(Queue.held(dir).later):toBeFalsy()
+				return true
+			end)
+		end)
+		test.it("keeps one detached batch active while later entries wait for the next batch", function()
+			Temporary.run(Temporary.root(), "detached-landing", function(dir)
+				local first = Queue.enqueue(dir, "first", "approved")
+				Queue.enqueue(dir, "second")
+				local calls: { string } = {}
+				local owner: string? = "original"
+				local function tick()
+					Queue.drain(dir, dir, function(_, entries)
+						local names: { string } = {}
+						for _, entry in entries do
+							table.insert(names, entry.name .. "/" .. (entry.reason or ""))
+						end
+						table.insert(calls, table.concat(names, " "))
+						owner = "running"
+						return 77
+					end, function() end, function()
+						return owner
+					end)
+				end
+				tick()
+				Queue.enqueue(dir, "next", "next release")
+				tick()
+				test.expect(calls):toEqual({ "first/approved second/" })
+				test.expect(Queue.held(dir).second):toBeTruthy()
+				fs.writeStringToFile(
+					dir .. "/" .. first:gsub("%.txt$", ".log"),
+					"LANDED first abcdef\nFAIL second: check failed\n"
+				)
+				owner = "recycled"
+				tick()
+				test.expect(Queue.failed(dir).first):toBeFalsy()
+				test.expect(Queue.failed(dir).second):toBeTruthy()
+				test.expect(calls):toEqual({ "first/approved second/", "next/next release" })
+				return true
+			end)
+		end)
+		test.it("checks a batch once, bisects failures and releases once with the included reasons", function()
+			local events: { string } = {}
+			local released: { string } = {}
+			local function steps(conflicts: { [string]: boolean }, breaks: { [string]: boolean }): Batch.Steps
+				return {
+					apply = function(name, tip)
+						table.insert(events, "apply " .. name)
+						assert(not conflicts[name], "rebase conflict")
+						return tip .. "+" .. name
+					end,
+					check = function(tip)
+						table.insert(events, "check " .. tip)
+						for name in breaks do
+							assert(not tip:find("+" .. name, 1, true), "check failed")
+						end
+					end,
+					publish = function(tip, reason)
+						table.insert(events, "publish " .. tip)
+						table.insert(released, reason or "")
+					end,
+				}
+			end
+			local outcome = Batch("main", {
+				{ name = "a", reason = "Fix sign-in" },
+				{ name = "b" },
+				{ name = "c", reason = "Skipped" },
+				{ name = "d", reason = "Faster search" },
+			}, steps({}, { c = true }))
+			test.expect(outcome.landed):toEqual({ "a", "b", "d" })
+			test.expect(outcome.failed.c):toContain("check failed")
+			test.expect(outcome.tip):toBe("main+a+b+d")
+			test.expect(released):toEqual({ "Fix sign-in; Faster search" })
+			test.expect(events[5]):toBe("check main+a+b+c+d")
+			events = {}
+			local conflicted = Batch("main", { { name = "a" }, { name = "b" } }, steps({ a = true }, {}))
+			test.expect(conflicted.landed):toEqual({ "b" })
+			test.expect(events):toEqual({ "apply a", "apply b", "check main+b", "publish main+b" })
+			local broken = steps({}, {})
+			broken.publish = function(_tip: string, _reason: string?): ()
+				error("Pushed main+a. release failed", 0)
+			end
+			local failed = Batch("main", { { name = "a", reason = "Release" } }, broken)
+			test.expect(failed.landed):toEqual({})
+			test.expect(failed.failed.a):toContain("release failed")
+		end)
+		test.it("rebases reviewed worktrees onto one tip, pushes once and restores the failing lane", function()
+			Temporary.run(Temporary.root(), "batch-landing", function(home)
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				local origin, repo, trees = home .. "/origin.git", home .. "/repo", home .. "/trees"
+				git(home, "init", "-q", "--bare", "-b", "main", origin)
+				git(home, "clone", "-q", origin, repo)
+				for _, cwd in { repo } do
+					git(cwd, "config", "user.name", "Fixture")
+					git(cwd, "config", "user.email", "fixture@example.invalid")
+				end
+				fs.writeStringToFile(repo .. "/base", "base\n")
+				git(repo, "add", ".")
+				git(repo, "commit", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				local originals: { [string]: string } = {}
+				for _, name in { "good", "bad", "also" } do
+					git(repo, "worktree", "add", "-q", "-b", "work/" .. name, trees .. "/" .. name, "main")
+					fs.writeStringToFile(trees .. "/" .. name .. "/" .. name, name .. "\n")
+					git(trees .. "/" .. name, "add", ".")
+					git(trees .. "/" .. name, "commit", "-qm", name)
+					originals[name] = git(trees .. "/" .. name, "rev-parse", "HEAD")
+				end
+				local releases: { string } = {}
+				local policy: Landing.Policy = {
+					config = function(_, lane, reason)
+						return {
+							repo = repo,
+							worktree = trees .. "/" .. lane,
+							branch = "work/" .. lane,
+							main = "main",
+							remote = "origin",
+							setup = { "true" },
+							check = { "/bin/sh", "-c", "test ! -e bad" },
+							release = if reason
+								then { "/bin/sh", "-c", 'echo "$0" >>../released', reason }
+								else { "git", "merge", "--ff-only" },
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return home .. "/land.lock"
+					end,
+					queue = function()
+						return home .. "/queue"
+					end,
+					commands = function()
+						error("unexpected host")
+					end,
+					peers = function()
+						error("unexpected peers")
+					end,
+				}
+				local commands: Peers.Commands = {
+					run = function(argv, cwd)
+						if argv[1] == "/bin/sh" and argv[3]:find("released", 1, true) then
+							table.insert(releases, argv[4])
+						end
+						local result = process.run(argv, { cwd = cwd })
+						return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					end,
+					releaseRunning = function()
+						return false
+					end,
+					waitForPoll = function() end,
+				}
+				local outcome = Landing.run(
+					policy,
+					home,
+					{
+						{ name = "good", reason = "Clearer errors" },
+						{ name = "bad", reason = "Broken" },
+						{ name = "also" },
+					},
+					commands,
+					{
+						processes = function()
+							return {}
+						end,
+						pause = function()
+							return nil
+						end,
+					}
+				)
+				test.expect(outcome.landed):toEqual({ "good", "also" })
+				test.expect(outcome.failed.bad):toContain("test ! -e bad")
+				test.expect(releases):toEqual({ "Clearer errors" })
+				test.expect(git(origin, "rev-parse", "main")):toBe(outcome.tip)
+				test.expect(fs.exists(trees .. "/good")):toBeFalsy()
+				test.expect(fs.exists(trees .. "/also")):toBeFalsy()
+				test.expect(git(trees .. "/bad", "rev-parse", "HEAD")):toBe(originals.bad)
+				test.expect(git(origin, "show", "main:also")):toBe("also")
+				return true
+			end)
+		end)
+		test.it("drops only ignored evidence from the index and refuses mixed conflicts before writing", function()
+			Temporary.run(Temporary.root(), "evidence", function(dir)
+				local function run(argv: { string }): process.ProcessResult
+					return process.run(argv, { cwd = dir })
+				end
+				local function git(...: string): string
+					local res = run({ "git", ... })
+					assert(res.ok, res.stderr)
+					return res.stdout
+				end
+				git("init", "-qb", "main")
+				git("config", "user.name", "Fixture")
+				git("config", "user.email", "fixture@example.invalid")
+				fs.createDirectory(dir .. "/notes")
+				fs.writeStringToFile(dir .. "/.gitignore", "/notes/\n")
+				local function commit(value: string)
+					for _, path in { "notes/contact [phone].md", "notes-other" } do
+						fs.writeStringToFile(dir .. "/" .. path, value)
+					end
+					git("add", "-f", "--", "notes/contact [phone].md", "notes-other", ".gitignore")
+					git("commit", "-qm", value)
+				end
+				commit("base")
+				git("switch", "-qc", "lane")
+				commit("lane")
+				git("switch", "-q", "main")
+				commit("main")
+				test.expect(run({ "git", "merge", "lane" }).ok):toBeFalsy()
+				local original = git("ls-files", "-u")
+				test.expect(pcall(function()
+					return Conflicts.resolve({ evidenceDir = "notes" }, dir, run)
+				end)):toBeFalsy()
+				test.expect(git("ls-files", "-u")):toBe(original)
+				git("checkout", "--ours", "--", "notes-other")
+				git("add", "notes-other")
+				test.expect(Conflicts.resolve({ evidenceDir = "notes" }, dir, run)):toBeTruthy()
+				test.expect(git("ls-files", "--", "notes")):toBe("")
+				test.expect(fs.exists(dir .. "/notes/contact [phone].md")):toBeFalsy()
+				return true
+			end)
+		end)
+		test.it("unions conflicting backlog hunks and refuses any other conflict", function()
+			Temporary.run(Temporary.root(), "backlog", function(dir)
+				local function run(argv: { string }): process.ProcessResult
+					return process.run(argv, { cwd = dir })
+				end
+				local function git(...: string): string
+					local result = run({ "git", ... })
+					assert(result.ok, result.stderr)
+					return result.stdout
+				end
+				local function write(path: string, bytes: string)
+					fs.writeStringToFile(dir .. "/" .. path, bytes)
+				end
+				git("init", "-qb", "trunk")
+				git("config", "user.name", "Fixture")
+				git("config", "user.email", "fixture@example.invalid")
+				write("queue.md", "shared\n")
+				git("add", ".")
+				git("commit", "-qm", "base")
+				git("switch", "-qc", "work")
+				write("queue.md", "lane\nshared\n")
+				git("commit", "-qam", "lane change")
+				git("switch", "trunk")
+				write("queue.md", "trunk\nshared\n")
+				git("commit", "-qam", "upstream change")
+				git("switch", "work")
+				test.expect(run({ "git", "rebase", "trunk" }).ok):toBeFalsy()
+				local none: Conflicts.Policy = {}
+				test.expect(pcall(Conflicts.resolve, none, dir, run)):toBeFalsy()
+				test.expect(Conflicts.resolve({ backlog = "queue.md" }, dir, run)):toBeTruthy()
+				test.expect(fs.readFileToString(dir .. "/queue.md")):toBe("trunk\nlane\nshared\n")
+				return true
+			end)
+		end)
+		test.it("recognizes the physical checkout root and excludes neighboring sessions", function()
+			local source = Peers.source({ helpers = { "^worker " }, resources = {} }, "/work", 3, function()
+				return "3 1 S Fri Nov 27 01:02:03 2026 coordinator\n"
+					.. "4 1 S Fri Nov 27 01:02:03 2026 worker local\n"
+					.. "5 1 S Fri Nov 27 01:02:03 2026 worker neighbor\n"
+					.. "6 1 S Fri Nov 27 01:02:03 2026 worker physical\n"
+			end, function(pid)
+				return if pid == 4 then "/work/a" elseif pid == 5 then "/workers/b" else "/physical/c"
+			end, function()
+				return nil, nil
+			end, function()
+				error("unexpected signal")
+			end, "/physical")
+			test.expect(source.helpers()):toEqual({ a = true, c = true })
+			local peers = source.processes()
+			test.expect(#peers):toBe(2)
+			for _, peer in peers do
+				test.expect(peer.pid == 4 or peer.pid == 6):toBeTruthy()
+			end
+		end)
+		test.it("resumes acquired peers in reverse order after a failed check", function()
+			local order: { number } = {}
+			local ok = pcall(function()
+				return Peers.withPaused({
+					processes = function()
+						return { { pid = 7, command = "worker" }, { pid = 8, command = "worker" } }
+					end,
+					pause = function(pid: number)
+						table.insert(order, pid)
+						return function()
+							table.insert(order, -pid)
+						end
+					end,
+				}, function(): boolean
+					error("check failed")
+				end)
+			end)
+			test.expect(ok):toBeFalsy()
+			test.expect(order):toEqual({ 7, 8, -8, -7 })
+		end)
+	end)
+end

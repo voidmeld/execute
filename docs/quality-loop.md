@@ -4,6 +4,14 @@ Use this loop to keep workers improving a product around the clock, including wh
 queued. The owner sets direction and judges taste. The CEO keeps the queue full, lands results and verifies
 them where users run the product. Workers run lanes.
 
+## Governing rules
+
+- **Pareto.** A few problems cause most of the user-felt quality gap and most of the code complexity.
+  Judges rank, and the top of the latest ranking always takes the next slots.
+- **As simple as possible, but no simpler.** Every change, to the product or to the process, prefers
+  deleting, folding and moving generic parts into a shared library. Stop where further simplification
+  would lose user-felt quality, a check that catches real breakage, or the proof that a fix worked.
+
 ## Order of work
 
 1. **Owner items.** Take the highest open owner item first. Owner feedback overrides CEO design calls.
@@ -12,21 +20,55 @@ them where users run the product. Workers run lanes.
 3. **Alternate with simplification.** Every other lane removes code: deletions, folds, generated files built
    instead of committed, and generic parts moved into shared libraries.
 
+## Judge, fix, re-judge
+
+The loop runs as a cycle the product configures with three inputs: its judges, its rubric and its proof rules.
+
+1. **Judge.** A judge lane measures the product against the rubric, the owner's open objectives. Judges are
+   product-supplied: one may use the product as a user, such as a browser playthrough of a web app or
+   example programs against a library's API, and keep the feature map current;
+   another may measure the codebase and keep a codebase report current.
+2. **Rank.** Each judge ranks the five weakest things it found, worst first, each with evidence paths.
+3. **Brief.** The judge writes one focused fix brief per finding, naming the problem, its evidence and what
+   done looks like, and marks it `rank: <1-5>`. Ranked briefs from the latest judge take the next lane slots
+   ahead of other held briefs.
+4. **Fix and prove.** A fix lane proves its change with before and after evidence under the product's proof
+   rules, for example matched frames and clips for user-visible work or measurements for code work. Specs
+   alone do not prove a user-visible change.
+5. **Land and release.** The CEO reviews the proof, enqueues accepted lanes and releases each batch once.
+6. **Re-judge.** The next judge run checks each landed finding where users run the product and confirms or
+   reopens it before ranking again.
+
+A judge runs as a perpetual objective lane on a product-set cadence and writes its own next-run brief, so
+judging never stops. An item a judge still finds broken after two runs goes back to the CEO to rethink the
+approach instead of a blind retry.
+
+The loop's health signal is the share of judged features rated good rising and the code scorecard falling.
+If either stalls across judge runs, change the loop itself: its judges, rubric, proof rules or lane shapes.
+
 ## Lane shapes
 
-- **QA lane.** Up to three hours. The worker uses the product as a user would, fixes what it finds and
+- **QA lane.** A longer cap. The worker uses the product as a user would, fixes what it finds and
   commits each fix as soon as its checks pass. QA lanes have design latitude within owner decisions.
-- **Fix lane.** One defect, at most one hour.
+- **Fix lane.** One defect with a short cap.
 - **Simplification lane.** One target with behavior preserved and net lines removed reported.
 
-Each fix ships with the check that would have caught it. A worker that hits its cap stops and hands off its
-committed work.
+Each brief sizes its cap in minutes or hours within the product's bounds. Each fix ships with the check that
+would have caught it. A worker that hits its cap stops and hands off its committed work.
+
+## Harnesses
+
+Name the orchestrator's native worker harness as the primary. It is always configured and is the default.
+Each harness declares a heavy model for judge, design and user-visible lanes and a light model for
+mechanical lanes, which ask for it with `model: light`. An optional secondary harness adds capacity: new lanes prefer it while it is installed and has quota. When
+the secondary reports exhaustion, its unfinished lanes resume in place on the primary and new lanes use the
+primary until the reset. When the primary is exhausted and no secondary can take work, the tick holds new
+starts until the reset instead of burning brief names.
 
 ## Refill
 
-When the queue runs low, refill it from three independent inputs. Workers run all three. The CEO does not
-review in its own context, so its attention stays on landing and judgment.
-
+When no judge is configured or the queue runs low, refill it from three independent inputs. Workers run all
+three. The CEO does not review in its own context, so its attention stays on landing and judgment.
 1. **Output review.** A read-only worker reviews recent captures or outputs against the project's quality bar
    and ranks the ten weakest user-visible areas with evidence paths.
 2. **Codebase review.** A read-only worker measures size by area, growth, committed generated files,
@@ -47,11 +89,26 @@ because shared checks time out during integration.
 
 ## Landing discipline
 
-- Land each lane as soon as it reports. A finished lane that sits unlanded is lost throughput.
+- Review each lane when it reports and enqueue the accepted commits in the current batch.
 - Watch reports by change, not by first sight, so a rewritten report is noticed.
 - Make no direct pushes to the trunk while a landing runs; queue them behind it.
 - After resolving a merge conflict, run the checks that each side's change relied on.
 - Leave no litter. The [lane tick](api.md#laneshygiene) removes clean, idle lanes whose work reached
   trunk and reports idle unlanded work on every pass. Land or explicitly discard each `UNLANDED`
   finding within the same watch cycle. Review stray worktrees, unattached branches and remote branches.
-- After every release, verify the change where users run it before reporting it.
+- After every release, verify the change where users run it before reporting it. A passing [release verdict](api.md#release-verdicts)
+  bound to the released version can stand in for the manual check; a missing, unbound or failing one cannot.
+
+## CEO tick
+
+At the start of every tick, reread the project's authority, operating rules and ordered owner backlog.
+Inspect each live worker's recent output and file changes. Check that reserved tools are responsive and
+usable. Resolve stalls and cap overruns, then review the reported commits and evidence while the worktrees
+still exist. Refill from the highest open owner items.
+
+Enqueue every reviewed lane with its user-facing release reason, if any. Each tick hands everything
+queued to one batch landing: it rebases each lane onto the combined trunk tip, runs the checks once, splits
+a failing batch in halves to isolate the failing lanes, pushes once and runs one release with the reasons
+joined. Keep servicing worker reports and dispatch while the landing runs. Entries arriving during the
+landing belong to the next batch. Inspect every failure, including interrupted landings, before requeueing.
+Land or explicitly discard idle work. Report verified releases and decisions requiring the owner.

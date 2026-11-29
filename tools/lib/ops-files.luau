@@ -1,0 +1,34 @@
+--!strict
+local fs = require("@std/fs")
+local process = require("@std/process")
+local Files = {}
+local sequence = 0
+function Files.unique(): string
+	sequence += 1
+	return ("%d-%d-%d"):format(process.pid(), os.time(), sequence)
+end
+
+function Files.readFile(path: string): string?
+	return if fs.exists(path) then fs.readFileToString(path) else nil
+end
+
+function Files.writeFile(path: string, value: string)
+	local temp = path .. "." .. Files.unique() .. ".tmp"
+	fs.writeStringToFile(temp, value)
+	fs.move(temp, path, { overwrite = true })
+end
+
+function Files.processState(pid: number, utc: boolean?): (string?, string?)
+	local command = { "/bin/ps", "-p", tostring(pid), "-o", "stat=,lstart=" }
+	local result =
+		process.run(if utc then { "/usr/bin/env", "LC_ALL=C", "TZ=UTC0", table.unpack(command) } else command)
+	if result.exitcode == 1 and result.stderr == "" and not result.stdout:find("%S") then
+		return nil, nil
+	end
+	assert(result.ok, "process identity: " .. result.stderr)
+	local state, start = result.stdout:match("^%s*(%S+)%s+(.-)%s*$")
+	assert(state and start and start ~= "", "missing process identity for PID " .. pid)
+	return if state:sub(1, 1) == "Z" then nil else start, state
+end
+
+return Files

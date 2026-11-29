@@ -639,3 +639,125 @@ date, or generated manifests are undeclared.
 `describeFinding(finding: Finding) -> string`
 
 `describeFinding` turns a finding into a message that names the subject, describes the problem, and explains how to fix it.
+
+## Reviewed landings on a POSIX host
+
+Use the packaged host modules under `tools/lib` from an authorized operator entry point.
+Supply repository and worktree paths, branch conventions, commands, timeouts and a queue under an
+ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
+a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`.
+`land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
+`land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
+
+Each drain hands every queued entry to one batch landing. `landing.run(policy, home, entries)` fetches
+the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
+conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
+split in halves until the failing lanes are isolated; the rest still land. One push carries the batch.
+If any included entry has a reason, one release follows with the distinct reasons joined by `; `.
+Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
+`land-batch(base, entries, steps)` is the pure planning core for custom drivers.
+
+The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
+and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
+enqueued during a landing form the next batch. A launcher may instead return the landing output as a string.
+Supply an optional fifth `identity(pid)` argument to `drain` for a custom process host. Failed or
+interrupted entries remain in the results ledger for review. `land-queue.held(dir)` identifies queued,
+running and failed lanes for hygiene.
+
+`land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
+Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
+confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
+Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.
+The check callback can validate a complete result.
+
+Build `landing.Policy` from these five functions.
+
+| Function | Return value |
+| --- | --- |
+| `config(home, lane, reason)` | A `Lanes.Landing`. For ordinary landings, set `release` to `{"git", "merge", "--ff-only"}` to advance the primary checkout. For a release reason, supply the publication command. Execute appends the reviewed commit. |
+| `lock(repo)` | The shared landing and direct-push lock path. |
+| `queue(repo)` | The queue directory, also used by the tick at `stateDir/land-queue`. |
+| `commands(config)` | The result of `land-host.new` with the project's command timeouts, diagnostic summary, release-in-progress probe and release log path. |
+| `peers(config)` | An inventory of the processes this coordinator owns. Add a `pool` when checks share machine-wide slots. |
+
+
+`lane-peers.real(policy, worktrees)` inventories matching helpers and configured resource processes.
+Supply process patterns for resources owned by the operation and helpers under the worktree root.
+`withPaused` takes an owned inventory, catches newcomers during a check and resumes only acquired
+processes on exit. A child release command wraps its check with `shipGuard` when `EXECUTE_CHECK_WINDOW`
+is set so packaging, publishing and waiting can proceed with peers running.
+
+## Dispatching capped lanes
+
+Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory of queued briefs. Configure
+the state directory, branch prefix, trunk, named resource, its slot limit and the cap bounds in seconds:
+`caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
+A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
+an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
+ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the
+lane on the harness's light model, for mechanical work; other lanes, such as judge, design and
+user-visible work, use the heavy model. A live worker holds its slot through its report or cap overrun until it exits.
+A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
+landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
+
+Declare a primary harness with its executable, heavy and light models, argument builder, report destination and exhaustion
+detector. The primary is the orchestrator's native harness and the default. Optionally declare a
+secondary for extra capacity. While its executable is available and its quota permits, the tick prefers it.
+A confirmed exhaustion on exit records the reset time on disk. The tick resumes the unfinished lane in the
+same worktree on the primary, preserving the original deadline and reserving capacity before continuing.
+New lanes use the primary until reset. A completed report, unrelated failure or expired cap never triggers
+a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
+interval. It accepts relative delays, epoch resets and local clock hints.
+
+For a local command, construct the standard host with `lane-operations.host`. Supply `primary`,
+`secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
+The host launches each worker in its own worktree, passes the brief on stdin, and monitors the report.
+Give each harness a stable `engine` name for the ledger. Set `command` when its executable differs from that
+name, for example an absolute path. A harness argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
+harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
+`legacyHarness` identifies the launcher used by existing seven-column run ledgers.
+
+Set `grace` in seconds to keep hygiene away from a worktree that holds a live helper started outside the
+tick or that was created within that many seconds.
+
+A primary exhaustion holds new starts while no available secondary can take them. A worker on the primary
+that exits without a report within ten minutes, logs a detected exhaustion and leaves
+no commits or changes returns to the queue under its name: its worktree and branch are removed. Ticks print
+`ENGINE OUTAGE until <time>` with the number of held briefs and the last diagnostic line, then
+`ENGINE OUTAGE over` after the reset. The reset is stored in `<stateDir>/<primary>-exhausted-until`;
+delete it to retry sooner. A primary worker that did commit resumes in place after the reset.
+
+Set `objectives` to a backlog path to allow perpetual briefs. A brief may add `objective: <anchor>` naming
+an `<a name="...">` anchor in that file. The worker is told to leave its follow-up brief in
+`<stateDir>/next/<lane>.txt`. Once the lane is in the landing queue, the tick moves the follow-up into
+the queue under the next numbered name, so each objective keeps one lane running.
+
+Set `owners` with extra worktree roots, an orphan age and an optional marker directory under the state
+directory, and supply `resources` to the host. Each entry gives a resource process PID, its age and
+the file path it holds open. A resource held by a live lane counts against the slot limit. One older than
+the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` after ten seconds if it
+keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
+
+## Machine-wide check slots and journal retention
+
+Point every checkout at one host directory and configure the same positive slot count.
+`ops-slots.withRun(directory, priority, count, work)` passes a reservation function to the scheduler.
+Reserve a worker name before starting the child, pass its ticket to `adopt` in the child, and `release`
+the ticket after the worker exits. Priority remains advertised while the run waits and works.
+Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
+A peer pause can first drain the configured pool, pause owned workers, and release the slots to its priority check. Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
+
+Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the
+per-channel history path, number of successes to retain, known journal directories and filename classifier.
+Each target identifies its current releases, supplies the version of each successful publication, validates a terminal proof and recognizes each resolved
+sibling. Pin active source IDs and evidence paths across channels. Unrecognized, unfinished and ambiguous
+groups are held. Removal requires enough successful versions to establish a cutoff and removes each
+publication proof last for interruption recovery. A dry run returns the same file and byte counts without
+writing history or removing files. Pass a completed ID only after promotion succeeds.
+
+## Release verdicts
+
+A product can verify each release automatically: the first server or process of a new version runs a bounded
+self-test and records a verdict. `release-verdict(release, verdict, required)` returns `nil` only for a
+finished, passing verdict bound to the released target, version and commit that includes every required
+check. Otherwise it returns a reason, and that target still needs the manual check where users run it.
