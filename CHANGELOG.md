@@ -3,6 +3,10 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.10.1
+
+- Publish `tools/lib/promotion.luau` in the package. 0.10.0 documented the channel promotion module but left it out of the published files, so installed consumers could not require it.
+
 ## Unreleased
 
 - A POSIX host module for [channel promotion](docs/api.md#channel-promotion) moves one reviewed commit
