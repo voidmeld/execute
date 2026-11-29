@@ -76,6 +76,7 @@ local config: {
 			path = "tools/test-manifest.luau",
 			rules = {
 				{ root = "extensions/luau", pattern = "%.verify%.luau$" },
+				{ root = "extensions/roblox", pattern = "%.verify%.luau$" },
 				{ root = "tools", pattern = "%.verify%.luau$" },
 			},
 		},
@@ -96,6 +97,13 @@ local config: {
 					entry = "extensions/luau/lanes.luau",
 					load = function(): unknown
 						return require("../extensions/luau/lanes")
+					end,
+				},
+				{
+					prefix = "OpenCloud",
+					entry = "extensions/roblox/open-cloud.luau",
+					load = function(): unknown
+						return require("../extensions/roblox/open-cloud")
 					end,
 				},
 				{

@@ -8,6 +8,7 @@ exported member and type.
 | --- | --- |
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
+| Publish a Roblox place version, check an Open Cloud key's scopes first, or read a data store entry | [Open Cloud](#open-cloud) |
 | Choose which checks to run for changed files | [Scoped checks](#scoped-checks) |
 | Check that the modules you ship fit within the compiler's register limit | [Register limit](#register-limit) |
 | Compare silent fallbacks with a reviewed allowlist | [Silent fallbacks](#silent-fallbacks) |
@@ -21,6 +22,7 @@ The examples use the `execute` alias from the [package install instructions](../
 ```luau
 local CallScanner = require("@execute/extensions/luau/call-scanner")
 local Lanes = require("@execute/extensions/luau/lanes")
+local OpenCloud = require("@execute/extensions/roblox/open-cloud")
 local ScopedChecks = require("@execute/extensions/luau/scoped-checks")
 local RegisterLimit = require("@execute/extensions/luau/register-limit")
 local SilentFallbacks = require("@execute/extensions/luau/silent-fallbacks")
@@ -321,6 +323,128 @@ The call returns its full commit ID on success. A cleanup or release error inclu
 pushed so you can finish that step separately.
 
 For an example in the source checkout, see `examples/lanes.luau`.
+
+## Open Cloud
+
+This module publishes a Roblox place version through Open Cloud and checks the key before it mutates
+anything. It never logs, returns or stores the key; only the request function you supply receives it.
+
+A `Policy` names the operator the key must belong to, the creator group that must own each destination,
+the universes a key may publish to, and the contract names for structured errors. Map each universe to
+`"private"` or `"public"`; a destination that reports `PUBLIC` visibility is admitted only where the policy
+says `"public"`. `Deps` supplies the key, the HTTP request function, the clock in epoch seconds and the
+pause between retries.
+
+```luau
+local version, destination, response = OpenCloud.publish(deps, policy, universeId, placeId, bytes)
+```
+
+Before uploading, `publish` introspects the key and reads the destination universe. If either check fails it
+raises `{ contract = policy.contracts.refusal, reason, mutationIssued = false }` without sending the place.
+It retries a rate-limited or server-failed upload twice, after 5 and 15 seconds. When no whole positive
+version comes back, it raises a `policy.contracts.response` table with the last `status`, `attempts`,
+`message`, the first 500 bytes of `body` and the checked destination as `openCloudPreflight`. Record that
+failure as ambiguous: the upload may still have landed.
+
+Asset tools can check an asset key before uploading or granting universe use. `assetScope` accepts an
+introspection document and a requirement with the `operation` (`upload_asset` or `grant_asset_universe_use`),
+the expected key owner, the required group, a lowercase hexadecimal nonce of at least 32 characters, the
+frozen commit and an optional `nowEpoch`. It returns a receipt only when the key can create assets for that
+group alone, with no user-owned fallback or wildcard resource. Otherwise it returns `nil` and a reason.
+
+A product can verify each release from a value its servers write to a standard data store, such as a
+[release verdict](#release-verdicts). `readEntry` reads one entry with a key that has data store read
+access. It decodes an entry whose value is a JSON string. It returns `nil` and `missing`, `unauthorized`,
+`http_<status>`, `malformed` or `request_failed` instead of a value when the read does not succeed.
+
+In the Execute source checkout, see `extensions/roblox/open-cloud.verify.luau` for the executable specification.
+
+This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, and `OpenCloud.CredentialReceipt`.
+
+### `OpenCloud.API_BASE`
+
+This constant holds the Open Cloud origin that every request uses.
+
+### `OpenCloud.PLACE_SCOPE`
+
+This constant holds the name of the key scope that permits place publication.
+
+### `OpenCloud.DECISION`
+
+This constant holds the `decision` value recorded in every credential receipt.
+
+### `OpenCloud.PROOF_SOURCE`
+
+This constant holds the `proofSource` value recorded in every credential receipt.
+
+### `OpenCloud.exactFields`
+
+`exactFields(value: unknown, required: { [string]: boolean }, optional: { [string]: boolean }?) -> boolean`
+
+`exactFields` returns `true` for a plain table that has every required field and no field outside the
+required and optional sets.
+
+### `OpenCloud.decode`
+
+`decode(response: unknown) -> { [string]: unknown }?`
+
+`decode` returns the JSON object from a successful response with a 2xx status, or `nil`.
+
+### `OpenCloud.expirationMillis`
+
+`expirationMillis(value: unknown) -> number?`
+
+`expirationMillis` reads a UTC timestamp such as `2030-01-01T00:00:00.5Z` as epoch milliseconds.
+
+### `OpenCloud.placeScope`
+
+`placeScope(key: unknown, policy: Policy, universeId: string, now: number) -> boolean`
+
+`placeScope` returns `true` when an enabled, unexpired key belongs to the policy operator and has exactly
+one write-only place scope that includes the universe.
+
+### `OpenCloud.destinationVisibility`
+
+`destinationVisibility(universe: unknown, policy: Policy, universeId: string) -> string?`
+
+`destinationVisibility` returns `PRIVATE` or an admitted `PUBLIC` for a group-owned universe in the policy.
+
+### `OpenCloud.preflight`
+
+`preflight(deps: Deps, policy: Policy, universeId: string) -> (Destination?, string?)`
+
+`preflight` returns the checked destination, or `nil` and `preflight_invalid`, `operator_preflight_failed`
+or `destination_preflight_failed`.
+
+### `OpenCloud.publish`
+
+`publish(deps: Deps, policy: Policy, universeId: string, placeId: string, bytes: string) -> (string, Destination, PublishResponse)`
+
+`publish` returns the new version as a string, the checked destination and the upload response.
+
+### `OpenCloud.entryUrl`
+
+`entryUrl(universeId: string, store: string, entry: string) -> string`
+
+`entryUrl` returns the standard data store entry URL with each segment percent-encoded.
+
+### `OpenCloud.readEntry`
+
+`readEntry(apiKey: string, request: Request, universeId: string, store: string, entry: string) -> (unknown, string?)`
+
+`readEntry` returns the entry's value, or `nil` and the reason the read failed.
+
+### `OpenCloud.assetScope`
+
+`assetScope(introspection: unknown, requirement: unknown, operators: { [number]: string }) -> (CredentialReceipt?, string)`
+
+`assetScope` returns a receipt that names the operator from `operators`, or `nil` and the first reason.
+
+### `OpenCloud.introspectAssetScope`
+
+`introspectAssetScope(apiKey: string, request: Request, requirement: unknown, operators: { [number]: string }) -> (CredentialReceipt?, string)`
+
+`introspectAssetScope` introspects the key with `request` and then applies `assetScope`.
 
 ## Register limit
 
@@ -738,6 +862,46 @@ directory, and supply `resources` to the host. Each entry gives a resource proce
 the file path it holds open. A resource held by a live lane counts against the slot limit. One older than
 the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` after ten seconds if it
 keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
+
+## Channel promotion
+
+A release can move one reviewed commit through ordered channels, for example development, staging and
+production, from an authorized operator entry point. `promotion.sequence(spec)` runs each channel's stage
+in order. Before every stage it confirms that the checkout's head and the remote both still name the source
+and that the checkout is clean. After every stage it asks `published(channel)` to prove the publication
+from the stage's own journal, so a stage that returned success without recording its publication still
+stops the sequence. Each refusal is formatted by `held(channel, problem, detail)` and logged:
+`clean_primary_source_required`, `sequence_source_changed` or `sequence_publication_unproven`.
+
+Run each stage in a child process with `promotion.supervise(command, supervision)` when a stage can hang.
+The child writes heartbeats to `beatPath` with `encodeBeat({ pid, at, phase, budget })`, naming the process
+tree that owns the current phase and how long that phase may stay silent. The supervisor kills that tree
+through `killTree` once the phase stays silent past its budget and returns the child's result with the
+stall reason, so the caller can print where to resume. Creating `stopPath`, `SIGINT` or, when `terminate`
+is set, `SIGTERM` calls `interrupted(code)` and exits with 143 or 130 while the child keeps running for
+reconciliation.
+
+The module also covers smaller parts of a promotion. `boundedRead` retries a file read that returns
+nothing within `stallSeconds`. `parallel` runs commands together and keeps a runner that throws as exit
+code 127. `pruneCheckouts(host, prefix, keep)` removes detached release checkouts named by commit under
+`prefix`, except the one in use and the newest other one. `sourceEntries` splits `git cat-file --batch`
+output, and `resolveLfs` replaces a Git LFS pointer with its local object after checking size and digest.
+
+Keep one publication journal per target with `release-journal`. Write a pending record before the upload
+and its terminal outcome after. `record(store, canonical, commit, status, bytes, observation, digest)`
+writes the encoded outcome once under `<target>.<commit>.<status>.json` beside the target's current record
+`<target>.json`, reads it back, and only then points the current record at it. It returns the immutable
+path, or `nil` and the problem. A repeated observation of
+a `HOLD`, `REFUSED` or `AMBIGUOUS` outcome that differs from the first is kept under its own digest, so
+evidence is never overwritten. `write`, `writeOnce` and `writeOnceDocument` report
+`receipt_write_failed`, `receipt_readback_failed` or `immutable_receipt_exists` instead of throwing.
+`attemptPath` and `payloadPath` name the attempt files and the retained payload. When an upload's outcome
+is ambiguous, keep the journal and read the destination back: `landedSince(attemptedAt, updateTime)` says
+whether the destination changed at or after the pending record's time. If it did, hold the unknown
+version for a person; if not, the upload never landed and may be retried.
+
+Retain successful releases with [journal retention](#machine-wide-check-slots-and-journal-retention) and
+read automated release checks with [release verdicts](#release-verdicts).
 
 ## Machine-wide check slots and journal retention
 

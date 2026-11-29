@@ -24,6 +24,7 @@ only the specified revision to the specified destination.
 | Check on a session that seems to have stalled | [Stall check](docs/OPERATING.md#stall-check) |
 | Use an optional tool or follow instructions for a particular platform | [Extensions](extensions/README.md) and [Luau API](docs/api.md) |
 | Dispatch workers, land reviewed batches and limit concurrent checks | [Lane operations and host configuration](docs/api.md#reviewed-landings-on-a-posix-host) |
+| Promote one commit through ordered release channels with stall supervision | [Channel promotion](docs/api.md#channel-promotion) |
 | Upgrade from 0.1 | [Migration note](CHANGELOG.md#020) |
 | Change Execute itself | Read `AGENTS.md` in the source checkout. |
 
