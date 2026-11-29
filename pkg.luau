@@ -23,6 +23,7 @@ return {
 			"/tools/lib/lane*.luau",
 			"/tools/lib/land*.luau",
 			"/tools/lib/ops*.luau",
+			"/tools/lib/release*.luau",
 			"/.agents/**",
 			"/.claude/**",
 			"/README.md",

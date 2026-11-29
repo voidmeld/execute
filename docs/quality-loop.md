@@ -96,7 +96,8 @@ because shared checks time out during integration.
 - Leave no litter. The [lane tick](api.md#laneshygiene) removes clean, idle lanes whose work reached
   trunk and reports idle unlanded work on every pass. Land or explicitly discard each `UNLANDED`
   finding within the same watch cycle. Review stray worktrees, unattached branches and remote branches.
-- After every release, verify the change where users run it before reporting it.
+- After every release, verify the change where users run it before reporting it. A passing [release verdict](api.md#release-verdicts)
+  bound to the released version can stand in for the manual check; a missing, unbound or failing one cannot.
 
 ## CEO tick
 

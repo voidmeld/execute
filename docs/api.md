@@ -755,3 +755,10 @@ sibling. Pin active source IDs and evidence paths across channels. Unrecognized,
 groups are held. Removal requires enough successful versions to establish a cutoff and removes each
 publication proof last for interruption recovery. A dry run returns the same file and byte counts without
 writing history or removing files. Pass a completed ID only after promotion succeeds.
+
+## Release verdicts
+
+A product can verify each release automatically: the first server or process of a new version runs a bounded
+self-test and records a verdict. `release-verdict(release, verdict, required)` returns `nil` only for a
+finished, passing verdict bound to the released target, version and commit that includes every required
+check. Otherwise it returns a reason, and that target still needs the manual check where users run it.

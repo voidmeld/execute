@@ -7,6 +7,7 @@ local Queue = require("./lib/lane-operations")
 local LandQueue = require("./lib/land-queue")
 local process = require("@std/process")
 local quota = require("./lib/lane-quota")
+local verdict = require("./lib/release-verdict")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
@@ -137,6 +138,33 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+
+		test.it(
+			"accepts only a finished release verdict bound to the released version with every required check",
+			function()
+				local release = { target = "site", version = "7", commit = "abc" }
+				local passing = {
+					state = "done",
+					ok = true,
+					target = "site",
+					version = "7",
+					commit = "abc",
+					checks = { { name = "login", ok = true, detail = "" } },
+				}
+				test.expect(verdict(release, passing, { "login" })):toBe(nil)
+				test.expect(verdict(release, nil, {})):toBe("verdict_invalid")
+				test.expect(verdict(release, passing, { "checkout" })):toBe("verdict_check_missing:checkout")
+				local stale = table.clone(passing)
+				stale.version = "6"
+				test.expect(verdict(release, stale, {})):toBe("verdict_unbound")
+				local running = table.clone(passing)
+				running.state = "running"
+				test.expect(verdict(release, running, {})):toBe("verdict_running")
+				local failed = table.clone(passing)
+				failed.checks = { { name = "login", ok = false, detail = "timeout" } }
+				test.expect(verdict(release, failed, {})):toBe("verdict_failed:login:timeout")
+			end
+		)
 
 		test.it("keeps a reset printed for the current local minute on the same day", function()
 			local reset = 1795788000
