@@ -3,6 +3,16 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## Unreleased
+
+- Optional POSIX host modules under `tools/lib` run a whole operation from configuration: capped lane
+  dispatch with an exclusive resource and slot limit, primary and secondary worker harnesses with heavy
+  and light models, outage holds, perpetual objective lanes, ranked judge briefs, cleanup of resources left
+  by finished lanes, batch landing with one check and one release, machine-wide check slots, release
+  journal retention and release verdicts. See [the API](docs/api.md#reviewed-landings-on-a-posix-host).
+- The [quality loop](docs/quality-loop.md) adds its governing rules, the judge, fix and re-judge cycle,
+  harness fallback and the batch-landing CEO tick.
+
 ## 0.2.2
 
 - Clearer documentation.
