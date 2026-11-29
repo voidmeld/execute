@@ -58,12 +58,13 @@ would have caught it. A worker that hits its cap stops and hands off its committ
 
 ## Harnesses
 
-Name the orchestrator's native worker harness as the primary. It is always configured and is the default.
-Each harness declares a heavy model for judge, design and user-visible lanes and a light model for
-mechanical lanes, which ask for it with `model: light`. An optional secondary harness adds capacity: new lanes prefer it while it is installed and has quota. When
-the secondary reports exhaustion, its unfinished lanes resume in place on the primary and new lanes use the
-primary until the reset. When the primary is exhausted and no secondary can take work, the tick holds new
-starts until the reset instead of burning brief names.
+The primary harness is the orchestrator's native workers, such as its own subagents. It is always available
+and the tick never launches it, so it needs no command. An optional secondary harness is a command-line
+worker the tick launches for queued lanes while it is installed and has quota. Each harness declares a heavy
+model for judge, design and user-visible lanes and a light model for mechanical lanes, which ask for it with
+`model: light`. When the secondary reports exhaustion, the tick holds new starts until its reset, then resumes
+its unfinished lanes in place. While no secondary can take work, the tick starts nothing and lists the
+waiting briefs with their primary models, so the orchestrator can start them natively.
 
 ## Refill
 
