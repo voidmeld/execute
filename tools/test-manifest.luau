@@ -15,6 +15,7 @@ return table.freeze({
 	"tools/lane-operations.verify.luau",
 	"tools/ops-storage.verify.luau",
 	"tools/promotion.lute.verify.luau",
+	"tools/release-journal.verify.luau",
 	"tools/tick-lanes.verify.luau",
 	"tools/type-policy.verify.luau",
 })

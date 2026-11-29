@@ -887,9 +887,21 @@ code 127. `pruneCheckouts(host, prefix, keep)` removes detached release checkout
 `prefix`, except the one in use and the newest other one. `sourceEntries` splits `git cat-file --batch`
 output, and `resolveLfs` replaces a Git LFS pointer with its local object after checking size and digest.
 
-Keep per-target publication journals and retain successful releases with
-[journal retention](#machine-wide-check-slots-and-journal-retention); read automated release checks with
-[release verdicts](#release-verdicts).
+Keep one publication journal per target with `release-journal`. Write a pending record before the upload
+and its terminal outcome after. `record(store, canonical, commit, status, bytes, observation, digest)`
+writes the encoded outcome once under `<target>.<commit>.<status>.json` beside the target's current record
+`<target>.json`, reads it back, and only then points the current record at it. It returns the immutable
+path, or `nil` and the problem. A repeated observation of
+a `HOLD`, `REFUSED` or `AMBIGUOUS` outcome that differs from the first is kept under its own digest, so
+evidence is never overwritten. `write`, `writeOnce` and `writeOnceDocument` report
+`receipt_write_failed`, `receipt_readback_failed` or `immutable_receipt_exists` instead of throwing.
+`attemptPath` and `payloadPath` name the attempt files and the retained payload. When an upload's outcome
+is ambiguous, keep the journal and read the destination back: `landedSince(attemptedAt, updateTime)` says
+whether the destination changed at or after the pending record's time. If it did, hold the unknown
+version for a person; if not, the upload never landed and may be retried.
+
+Retain successful releases with [journal retention](#machine-wide-check-slots-and-journal-retention) and
+read automated release checks with [release verdicts](#release-verdicts).
 
 ## Machine-wide check slots and journal retention
 
