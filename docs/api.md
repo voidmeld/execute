@@ -863,6 +863,34 @@ the file path it holds open. A resource held by a live lane counts against the s
 the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` after ten seconds if it
 keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
 
+## Channel promotion
+
+A release can move one reviewed commit through ordered channels, for example development, staging and
+production, from an authorized operator entry point. `promotion.sequence(spec)` runs each channel's stage
+in order. Before every stage it confirms that the checkout's head and the remote both still name the source
+and that the checkout is clean. After every stage it asks `published(channel)` to prove the publication
+from the stage's own journal, so a stage that returned success without recording its publication still
+stops the sequence. Each refusal is formatted by `held(channel, problem, detail)` and logged:
+`clean_primary_source_required`, `sequence_source_changed` or `sequence_publication_unproven`.
+
+Run each stage in a child process with `promotion.supervise(command, supervision)` when a stage can hang.
+The child writes heartbeats to `beatPath` with `encodeBeat({ pid, at, phase, budget })`, naming the process
+tree that owns the current phase and how long that phase may stay silent. The supervisor kills that tree
+through `killTree` once the phase stays silent past its budget and returns the child's result with the
+stall reason, so the caller can print where to resume. Creating `stopPath`, `SIGINT` or, when `terminate`
+is set, `SIGTERM` calls `interrupted(code)` and exits with 143 or 130 while the child keeps running for
+reconciliation.
+
+The module also covers smaller parts of a promotion. `boundedRead` retries a file read that returns
+nothing within `stallSeconds`. `parallel` runs commands together and keeps a runner that throws as exit
+code 127. `pruneCheckouts(host, prefix, keep)` removes detached release checkouts named by commit under
+`prefix`, except the one in use and the newest other one. `sourceEntries` splits `git cat-file --batch`
+output, and `resolveLfs` replaces a Git LFS pointer with its local object after checking size and digest.
+
+Keep per-target publication journals and retain successful releases with
+[journal retention](#machine-wide-check-slots-and-journal-retention); read automated release checks with
+[release verdicts](#release-verdicts).
+
 ## Machine-wide check slots and journal retention
 
 Point every checkout at one host directory and configure the same positive slot count.

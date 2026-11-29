@@ -5,6 +5,10 @@ may change a public contract.
 
 ## Unreleased
 
+- A POSIX host module for [channel promotion](docs/api.md#channel-promotion) moves one reviewed commit
+  through ordered release channels. It confirms before every stage that the checkout and the remote still
+  name the source, proves each publication from its journal before the next channel, and supervises a
+  stage in a child process that is killed when its current phase stops sending heartbeats.
 - The Roblox extension gains an [Open Cloud module](docs/api.md#open-cloud). It publishes a place version
   only after introspecting the key and reading the destination universe, retries rate limits and server
   failures, and reports an ambiguous upload with enough evidence to reconcile it. It also checks that an
