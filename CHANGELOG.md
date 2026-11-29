@@ -5,6 +5,10 @@ may change a public contract.
 
 ## Unreleased
 
+- The Roblox extension gains an [Open Cloud module](docs/api.md#open-cloud). It publishes a place version
+  only after introspecting the key and reading the destination universe, retries rate limits and server
+  failures, and reports an ambiguous upload with enough evidence to reconcile it. It also checks that an
+  asset key can create assets for one group only before an upload or a permission grant.
 - **Breaking.** The primary lane harness is now native: the orchestrator's own workers, declared with
   `native = true` and no command or arguments. The tick launches lanes only on the secondary command-line
   harness. While no secondary is configured, installed or within quota, the tick starts nothing and prints
