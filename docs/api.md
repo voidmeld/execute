@@ -714,6 +714,24 @@ name, for example an absolute path. A harness argument builder receives the work
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
 
+A primary exhaustion holds new starts while no available secondary can take them. A worker on the primary
+that exits without a report within `quickExit` seconds (default 600), logs a detected exhaustion and leaves
+no commits or changes returns to the queue under its name: its worktree and branch are removed. Ticks print
+`ENGINE OUTAGE until <time>` with the number of held briefs and the last diagnostic line, then
+`ENGINE OUTAGE over` after the reset. The reset is stored in `<stateDir>/<primary>-exhausted-until`;
+delete it to retry sooner. A primary worker that did commit resumes in place after the reset.
+
+Set `objectives` to a backlog path to allow perpetual briefs. A brief may add `objective: <anchor>` naming
+an `<a name="...">` anchor in that file. The worker is told to leave its follow-up brief in
+`<stateDir>/next/<lane>.txt`. Once the lane is in the landing queue, the tick moves the follow-up into
+the queue under the next numbered name, so each objective keeps one lane running.
+
+Set `owners` with extra worktree roots, an orphan age and an optional marker directory under the state
+directory, and supply `resources` to the host. Each entry gives a resource process PID, its age and
+the file path it holds open. A resource held by a live lane counts against the slot limit. One older than
+the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` after ten seconds if it
+keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
+
 ## Machine-wide check slots and journal retention
 
 Point every checkout at one host directory and configure the same positive slot count.

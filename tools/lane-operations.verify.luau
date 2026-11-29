@@ -162,5 +162,209 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+
+		test.it(
+			"holds starts through a primary outage, requeues the unworked lane and keeps objective lanes going",
+			function()
+				Temporary.run(Temporary.root(), "lane-outage", function(repo)
+					local root = repo .. "/ops"
+					local trees = repo .. "/trees"
+					fs.createDirectory(root .. "/queue", { makeParents = true })
+					fs.writeStringToFile(repo .. "/BACKLOG.md", '<a name="speed"></a>\n')
+					local live: { [number]: string } = {}
+					local now, pid = 1000, 10
+					local starts: { string } = {}
+					local printed: { string } = {}
+					local inputs: { string } = {}
+					local primary: Queue.Harness = {
+						engine = "native",
+						model = "native-model",
+						reportOnStdout = false,
+						args = function(_, _, model)
+							return { "--model", model }
+						end,
+						exhaustedUntil = quota({ "usage limit" }, {}, 600),
+					}
+					local deps: Queue.Deps = {
+						land = function()
+							error("unexpected landing")
+						end,
+						now = function()
+							return now
+						end,
+						hygiene = function() end,
+						identity = function(id)
+							return live[id]
+						end,
+						helpers = function()
+							return {}
+						end,
+						primary = primary,
+						executable = function(name)
+							return name
+						end,
+						print = function(line)
+							table.insert(printed, line)
+						end,
+						run = function(argv, cwd)
+							if argv[1] == "git" and argv[2] == "worktree" and argv[3] == "add" then
+								fs.createDirectory(argv[#argv - 1], { makeParents = true })
+								return ""
+							elseif argv[1] == "git" and argv[2] == "worktree" and argv[3] == "remove" then
+								fs.removeDirectory(argv[#argv], { recursive = true })
+								return ""
+							elseif argv[1] == "git" and argv[2] == "rev-list" then
+								return "0\n"
+							elseif argv[1] == "git" then
+								return ""
+							end
+							table.insert(starts, assert(cwd:match("([^/]+)$")))
+							table.insert(inputs, argv[5])
+							pid += 1
+							live[pid] = tostring(pid)
+							return tostring(pid)
+						end,
+					}
+					local policy: Queue.Policy = {
+						stateDir = "ops",
+						resource = "editor",
+						slots = function()
+							return 1
+						end,
+						caps = { short = 600 },
+						main = "trunk",
+						branchPrefix = "work/",
+						objectives = "BACKLOG.md",
+					}
+					local function tick()
+						Queue.run(policy, "tick", repo, trees, deps)
+					end
+					fs.writeStringToFile(
+						root .. "/queue/fast-1.txt",
+						"editor: no\ncap: short\nobjective: speed\nWork.\n"
+					)
+					fs.writeStringToFile(
+						root .. "/queue/odd.txt",
+						"editor: no\ncap: short\nobjective: missing\nWork.\n"
+					)
+					tick()
+					test.expect(starts):toEqual({ "fast-1" })
+					test.expect(fs.readFileToString(inputs[1])):toContain(root .. "/next/fast-1.txt")
+					test.expect(table.concat(printed, "\n")):toContain("INVALID odd.txt")
+					live[11] = nil
+					fs.writeStringToFile(root .. "/reports/fast-1.log", "Error: usage limit reached\n")
+					now += 30
+					tick()
+					test.expect(fs.exists(trees .. "/fast-1")):toBeFalsy()
+					test.expect(table.concat(printed, "\n")):toContain("fast-1\trequeued after harness exhaustion")
+					test.expect(printed[#printed]):toContain("ENGINE OUTAGE until")
+					test.expect(#starts):toBe(1)
+					now += 600
+					tick()
+					test.expect(table.concat(printed, "\n")):toContain("ENGINE OUTAGE over")
+					test.expect(starts):toEqual({ "fast-1", "fast-1" })
+					fs.createDirectory(root .. "/next")
+					fs.writeStringToFile(
+						root .. "/next/fast-1.txt",
+						"editor: no\ncap: short\nobjective: speed\nMore.\n"
+					)
+					tick()
+					test.expect(fs.exists(root .. "/queue/fast-2.txt")):toBeFalsy()
+					fs.createDirectory(root .. "/land-queue")
+					fs.writeStringToFile(root .. "/land-queue/000000000001-fast-1.txt", "")
+					tick()
+					test.expect(fs.exists(root .. "/next/fast-1.txt")):toBeFalsy()
+					test.expect(starts[3]):toBe("fast-2")
+					return true
+				end)
+			end
+		)
+
+		test.it("closes resources left by gone or idle lanes and counts live-lane resources against slots", function()
+			Temporary.run(Temporary.root(), "lane-orphans", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				local others = repo .. "/others"
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				fs.createDirectory(root .. "/doing", { makeParents = true })
+				for _, path in { trees .. "/idle", others .. "/manual", others .. "/kept" } do
+					fs.createDirectory(path, { makeParents = true })
+				end
+				fs.writeStringToFile(root .. "/doing/manual.txt", "editor: yes\n")
+				local signals: { string } = {}
+				local starts: { string } = {}
+				local alive: { [number]: string } = { [5] = "a", [6] = "b", [7] = "c", [8] = "d" }
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 5000
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return alive[id]
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						model = "m",
+						reportOnStdout = false,
+						args = function()
+							return {}
+						end,
+						exhaustedUntil = function()
+							return nil
+						end,
+					},
+					executable = function(name)
+						return name
+					end,
+					print = function() end,
+					run = function(argv, cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						table.insert(starts, assert(cwd:match("([^/]+)$")))
+						return "99"
+					end,
+					resources = function()
+						return {
+							{ pid = 5, age = 4000, path = trees .. "/gone/place.file" },
+							{ pid = 6, age = 4000, path = trees .. "/idle/place.file" },
+							{ pid = 7, age = 4000, path = others .. "/manual/place.file" },
+							{ pid = 8, age = 10, path = trees .. "/young/place.file" },
+							{ pid = 9, age = 4000 },
+						}
+					end,
+					signal = function(id, signal)
+						table.insert(signals, signal .. " " .. id)
+						if signal == "TERM" and id == 5 then
+							alive[id] = nil
+						end
+						return true
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { short = 600 },
+					main = "trunk",
+					branchPrefix = "work/",
+					owners = { roots = { others }, orphanAge = 1800, markers = "doing" },
+				}
+				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: short\nWork.\n")
+				Queue.run(policy, "tick", repo, trees, deps)
+				test.expect(signals):toEqual({ "TERM 5", "TERM 6", "KILL 6" })
+				test.expect(starts):toEqual({})
+				return true
+			end)
+		end)
 	end)
 end
