@@ -68,6 +68,76 @@ return function(suite: Verify.Harness)
 				:toBe("use one cap: <minutes>m or <hours>h between 15m and 48h, or cap: none")
 		end)
 
+		test.it("starts ranked judge findings ahead of other held briefs", function()
+			Temporary.run(Temporary.root(), "lane-ranks", function(repo)
+				local root = repo .. "/ops"
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				local starts: { string } = {}
+				local printed: { string } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 100
+					end,
+					hygiene = function() end,
+					identity = function()
+						return "live"
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						model = "m",
+						reportOnStdout = false,
+						args = function()
+							return {}
+						end,
+						exhaustedUntil = function()
+							return nil
+						end,
+					},
+					executable = function(name)
+						return name
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function(argv, cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						table.insert(starts, assert(cwd:match("([^/]+)$")))
+						return tostring(#starts + 1)
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 2
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				local headers: { [string]: string } = { a = "", b = "rank: 2\n", c = "rank: 1\n", d = "rank: 0\n" }
+				for name, header in headers do
+					fs.writeStringToFile(
+						root .. "/queue/" .. name .. ".txt",
+						"editor: yes\ncap: 1h\n" .. header .. "Work.\n"
+					)
+				end
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(starts):toEqual({ "c", "b" })
+				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
+				return true
+			end)
+		end)
+
 		test.it("keeps a reset printed for the current local minute on the same day", function()
 			local reset = 1795788000
 			local detect = quota({ "^capacity reached" }, {}, 3600)

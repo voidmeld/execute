@@ -58,7 +58,7 @@ function Queue.capSeconds(caps: Caps, limit: string): number?
 	local seconds = if amount then assert(tonumber(amount)) * (if unit == "h" then 3600 else 60) else nil
 	return if seconds and seconds >= caps.minimum and seconds <= caps.maximum then seconds else nil
 end
-type Brief = { name: string, brief: string, resource: boolean, cap: number, objective: string? }
+type Brief = { name: string, brief: string, resource: boolean, cap: number, objective: string?, rank: number? }
 type Run = {
 	lane: Lanes.Run,
 	resource: boolean,
@@ -107,11 +107,18 @@ local function parseBrief(
 	end
 	local cap: number? = nil
 	local objective: string? = nil
+	local rank: number? = nil
 	local assignment = false
 	for line in rest:gmatch("[^\n]+") do
 		local limit = line:match("^cap: *(.-) *$")
 		local anchor = if policy.objectives then line:match("^objective: *(.-) *$") else nil
-		if anchor then
+		local position = line:match("^rank: *(%d+) *$")
+		if position then
+			if rank or tonumber(position) == 0 then
+				return nil, "use one rank: <positive number>"
+			end
+			rank = tonumber(position)
+		elseif anchor then
 			if objective or not anchors()[anchor] then
 				return nil, "use one objective: <anchor> naming an anchor in " .. assert(policy.objectives)
 			end
@@ -129,7 +136,8 @@ local function parseBrief(
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
 	end
-	return { name = name, brief = path, resource = resource == "yes", cap = cap, objective = objective }, nil
+	return { name = name, brief = path, resource = resource == "yes", cap = cap, objective = objective, rank = rank },
+		nil
 end
 
 local function briefs(
@@ -583,6 +591,10 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	table.sort(pending, function(a: Brief, b: Brief)
 		if (resumes[a.name] ~= nil) ~= (resumes[b.name] ~= nil) then
 			return resumes[a.name] ~= nil
+		end
+		local left, right = a.rank or math.huge, b.rank or math.huge
+		if left ~= right then
+			return left < right
 		end
 		return a.name < b.name
 	end)

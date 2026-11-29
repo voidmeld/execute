@@ -12,21 +12,48 @@ them where users run the product. Workers run lanes.
 3. **Alternate with simplification.** Every other lane removes code: deletions, folds, generated files built
    instead of committed, and generic parts moved into shared libraries.
 
+## Judge, fix, re-judge
+
+The loop runs as a cycle the product configures with three inputs: its judges, its rubric and its proof rules.
+
+1. **Judge.** A judge lane measures the product against the rubric, the owner's open objectives. Judges are
+   product-supplied: one may use the product as a user and keep the feature map's played status current,
+   another may measure the codebase and keep a codebase report current.
+2. **Rank.** Each judge ranks the five weakest things it found, worst first, each with evidence paths.
+3. **Brief.** The judge writes one focused fix brief per finding, naming the problem, its evidence and what
+   done looks like, and marks it `rank: <1-5>`. Ranked briefs from the latest judge take the next lane slots
+   ahead of other held briefs.
+4. **Fix and prove.** A fix lane proves its change with before and after evidence under the product's proof
+   rules, for example matched frames and clips for user-visible work or measurements for code work. Specs
+   alone do not prove a user-visible change.
+5. **Land and release.** The CEO reviews the proof, enqueues accepted lanes and releases each batch once.
+6. **Re-judge.** The next judge run checks each landed finding where users run the product and confirms or
+   reopens it before ranking again.
+
+A judge runs as a perpetual objective lane: it writes its own next-run brief, so judging never stops.
+
 ## Lane shapes
 
-- **QA lane.** Up to three hours. The worker uses the product as a user would, fixes what it finds and
+- **QA lane.** A longer cap. The worker uses the product as a user would, fixes what it finds and
   commits each fix as soon as its checks pass. QA lanes have design latitude within owner decisions.
-- **Fix lane.** One defect, at most one hour.
+- **Fix lane.** One defect with a short cap.
 - **Simplification lane.** One target with behavior preserved and net lines removed reported.
 
-Each fix ships with the check that would have caught it. A worker that hits its cap stops and hands off its
-committed work.
+Each brief sizes its cap in minutes or hours within the product's bounds. Each fix ships with the check that
+would have caught it. A worker that hits its cap stops and hands off its committed work.
+
+## Harnesses
+
+Name the orchestrator's native worker harness as the primary. It is always configured and is the default.
+An optional secondary harness adds capacity: new lanes prefer it while it is installed and has quota. When
+the secondary reports exhaustion, its unfinished lanes resume in place on the primary and new lanes use the
+primary until the reset. When the primary is exhausted and no secondary can take work, the tick holds new
+starts until the reset instead of burning brief names.
 
 ## Refill
 
-When the queue runs low, refill it from three independent inputs. Workers run all three. The CEO does not
-review in its own context, so its attention stays on landing and judgment.
-
+When no judge is configured or the queue runs low, refill it from three independent inputs. Workers run all
+three. The CEO does not review in its own context, so its attention stays on landing and judgment.
 1. **Output review.** A read-only worker reviews recent captures or outputs against the project's quality bar
    and ranks the ten weakest user-visible areas with evidence paths.
 2. **Codebase review.** A read-only worker measures size by area, growth, committed generated files,
@@ -63,8 +90,9 @@ Inspect each live worker's recent output and file changes. Check that reserved t
 usable. Resolve stalls and cap overruns, then review the reported commits and evidence while the worktrees
 still exist. Refill from the highest open owner items.
 
-Enqueue reviewed lanes in order. Put the batch's user-facing release reason on its last entry. One
-consumer drains that snapshot serially and asks for one release on the final landing. Keep servicing
-worker reports and dispatch while the landing runs. Entries arriving
-during the drain belong to the next batch. Inspect every failure, including interrupted landings, before
-requeueing. Land or explicitly discard idle work. Report verified releases and decisions requiring the owner.
+Enqueue every reviewed lane with its user-facing release reason, if any. Each tick hands everything
+queued to one batch landing: it rebases each lane onto the combined trunk tip, runs the checks once, splits
+a failing batch in halves to isolate the failing lanes, pushes once and runs one release with the reasons
+joined. Keep servicing worker reports and dispatch while the landing runs. Entries arriving during the
+landing belong to the next batch. Inspect every failure, including interrupted landings, before requeueing.
+Land or explicitly discard idle work. Report verified releases and decisions requiring the owner.
