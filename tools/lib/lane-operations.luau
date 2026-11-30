@@ -24,6 +24,7 @@ export type Policy = {
 	stateDir: string,
 	resource: string,
 	slots: () -> number,
+	lightSlots: (() -> number)?,
 	caps: Caps,
 	main: string,
 	branchPrefix: string,
@@ -431,6 +432,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	end
 	local known: { [string]: boolean } = {}
 	local resource: { [string]: boolean } = {}
+	local light: { [string]: boolean } = {}
 	local resumes: { [string]: Brief } = {}
 	local secondary = deps.secondary
 	local marker = if secondary then root .. "/" .. secondary.engine .. "-exhausted-until" else nil
@@ -471,8 +473,12 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 		known[lane.name] = alive
-		if run.resource and alive then
-			resource[lane.name] = true
+		if alive then
+			if run.resource then
+				resource[lane.name] = true
+			else
+				light[lane.name] = true
+			end
 		end
 		if run.exhaustedUntil and status == "exited without a report" and now < deadlines[lane.name] then
 			local brief = root .. "/queue/" .. lane.name .. ".txt"
@@ -571,13 +577,12 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		table.move(invalid, 1, #invalid, #listing + 1, listing)
 	end
 	local resourceBriefs: { Lanes.Pending } = {}
+	local lightBriefs: { Lanes.Pending } = {}
 	for _, brief in pending do
 		if not resumes[brief.name] then
 			table.insert(listing, brief.name .. "\tqueued\t" .. brief.brief)
 		end
-		if brief.resource then
-			table.insert(resourceBriefs, { name = brief.name, brief = brief.brief })
-		end
+		table.insert(if brief.resource then resourceBriefs else lightBriefs, { name = brief.name, brief = brief.brief })
 	end
 	local binary: string? = nil
 	local reason: string? = nil
@@ -618,6 +623,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			if known[name] ~= true then
 				known[name] = true
 				resource[name] = needsResource
+				light[name] = not needsResource
 			end
 		end
 	end
@@ -634,11 +640,17 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	for _, brief in Lanes.selectStarts(resourceBriefs, resource, policy.slots()) do
 		selected[brief.name] = true
 	end
+	local lightStarts = if policy.lightSlots
+		then Lanes.selectStarts(lightBriefs, light, policy.lightSlots())
+		else lightBriefs
+	for _, brief in lightStarts do
+		selected[brief.name] = true
+	end
 	local waiting: { string } = {}
 	for _, brief in pending do
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
-		if eligible and (not brief.resource or selected[brief.name]) then
+		if eligible and selected[brief.name] then
 			if secondary and binary then
 				local run = launch(policy, repo, trees, root, brief, secondary, binary, deadline, deps)
 				table.insert(runs, run)

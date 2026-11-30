@@ -125,6 +125,23 @@ return function(suite: Verify.Harness)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
+				local light: { [string]: string } = { e = "", f = "rank: 1\n" }
+				for name, rank in light do
+					fs.writeStringToFile(
+						root .. "/queue/" .. name .. ".txt",
+						"editor: no\ncap: 1h\n" .. rank .. "Work.\n"
+					)
+				end
+				policy.lightSlots = function()
+					return 1
+				end
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(starts):toEqual({ "c", "b", "f" })
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(starts):toEqual({ "c", "b", "f" })
+				policy.lightSlots = nil
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(starts):toEqual({ "c", "b", "f", "e" })
 				return true
 			end)
 		end)

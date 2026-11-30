@@ -816,6 +816,7 @@ is set so packaging, publishing and waiting can proceed with peers running.
 Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory of queued briefs. Configure
 the state directory, branch prefix, trunk, named resource, its slot limit and the cap bounds in seconds:
 `caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
+Set `lightSlots` to limit the lanes that do not reserve the resource; without it they are unlimited.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
 ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the
@@ -868,7 +869,8 @@ keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane starte
 A release can move one reviewed commit through ordered channels, for example development, staging and
 production, from an authorized operator entry point. `promotion.sequence(spec)` runs each channel's stage
 in order. Before every stage it confirms that the checkout's head and the remote both still name the source
-and that the checkout is clean. After every stage it asks `published(channel)` to prove the publication
+and that the checkout is clean. Before a stage it asks the optional `admit(channel)`, which
+returns a reason to hold that channel, such as a missing smoke test, or `nil` to start it. After every stage it asks `published(channel)` to prove the publication
 from the stage's own journal, so a stage that returned success without recording its publication still
 stops the sequence. Each refusal is formatted by `held(channel, problem, detail)` and logged:
 `clean_primary_source_required`, `sequence_source_changed` or `sequence_publication_unproven`.

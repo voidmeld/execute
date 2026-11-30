@@ -90,6 +90,18 @@ return function(suite: Verify.Harness)
 			local outcome = Promotion.sequence(sequence(state, {}))
 			expect(state.staged):toEqual({ "development", "staging" })
 			expect(outcome.lines[#outcome.lines]):toBe("staging HOLD sequence_publication_unproven " .. SOURCE)
+		end)
+
+		it("holds a channel the product does not admit before staging it", function()
+			local state = fixture()
+			local spec = sequence(state, {})
+			spec.admit = function(channel: string): string?
+				return if channel == "production" then "smoke missing" else nil
+			end
+			local outcome = Promotion.sequence(spec)
+			expect(outcome.ok):toBe(false)
+			expect(state.staged):toEqual({ "development", "staging" })
+			expect(outcome.lines[#outcome.lines]):toBe("production HOLD sequence_not_admitted smoke missing")
 			local dirty = fixture()
 			dirty.dirty = true
 			local refused = Promotion.sequence(sequence(dirty, {}))
