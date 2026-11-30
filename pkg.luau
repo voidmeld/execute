@@ -7,6 +7,7 @@ return {
 		files = {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
+			"/STATE.template.md",
 			"/REFERENCE-SHELF.template.md",
 			"/REVIEWERS-EYE.template.md",
 			"/FEATURES.template.md",
