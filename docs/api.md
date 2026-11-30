@@ -953,3 +953,22 @@ Before a release, `refusal(bytes, limit, reason)` returns `release_outcome_unpro
 releases in a row are unproven, or `release_outcome_refused:<release>` while no later release has been proven.
 Return it from `admit`, for example for the last channel. A missing limit never refuses. Neither does a reason
 with `fix: <what>`, even when the record is damaged, so a broken release can always be repaired.
+
+## Operator brief
+
+An operator that reads procedures and a handoff note follows them poorly and trusts stale lines. `operator-brief`
+derives the next move from live state instead, so the product's one command replaces both.
+
+`compose(sources, idle, limit)` returns the text. Each source has a name and a `read` function that returns items
+`{ text, move?, broken? }`. `Next` is the first broken item's move in source order, then the first other move, then
+`idle`. Order sources by urgency. `Broken` lists every broken item before the sections, and each section shows at
+most `limit` items. A source that fails becomes a broken item, so a missing fact never reads as a healthy one.
+
+`branches(lanes, host)` finds lane branches ahead of the trunk, the branch each one is stacked on, whether that
+parent has `moved`, and how many of its commits already `landed` under another id. `lanes(lanes, host, branches)`
+lists working, quiet, capped, reported and unowned lanes. A lane has reported when its report is newer than its work, and is quiet when its worktree, commits and optional
+`evidence` path have not changed for `quietAfter` seconds. `landings(lanes, host, branches)` lists pending and running
+landings, a running one whose process is gone, and the latest failure of each remaining branch.
+
+The product configures the state directory, marker directory, branch prefix, trunk and the text of each move, where
+`{lane}` and `{worker}` are replaced; a brief names its worker with a `helper: <name>` line. The host supplies `run`, `now`, `modified`, `created` and `identity`. The module only reads.

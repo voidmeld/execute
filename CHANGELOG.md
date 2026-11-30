@@ -3,6 +3,14 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.14.0
+
+- The [operator brief](docs/api.md#operator-brief) prints what is broken and the next move from live lane, branch and
+  landing state, so an unattended operation does not depend on a handoff note or a long procedure being followed.
+- The operator template's heartbeat runs that command instead of restating its checks.
+
+Existing behavior and defaults are unchanged.
+
 ## 0.13.0
 
 - [Release outcomes](docs/api.md#release-outcomes) record one measured live result per release. With a limit set,

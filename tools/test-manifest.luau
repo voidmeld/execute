@@ -13,6 +13,7 @@ return table.freeze({
 	"extensions/roblox/open-cloud.verify.luau",
 	"tools/landing.verify.luau",
 	"tools/lane-operations.verify.luau",
+	"tools/operator-brief.verify.luau",
 	"tools/ops-storage.verify.luau",
 	"tools/promotion.lute.verify.luau",
 	"tools/release-journal.verify.luau",
