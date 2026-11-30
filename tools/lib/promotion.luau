@@ -18,6 +18,7 @@ export type Sequence = {
 	remote: () -> (string?, string?),
 	stage: (channel: string) -> Outcome,
 	published: (channel: string) -> boolean,
+	admit: ((channel: string) -> string?)?,
 	held: (channel: string, problem: string, detail: string?) -> string,
 	log: (line: string) -> (),
 }
@@ -65,6 +66,10 @@ function Promotion.sequence(spec: Sequence): Outcome
 		local remote, problem = spec.remote()
 		if spec.head() ~= spec.source or spec.dirty() or remote ~= spec.source then
 			return held(channel, "sequence_source_changed", problem or spec.source)
+		end
+		local refusal = if spec.admit then spec.admit(channel) else nil
+		if refusal then
+			return held(channel, "sequence_not_admitted", refusal)
 		end
 		spec.log("ship: sequence START " .. channel .. " source=" .. spec.source)
 		local outcome = spec.stage(channel)

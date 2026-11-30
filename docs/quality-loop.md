@@ -17,8 +17,8 @@ them where users run the product. Workers run lanes.
 1. **Owner items.** Take the highest open owner item first. Owner feedback overrides CEO design calls.
 2. **Weakest area.** Otherwise take the weakest area from the latest refill findings. Rank by what users
    meet first.
-3. **Alternate with simplification.** Every other lane removes code: deletions, folds, generated files built
-   instead of committed, and generic parts moved into shared libraries.
+3. **Simplify continuously.** Reserve a fixed share of the lanes, usually one, for removing code: deletions,
+   folds, generated files built instead of committed, and generic parts moved into shared libraries.
 
 ## Judge, fix, re-judge
 
@@ -85,8 +85,11 @@ done looks like.
 
 Measure the host before raising concurrency: memory pressure, swap and load average under the current lanes.
 Set the slot count for heavy lanes, such as those that open an editor or a client, at the measured ceiling
-and record the reason. Run light lanes beside them. A slow, swapping host costs more than one fewer lane,
-because shared checks time out during integration.
+and record the reason. Limit light lanes as well with `lightSlots`. A slow, swapping host costs more than one
+fewer lane, because shared checks time out during integration.
+
+Prefer a few lanes on the top of the ranking to many lanes across it. A full set of slots is not a reason to
+raise the limit: to start something more important, pause a lane, commit its work and resume it later.
 
 ## Landing discipline
 

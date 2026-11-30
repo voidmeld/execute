@@ -3,6 +3,15 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.11.0
+
+- `Promotion.sequence` accepts an optional `admit(channel)` that names why a channel may not start yet, such as a
+  missing smoke test of the previous channel. The sequence holds that channel before staging it.
+- `lane-operations` accepts an optional `lightSlots` limit for lanes that do not reserve the named resource, in
+  rank order like the resource's own slots. Without it those lanes stay unlimited.
+- The quality loop reserves a fixed share of lanes for simplification instead of every other lane, and prefers a
+  few lanes on the top of the ranking.
+
 ## 0.10.1
 
 - Publish `tools/lib/promotion.luau` in the package. 0.10.0 documented the channel promotion module but left it out of the published files, so installed consumers could not require it.
