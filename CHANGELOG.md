@@ -3,6 +3,11 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.12.0
+
+- A [state template](STATE.template.md) and the quality loop's [state section](docs/quality-loop.md#state) keep an
+  operation's working state in one tracked file that survives context compaction, a new session or a handoff.
+
 ## 0.11.0
 
 - `Promotion.sequence` accepts an optional `admit(channel)` that names why a channel may not start yet, such as a

@@ -66,6 +66,18 @@ model for judge, design and user-visible lanes and a light model for mechanical 
 its unfinished lanes in place. While no secondary can take work, the tick starts nothing and lists the
 waiting briefs with their primary models, so the orchestrator can start them natively.
 
+## State
+
+Keep the operation's working state in one tracked file made from [the state template](../STATE.template.md), so
+a compacted, restarted or replaced operator continues from it. It holds the owner's standing direction, what is
+in flight and live, what waits on the owner and what they declined. The operator rereads it when its context has
+been compacted or a session starts, and checks it against the trunk, the queue and the last release before
+acting on it.
+
+Update it when direction changes, a phase starts or ends, or work is handed off. Ticks, lane progress and check
+results stay in their own records. Keep secrets, personal details and private links out of it. A grant written
+there does not authorize anything: permission still comes from the owner or the project's authority document.
+
 ## Refill
 
 When no judge is configured or the queue runs low, refill it from three independent inputs. Workers run all
@@ -113,6 +125,7 @@ still exist. Refill from the highest open owner items.
 Enqueue every reviewed lane with its user-facing release reason, if any. Each tick hands everything
 queued to one batch landing: it rebases each lane onto the combined trunk tip, runs the checks once, splits
 a failing batch in halves to isolate the failing lanes, pushes once and runs one release with the reasons
-joined. Keep servicing worker reports and dispatch while the landing runs. Entries arriving during the
+joined. The release walks its channels in order and pauses between them only where the product's `admit` holds
+one. Keep servicing worker reports and dispatch while the landing runs. Entries arriving during the
 landing belong to the next batch. Inspect every failure, including interrupted landings, before requeueing.
 Land or explicitly discard idle work. Report verified releases and decisions requiring the owner.
