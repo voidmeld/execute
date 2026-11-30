@@ -24,13 +24,14 @@ them where users run the product. Workers run lanes.
 
 The loop runs as a cycle the product configures with three inputs: its judges, its rubric and its proof rules.
 
-1. **Judge.** A judge lane measures the product against the rubric, the owner's open objectives. Judges are
+1. **Judge.** A judge lane measures the product against the rubric, the owner's open objectives, and a
+   [reference set](../REFERENCE-SHELF.template.md) with measured values. A missing reference is a finding. Judges are
    product-supplied: one may use the product as a user, such as a browser playthrough of a web app or
    example programs against a library's API, and keep the feature map current;
    another may measure the codebase and keep a codebase report current.
 2. **Rank.** Each judge ranks the five weakest things it found, worst first, each with evidence paths.
-3. **Brief.** The judge writes one focused fix brief per finding, naming the problem, its evidence and what
-   done looks like, and marks it `rank: <1-5>`. Ranked briefs from the latest judge take the next lane slots
+3. **Brief.** The judge writes one focused fix brief per finding, naming the problem, its evidence, what done
+   looks like and the commit it was `verified:` against, and marks it `rank: <1-5>`. Ranked briefs from the latest judge take the next lane slots
    ahead of other held briefs.
 4. **Fix and prove.** A fix lane proves its change with before and after evidence under the product's proof
    rules, for example matched frames and clips for user-visible work or measurements for code work. Specs
@@ -53,8 +54,17 @@ If either stalls across judge runs, change the loop itself: its judges, rubric, 
 - **Fix lane.** One defect with a short cap.
 - **Simplification lane.** One target with behavior preserved and net lines removed reported.
 
-Each brief sizes its cap in minutes or hours within the product's bounds. Each fix ships with the check that
-would have caught it. A worker that hits its cap stops and hands off its committed work.
+Each brief sizes its cap in minutes or hours within the product's bounds. A worker that hits its cap stops and
+hands off its committed work.
+
+## Failures
+
+Log each failure that cost the owner, a release or real time, with its cost, cause and closure. Close it the same
+day with the strongest of these that fits:
+
+1. A check that refuses. A fix ships with the check that would have caught it, and a failure that repeats must become one.
+2. A prompt that always runs, such as the heartbeat or a worker's instructions.
+3. A rule, deleted when a check replaces it. Leave the rule where a check would cost more than the failure.
 
 ## Harnesses
 
@@ -114,13 +124,13 @@ raise the limit: to start something more important, pause a lane, commit its wor
   finding within the same watch cycle. Review stray worktrees, unattached branches and remote branches.
 - After every release, verify the change where users run it before reporting it. A passing [release verdict](api.md#release-verdicts)
   bound to the released version can stand in for the manual check; a missing, unbound or failing one cannot.
+  Record the result as that release's [outcome](api.md#release-outcomes), so unproven releases cannot pile up.
 
 ## CEO tick
 
-At the start of every tick, reread the project's authority, operating rules and ordered owner backlog.
-Inspect each live worker's recent output and file changes. Check that reserved tools are responsive and
-usable. Resolve stalls and cap overruns, then review the reported commits and evidence while the worktrees
-still exist. Refill from the highest open owner items.
+Seat the operator and run each tick from the [operator template](../OPERATOR.template.md). Inspect each live
+worker's recent output and file changes, and clear the stalls, unchecked briefs and cap overruns the lane tick
+reports. Review the reported commits and evidence while the worktrees still exist.
 
 Enqueue every reviewed lane with its user-facing release reason, if any. Each tick hands everything
 queued to one batch landing: it rebases each lane onto the combined trunk tip, runs the checks once, splits

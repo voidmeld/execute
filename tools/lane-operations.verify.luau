@@ -472,5 +472,116 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+
+		test.it("refuses unchecked briefs, reports stalls and closes only a finished lane's resource", function()
+			Temporary.run(Temporary.root(), "lane-guards", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				for _, path in { root .. "/queue", root .. "/doing", trees .. "/busy", trees .. "/done" } do
+					fs.createDirectory(path, { makeParents = true })
+				end
+				local printed: { string } = {}
+				local signals: { string } = {}
+				local owners: { [number]: string } = { [4] = "d", [5] = "a", [6] = "b", [7] = "c", [8] = "e" }
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 5000
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return owners[id]
+					end,
+					helpers = function(): { [string]: boolean }
+						return { helped = true }
+					end,
+					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					executable = function()
+						return nil
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function()
+						error("unexpected command")
+					end,
+					resources = function()
+						return {
+							{ pid = 4, age = 60, path = trees .. "/helped/place.file" },
+							{ pid = 5, age = 60, path = trees .. "/busy/place.file" },
+							{ pid = 6, age = 60, path = trees .. "/done/place.file" },
+							{ pid = 7, age = 900 },
+							{ pid = 8, age = 60, path = repo .. "/elsewhere/place.file" },
+						}
+					end,
+					signal = function(id, signal)
+						table.insert(signals, signal .. " " .. id)
+						owners[id] = nil
+						return true
+					end,
+					modified = function(path)
+						return if path:find("/old.txt", 1, true) then 1000 else 4900
+					end,
+					behind = function(_, revision)
+						return if revision == "abcdef1" then 3 elseif revision == "abcdef2" then 99 else nil
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+					owners = { roots = {}, orphanAge = 1800, markers = "doing" },
+					premise = { behind = 10 },
+					stall = { waiting = 3600, resource = 600 },
+				}
+				local function brief(name: string, premise: string): string
+					local file = root .. "/queue/" .. name .. ".txt"
+					fs.writeStringToFile(file, "editor: no\ncap: 10m\n" .. premise .. "Work.\n")
+					return file
+				end
+				local old = brief("old", "verified: abcdef1\n")
+				local missing = brief("missing", "")
+				brief("stale", "verified: abcdef2\n")
+				brief("unknown", "verified: fffffff\n")
+				brief("fresh", "verified: abcdef1\n")
+				fs.writeStringToFile(root .. "/doing/busy.txt", "editor: yes\nverified: abcdef2\n")
+				fs.writeStringToFile(root .. "/doing/blind.txt", "editor: yes\n")
+				Queue.run(policy, "tick", repo, trees, deps)
+				local output = table.concat(printed, "\n")
+				test.expect(output):toContain("INVALID missing.txt: name the commit")
+				test.expect(output):toContain("INVALID stale.txt: verified commit abcdef2 is 99 commits behind trunk")
+				test.expect(output):toContain("INVALID unknown.txt: verified commit fffffff is not on trunk")
+				test.expect(output):toContain("INVALID doing/blind.txt: name the commit")
+				test.expect(output):toContain("STALLED old waited 4000s")
+				test.expect(output):toContain("STALLED editor PID 7 has had no open document for 900s")
+				test.expect(output:find("busy.txt", 1, true)):toBeNil()
+				test.expect(output:find("STALLED fresh", 1, true)):toBeNil()
+				Queue.run(policy, "admit", repo, trees, deps, old)
+				local function refused(action: string, target: string): string
+					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, target)
+					test.expect(ok):toBe(false)
+					return tostring(problem)
+				end
+				test.expect(refused("admit", missing)):toContain("name the commit")
+				test.expect(refused("close", "4")):toContain("belongs to helped, which has not finished")
+				test.expect(refused("close", "5")):toContain("belongs to busy, which has not finished")
+				test.expect(refused("close", "7")):toContain("no open document in a lane worktree")
+				test.expect(refused("close", "8")):toContain("no open document in a lane worktree")
+				test.expect(refused("close", "9")):toContain("is not one of the editor processes")
+				test.expect(signals):toEqual({})
+				Queue.run(policy, "close", repo, trees, deps, "6")
+				test.expect(signals):toEqual({ "TERM 6" })
+				policy.premise = nil
+				Queue.run(policy, "admit", repo, trees, deps, missing)
+				return true
+			end)
+		end)
 	end)
 end

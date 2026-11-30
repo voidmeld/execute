@@ -864,6 +864,18 @@ the file path it holds open. A resource held by a live lane counts against the s
 the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` after ten seconds if it
 keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
 
+The `close` action with a PID closes one resource process now. It refuses a process with no document in a lane
+worktree, and one whose lane has a live worker or a marker. Use it instead of signalling a PID by hand.
+Pass the second value of `lane-operations.action(argv)` as the last argument of `run`.
+
+Set `premise = { behind }` to require a `verified: <commit>` line naming the trunk commit a brief was checked
+against. A queued brief without one, with a commit that is not on the trunk, or more than `behind` commits old is
+`INVALID` and does not start. A marker brief is reported when its commit is missing or not on the trunk. The
+`admit` action applies every brief rule to one file and fails with the reason, before a lane starts outside the tick.
+
+Set either limit of `stall = { waiting?, resource? }` in seconds. Each tick prints `STALLED` for a brief that has waited that long since
+it was last written, and for a resource process that old with no open document. Supply `resources` for the second.
+
 ## Channel promotion
 
 A release can move one reviewed commit through ordered channels, for example development, staging and
@@ -928,3 +940,16 @@ A product can verify each release automatically: the first server or process of 
 self-test and records a verdict. `release-verdict(release, verdict, required)` returns `nil` only for a
 finished, passing verdict bound to the released target, version and commit that includes every required
 check. Otherwise it returns a reason, and that target still needs the manual check where users run it.
+
+## Release outcomes
+
+A release is proven by what its users meet, so record one live probe result per release with `release-outcome`.
+The product supplies the probe, such as the seconds until a user can act, and stores the bytes beside its release
+journals. `record(bytes, release, { result, value })` returns the next bytes. The result is `unproven` when the
+release is published, then `pass` or `slow` with its measured value, or `refused`. A later probe replaces the
+release's result; `unproven` never does. `classify(value, slowAfter)` chooses between `pass` and `slow`.
+
+Before a release, `refusal(bytes, limit, reason)` returns `release_outcome_unproven:<count>` once that many
+releases in a row are unproven, or `release_outcome_refused:<release>` while no later release has been proven.
+Return it from `admit`, for example for the last channel. A missing limit never refuses. Neither does a reason
+with `fix: <what>`, even when the record is damaged, so a broken release can always be repaired.

@@ -3,6 +3,20 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.13.0
+
+- [Release outcomes](docs/api.md#release-outcomes) record one measured live result per release. With a limit set,
+  releases are refused after that many unproven ones or a refused one, unless the reason names a fix.
+- `lane-operations` accepts an optional `premise` rule: a brief names the trunk commit it was verified against,
+  and the tick and the new `admit` action report a missing, unknown or stale one.
+- The new `close` action closes one resource process only when its open document is in a finished lane's
+  worktree, so an operator cannot close a working lane's tool by PID.
+- An optional `stall` rule makes the tick report briefs that wait too long and resource processes with no open document.
+- An [operator template](OPERATOR.template.md) holds the seat checklist and the heartbeat, and the quality loop
+  closes each failure with a check before a prompt before a rule.
+
+`lane-operations.action` also returns the target of `admit` and `close`. Defaults are unchanged.
+
 ## 0.12.0
 
 - A [state template](STATE.template.md) and the quality loop's [state section](docs/quality-loop.md#state) keep an

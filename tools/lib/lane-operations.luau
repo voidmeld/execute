@@ -34,6 +34,8 @@ export type Policy = {
 	objectives: string?,
 	grace: number?,
 	owners: { roots: { string }, orphanAge: number, markers: string? }?,
+	premise: { behind: number }?,
+	stall: { waiting: number?, resource: number? }?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -95,13 +97,48 @@ export type Deps = {
 	signal: ((number, string) -> boolean)?,
 	wait: ((number) -> ())?,
 	created: ((string) -> number?)?,
+	modified: ((string) -> number?)?,
+	behind: ((repo: string, revision: string, trunk: string) -> number?)?,
 }
+
+local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
+	local rule = policy.premise
+	if not rule then
+		return nil
+	end
+	local revision: string? = nil
+	for line in body:gmatch("[^\r\n]+") do
+		if line:match("^verified:") then
+			local named = line:match("^verified: *(%x+) *$")
+			if revision or not named or #named < 7 then
+				return "use one verified: <commit>"
+			end
+			revision = named
+		end
+	end
+	if not revision then
+		return "name the commit the brief was checked against with verified: <commit>"
+	end
+	local distance = assert(deps.behind, "supply a behind function for the premise rule")(repo, revision, policy.main)
+	if not distance then
+		return ("verified commit %s is not on %s"):format(revision, policy.main)
+	elseif not started and distance > rule.behind then
+		return ("verified commit %s is %d commits behind %s; check the brief again"):format(
+			revision,
+			distance,
+			policy.main
+		)
+	end
+	return nil
+end
 
 local function parseBrief(
 	policy: Policy,
 	name: string,
 	path: string,
-	anchors: () -> { [string]: boolean }
+	anchors: () -> { [string]: boolean },
+	repo: string,
+	deps: Deps
 ): (Brief?, string?)
 	if not name:match("^[%w][%w_%.%-]*$") then
 		return nil, "invalid lane name"
@@ -146,12 +183,16 @@ local function parseBrief(
 				return nil, Queue.capRule(policy.caps)
 			end
 			cap = seconds
-		elseif line:find("%S") then
+		elseif line:find("%S") and not (policy.premise and line:match("^verified:")) then
 			assignment = true
 		end
 	end
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
+	end
+	local problem = premise(policy, repo, rest, false, deps)
+	if problem then
+		return nil, problem
 	end
 	return {
 		name = name,
@@ -169,7 +210,9 @@ local function briefs(
 	policy: Policy,
 	directory: string,
 	known: { [string]: boolean },
-	anchors: () -> { [string]: boolean }
+	anchors: () -> { [string]: boolean },
+	repo: string,
+	deps: Deps
 ): ({ Brief }, { string })
 	local pending: { Brief } = {}
 	local invalid: { string } = {}
@@ -180,7 +223,7 @@ local function briefs(
 				continue
 			end
 			local path = directory .. "/" .. entry.name
-			local brief, reason = parseBrief(policy, name, path, anchors)
+			local brief, reason = parseBrief(policy, name, path, anchors, repo, deps)
 			if brief then
 				table.insert(pending, brief)
 			else
@@ -300,16 +343,45 @@ local function laneOf(path: string, roots: { string }): (string?, string?)
 	return nil, nil
 end
 
+type Closing = { pid: number, identity: string? }
+
+local function terminate(closing: { Closing }, deps: Deps)
+	local signal = assert(deps.signal, "supply a signal function to close resources")
+	if #closing > 0 and deps.wait then
+		deps.wait(10)
+	end
+	for _, entry in closing do
+		if entry.identity and deps.identity(entry.pid) == entry.identity then
+			signal(entry.pid, "KILL")
+		end
+	end
+end
+
+local function ownerRoots(policy: Policy, trees: string): { string }
+	local roots = { trees }
+	if policy.owners then
+		table.move(policy.owners.roots, 1, #policy.owners.roots, 2, roots)
+	end
+	return roots
+end
+
+local function markerDirectory(policy: Policy, root: string): string?
+	return if policy.owners and policy.owners.markers then root .. "/" .. policy.owners.markers else nil
+end
+
+local function marked(markers: string?, name: string): boolean
+	return markers ~= nil and fs.exists(markers .. "/" .. name .. ".txt")
+end
+
 local function closeOrphans(policy: Policy, trees: string, live: (string) -> boolean, deps: Deps): { [string]: boolean }
 	local holding: { [string]: boolean } = {}
 	local owners = policy.owners
 	if not owners or not deps.resources then
 		return holding
 	end
-	local roots = { trees }
-	table.move(owners.roots, 1, #owners.roots, 2, roots)
+	local roots = ownerRoots(policy, trees)
 	local signal = assert(deps.signal, "supply a signal function to close orphaned resources")
-	local closing: { { pid: number, identity: string? } } = {}
+	local closing: { Closing } = {}
 	for _, item in deps.resources() do
 		local tree, name = laneOf(item.path or "", roots)
 		if not tree or not name then
@@ -334,18 +406,11 @@ local function closeOrphans(policy: Policy, trees: string, live: (string) -> boo
 			end
 		end
 	end
-	if #closing > 0 then
-		if deps.wait then
-			deps.wait(10)
-		end
-		for _, entry in closing do
-			if entry.identity and deps.identity(entry.pid) == entry.identity then
-				signal(entry.pid, "KILL")
-			end
-		end
-	end
+	terminate(closing, deps)
 	return holding
 end
+
+local PREMISE = "Add a verified: <commit> line naming the trunk commit the follow-up was checked against.\n"
 
 local function launch(
 	policy: Policy,
@@ -363,8 +428,9 @@ local function launch(
 	local base = root .. "/reports/" .. name
 	local report = base .. ".txt"
 	local input = brief.brief
-	local instruction = if brief.objective
+	local instruction: string = if brief.objective
 		then Objectives.instruction(brief.objective, root .. "/next/" .. name .. ".txt", policy.resource)
+			.. (if policy.premise then PREMISE else "")
 		else ""
 	if deadline then
 		assert(fs.exists(tree), "missing worktree for continuation: " .. tree)
@@ -483,7 +549,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		if run.exhaustedUntil and status == "exited without a report" and now < deadlines[lane.name] then
 			local brief = root .. "/queue/" .. lane.name .. ".txt"
 			if fs.exists(brief) and fs.exists(trees .. "/" .. lane.name) then
-				local parsed = parseBrief(policy, lane.name, brief, anchors)
+				local parsed = parseBrief(policy, lane.name, brief, anchors, repo, deps)
 				resumes[lane.name] = {
 					name = lane.name,
 					brief = brief,
@@ -543,7 +609,22 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end, deps.print)
 		end
 	end
-	local pending, invalid = briefs(policy, root .. "/queue", known, anchors)
+	local pending, invalid = briefs(policy, root .. "/queue", known, anchors, repo, deps)
+	local doing = markerDirectory(policy, root)
+	if policy.premise and doing and fs.exists(doing) then
+		for _, entry in fs.listDirectory(doing) do
+			if entry.type == "file" and entry.name:match("%.txt$") then
+				local problem = premise(policy, repo, fs.readFileToString(doing .. "/" .. entry.name), true, deps)
+				if problem then
+					table.insert(
+						invalid,
+						("INVALID %s/%s: %s"):format(doing:match("[^/]+$") or "", entry.name, problem)
+					)
+				end
+			end
+		end
+		table.sort(invalid)
+	end
 	for _, brief in resumes do
 		table.insert(pending, brief)
 	end
@@ -627,11 +708,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 	end
-	local markers = if policy.owners and policy.owners.markers then root .. "/" .. policy.owners.markers else nil
+	local markers = markerDirectory(policy, root)
 	local holding = closeOrphans(policy, trees, function(name)
-		return known[name] == true
-			or helpers()[name] ~= nil
-			or (markers ~= nil and fs.exists(markers .. "/" .. name .. ".txt"))
+		return known[name] == true or helpers()[name] ~= nil or marked(markers, name)
 	end, deps)
 	for name in holding do
 		resource[name] = true
@@ -647,6 +726,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		selected[brief.name] = true
 	end
 	local waiting: { string } = {}
+	local started: { [string]: boolean } = {}
 	for _, brief in pending do
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
@@ -656,6 +736,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				table.insert(runs, run)
 				saveRuns(root, runs)
 				fs.remove(root .. "/tick.lock/starting")
+				started[brief.name] = true
 				deps.print(brief.name .. "\tstarted\t" .. run.lane.report)
 			else
 				local model = if brief.light then deps.primary.models.light else deps.primary.models.heavy
@@ -666,18 +747,89 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	if reason and #waiting > 0 then
 		deps.print(waitingLine(deps.primary, reason, waiting))
 	end
+	local stall = policy.stall
+	local waitingLimit = if stall then stall.waiting else nil
+	if waitingLimit then
+		local modified = assert(deps.modified, "supply a modified function to report stalled briefs")
+		for _, brief in pending do
+			local since = if started[brief.name] or known[brief.name] then nil else modified(brief.brief)
+			if since and deps.now() - since >= waitingLimit then
+				deps.print(("STALLED %s waited %ds: %s"):format(brief.name, deps.now() - since, brief.brief))
+			end
+		end
+	end
+	local resourceLimit = if stall then stall.resource else nil
+	if resourceLimit then
+		local resources: { ResourceProcess } = if deps.resources then deps.resources() else {}
+		for _, item in resources do
+			if not item.path and item.age >= resourceLimit then
+				deps.print(
+					("STALLED %s PID %d has had no open document for %ds"):format(policy.resource, item.pid, item.age)
+				)
+			end
+		end
+	end
 	observeIdle(root, deps)
 end
 
-function Queue.action(argv: { string }): string
-	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
-		return "preview"
+local function admit(policy: Policy, repo: string, file: string, deps: Deps): string?
+	local name = file:match("([^/]+)%.txt$")
+	if not name then
+		return "supply a brief named <lane>.txt"
 	end
-	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status"), "usage: lanes tick [--dry-run] | status")
-	return argv[2]
+	local _, problem = parseBrief(policy, name, file, function()
+		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
+	end, repo, deps)
+	return problem
 end
 
-function Queue.run(policy: Policy, action: string, repo: string, trees: string, deps: Deps)
+local function close(policy: Policy, trees: string, root: string, pid: number, deps: Deps): string?
+	local resources = assert(deps.resources, "supply a resources function to close a resource")
+	local signal = assert(deps.signal, "supply a signal function to close a resource")
+	local held: ResourceProcess? = nil
+	for _, item in resources() do
+		if item.pid == pid then
+			held = item
+		end
+	end
+	if not held then
+		return ("PID %d is not one of the %s processes"):format(pid, policy.resource)
+	end
+	local _, name = laneOf(held.path or "", ownerRoots(policy, trees))
+	if not name then
+		return ("PID %d has no open document in a lane worktree"):format(pid)
+	end
+	local live = marked(markerDirectory(policy, root), name) or deps.helpers(trees)[name] ~= nil
+	for _, run in readRuns(root, policy.legacyHarness or deps.primary.engine) do
+		local lane = run.lane
+		live = live or (lane.name == name and lane.pid ~= nil and run.identity == deps.identity(lane.pid))
+	end
+	if live then
+		return ("PID %d belongs to %s, which has not finished"):format(pid, name)
+	end
+	local identity = deps.identity(pid)
+	if not identity or not signal(pid, "TERM") then
+		return ("PID %d could not be closed"):format(pid)
+	end
+	deps.print(("CLOSED %s PID %d unsaved: %s"):format(policy.resource, pid, held.path or ""))
+	terminate({ { pid = pid, identity = identity } }, deps)
+	return nil
+end
+
+local USAGE = "usage: lanes tick [--dry-run] | status | admit BRIEF | close PID"
+
+function Queue.action(argv: { string }): (string, string?)
+	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
+		return "preview", nil
+	end
+	if #argv == 3 and (argv[2] == "admit" or argv[2] == "close") then
+		return argv[2], argv[3]
+	end
+	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status"), USAGE)
+	return argv[2], nil
+end
+
+function Queue.run(policy: Policy, action: string, repo: string, trees: string, deps: Deps, target: string?)
 	local secondary = deps.secondary
 	assert(deps.primary.engine:match("^[%w][%w_%.%-]*$"), "expected a primary harness name")
 	if secondary then
@@ -698,7 +850,16 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 		cycle(policy, repo, trees, root, action, deps)
 		return
 	end
-	assert(action == "tick", "usage: lanes tick [--dry-run] | status")
+	if action == "admit" then
+		local problem = admit(policy, repo, assert(target, USAGE), deps)
+		assert(not problem, problem)
+		return
+	elseif action == "close" then
+		local problem = close(policy, trees, root, LaneProcess.parsePid(assert(target, USAGE)), deps)
+		assert(not problem, problem)
+		return
+	end
+	assert(action == "tick", USAGE)
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
@@ -745,6 +906,18 @@ function Queue.host(config: HostConfig): Deps
 		created = function(path)
 			local ok, metadata = pcall(fs.metadata, path)
 			return if ok then math.floor(metadata.created:toSeconds()) else nil
+		end,
+		modified = function(path)
+			local ok, metadata = pcall(fs.metadata, path)
+			return if ok then math.floor(metadata.modified:toSeconds()) else nil
+		end,
+		behind = function(repo, revision, trunk)
+			local onTrunk = capture({ "git", "merge-base", "--is-ancestor", revision, trunk }, { cwd = repo })
+			if not onTrunk.ok then
+				return nil
+			end
+			local count = capture({ "git", "rev-list", "--count", revision .. ".." .. trunk }, { cwd = repo })
+			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
 		end,
 		hygiene = hygiene,
 		now = function()
