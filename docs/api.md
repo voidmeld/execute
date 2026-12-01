@@ -972,3 +972,30 @@ landings, a running one whose process is gone, and the latest failure of each re
 
 The product configures the state directory, marker directory, branch prefix, trunk and the text of each move, where
 `{lane}` and `{worker}` are replaced; a brief names its worker with a `helper: <name>` line. The host supplies `run`, `now`, `modified`, `created` and `identity`. The module only reads.
+
+## Operator process
+
+The [six-point process](quality-loop.md#process) depends on four facts an operator forgets under load.
+`operator-process` returns each one as operator-brief items from text the product reads, so the product's command
+prints them first. The product supplies every path, pattern, count, clock and move. The module only computes.
+
+`recordEntry(bytes, release, entry, size)` appends one use of a release as an established user: `Process.Entry` is
+`{ who, evidence }`, and `size` is the byte size of the evidence file, so an entry without a recording is refused.
+`entry(bytes, release)` returns the latest entry of that release. `entered(entry, release, seat)` is broken with
+the move of `Process.Seat` `{ as, move }` while the release has none.
+
+`gate(files, gate)` takes file names, one per line, and `Process.Gate` `{ name, pattern, move }`. It is broken
+while no name matches the pattern, so a release gate that was never written cannot pass for one that passed.
+
+`lastRun(scoreboard)` reads the last table row named `<date> run <n> at <commit>` and returns its label and build.
+`judge(judge)` takes `Process.Judge`: that `label` and `build`, the `releases` in order, `after(build, release)`,
+`visible(previous, release)`, `every`, the noun `counted` and a `move`. It counts each release after the build
+whose change from the one before is visible to users, and returns the move once the count reaches `every`. The
+item is not broken: a due judge is the next move, and the operator briefs it instead of grading its own work.
+
+`budget(ledger, now, budget)` reads lines `- <date> <time> ... <used>% ... <hours> h to reset`. `Process.Budget`
+supplies the `used` pattern, the `left` patterns, `time(stamp)` to turn a `Process.Stamp`
+`{ year, month, day, hour, min }` into seconds, `staleAfter` and `window` in seconds, and the `read` and `over`
+moves. The burn rate runs from the earliest reading inside `window` and inside the same reset period to the latest
+one. The allowed rate is the share left over the hours to reset. The item is broken when the burn is over the
+allowed rate, or when the latest reading is older than `staleAfter`. A ledger with no reading is an error.

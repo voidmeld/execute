@@ -3,6 +3,22 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.15.0
+
+- The quality loop is [six points](docs/quality-loop.md#process): one loop, one order, one gate before every release,
+  one scoreboard, one budget line and a reflection at each heartbeat. An operation can hold all of it in mind, so it
+  no longer depends on a long procedure being followed.
+- [Operator process](docs/api.md#operator-process) gives the operator's command the four things that process depends
+  on, from live state: whether the live release was entered as an established user with evidence, a missing gate,
+  a judge due after a set number of user-visible releases, and a burn rate over the budget line.
+- The state template holds the owner's direction, the process and the limits. What is in flight, live or waiting
+  comes from the operator's command instead of a note that goes stale.
+- **Changed guidance.** The quality loop no longer has a three-reviewer refill, several judges, a judge on a clock
+  cadence or a fixed share of lanes for simplification. One independent judge runs on a count of user-visible
+  releases, the operator never grades its own work, and the budget line decides how many helpers run.
+
+Existing modules and their defaults are unchanged.
+
 ## 0.14.0
 
 - The [operator brief](docs/api.md#operator-brief) prints what is broken and the next move from live lane, branch and

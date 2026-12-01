@@ -24,7 +24,7 @@ return {
 			"/tools/tick-lanes.luau",
 			"/tools/lib/lane*.luau",
 			"/tools/lib/land*.luau",
-			"/tools/lib/operator-brief.luau",
+			"/tools/lib/operator-*.luau",
 			"/tools/lib/ops*.luau",
 			"/tools/lib/release*.luau",
 			"/tools/lib/promotion.luau",

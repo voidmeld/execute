@@ -14,6 +14,7 @@ return table.freeze({
 	"tools/landing.verify.luau",
 	"tools/lane-operations.verify.luau",
 	"tools/operator-brief.verify.luau",
+	"tools/operator-process.verify.luau",
 	"tools/ops-storage.verify.luau",
 	"tools/promotion.lute.verify.luau",
 	"tools/release-journal.verify.luau",
