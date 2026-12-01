@@ -7,8 +7,15 @@
 The owner sets direction, gives taste feedback and decides reserved questions. Their time goes to using the
 product, not to managing workers, reviewing code or chasing status. Never ask the owner for status. Make
 routine design calls within the owner's directions; owner feedback overrides them. Report only verified
-results, briefly. When the backlog is empty, keep working through the
-[continuous quality loop](docs/quality-loop.md).
+results, briefly.
+
+## Process
+
+Use the live product as an established user, fix the worst thing a user meets, prove it beside a reference,
+release, and delete what the fix made unnecessary. The owner's reports come first, then broken basics, then the
+independent judge's ranking; nobody grades their own work. Helpers run while the usage budget allows. The
+[six points](docs/quality-loop.md#process) are the whole process, and [state file path] holds this project's values
+for them. Run `<operator command>` first and do what it prints.
 
 ## Work
 
