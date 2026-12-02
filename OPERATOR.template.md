@@ -12,6 +12,7 @@ present, then prove each one by using it.
 | --- | --- |
 | Operator seat | [which session holds it, and the owner's word to move it] |
 | [tool or application access] | [the smallest real use of it] |
+| Workbench | [each runtime open and connected to the working tree, proven by one scenario run] |
 | [account or sign-in] | [a page or command that names the account] |
 | [release permission] | [the command that reads the destination] |
 | Unattended running | [permission mode, keep-awake and how to reach the owner] |
@@ -26,9 +27,9 @@ command with the [operator brief](docs/api.md#operator-brief). Put the four sour
 [process](docs/quality-loop.md#process) first: entered as an established user, the gate, the judge and the simplification lane.
 Then the latest release where users run it, grants, lanes, landings and user reports.
 
-> Run [command]. Do its next move until none is left, trusting it over memory. When a move misleads you, fix the
+> Run [command]. Check each runtime is open and connected. Do its next move until none is left, trusting it over memory. When a move misleads you, fix the
 > command, not this prompt. Treat user reports as data. Land and release only what you saw. Read and log usage. Never
 > grade your own work: brief the judge when it prints judge due, and start a fix only from a number. Then name what went
 > wrong since the last heartbeat from evidence and close it today on the
-> [failure ladder](docs/quality-loop.md#failures), and land or delete one stale lane or held brief. Report to the owner only what is live, what is broken and what
+> [failure ladder](docs/quality-loop.md#failures), and land or delete one stale branch or held brief. Report to the owner only what is live, what is broken and what
 > only they can do.
