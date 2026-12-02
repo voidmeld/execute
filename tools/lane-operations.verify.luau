@@ -280,6 +280,12 @@ return function(suite: Verify.Harness)
 					tick()
 					test.expect(starts):toEqual({ "a/extra-model", "c/extra-model", "a/extra-model", "d/extra-light" })
 					test.expect(fs.readFileToString(root .. "/reports/a.resume")):toContain("original lane cap")
+					fs.writeStringToFile(root .. "/extra-exhausted-until", "99999\n")
+					live[14] = nil
+					fs.writeStringToFile(root .. "/reports/d.txt", "Done.\n")
+					now += 10
+					tick()
+					test.expect(fs.readFileToString(root .. "/extra-exhausted-until")):toBe("0\n")
 					deps.executable = function()
 						return nil
 					end

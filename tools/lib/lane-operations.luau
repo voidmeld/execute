@@ -504,6 +504,13 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local marker = if secondary then root .. "/" .. secondary.engine .. "-exhausted-until" else nil
 	local untilTime = assert(tonumber((if marker then Files.readFile(marker) else nil) or "0"))
 	local previousUntil = untilTime
+	local lastExhausted = 0
+	for _, run in runs do
+		if run.exhaustedUntil then
+			lastExhausted = math.max(lastExhausted, run.lane.startedAt)
+		end
+	end
+	local recovered = false
 	local now = deps.now()
 	local listing: { string } = {}
 	local changed = false
@@ -530,6 +537,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 			lane.pid = nil
 			changed = true
+		end
+		if cli and status == "reported" and lane.startedAt > lastExhausted then
+			recovered = true
 		end
 		if lane.status ~= status then
 			lane.status = status
@@ -561,6 +571,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 		table.insert(listing, lane.name .. "\t" .. status .. "\t" .. lane.report)
+	end
+	if recovered and untilTime == previousUntil and untilTime > now then
+		untilTime = 0
 	end
 	if tick and marker and untilTime ~= previousUntil then
 		Files.writeFile(marker, tostring(untilTime) .. "\n")

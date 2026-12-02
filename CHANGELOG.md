@@ -3,6 +3,12 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.20.1
+
+- The lane tick clears a secondary harness's exhaustion stamp once a run of that harness, started after the
+  last exhausted run, reports. A stamp parsed from an old limit message no longer holds every lane on the primary
+  after the quota is back.
+
 ## 0.20.0
 
 - Helpers are optional again: the guide's [Helpers](docs/quality-loop.md#helpers) section, the
