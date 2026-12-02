@@ -3,6 +3,11 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.20.3
+
+- A lane policy can set `checkBrief(body, repo)` to refuse a brief with the product's own rules at admit and tick
+  time.
+
 ## 0.20.2
 
 - The lane tick relaunches a lane that dies within two minutes of starting with no report, once, then leaves it

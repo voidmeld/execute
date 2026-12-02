@@ -36,6 +36,7 @@ export type Policy = {
 	owners: { roots: { string }, orphanAge: number, markers: string? }?,
 	premise: { behind: number }?,
 	stall: { waiting: number?, resource: number? }?,
+	checkBrief: ((body: string, repo: string) -> string?)?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -193,6 +194,10 @@ local function parseBrief(
 	local problem = premise(policy, repo, rest, false, deps)
 	if problem then
 		return nil, problem
+	end
+	local refused = if policy.checkBrief then policy.checkBrief(body, repo) else nil
+	if refused then
+		return nil, refused
 	end
 	return {
 		name = name,

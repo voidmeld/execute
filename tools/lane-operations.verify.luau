@@ -114,8 +114,12 @@ return function(suite: Verify.Harness)
 					caps = { minimum = 60, maximum = 3600 },
 					main = "trunk",
 					branchPrefix = "work/",
+					checkBrief = function(body)
+						return if body:find("Shards: nope", 1, true) then "unknown shard nope" else nil
+					end,
 				}
-				local headers: { [string]: string } = { a = "", b = "rank: 2\n", c = "rank: 1\n", d = "rank: 0\n" }
+				local headers: { [string]: string } =
+					{ a = "", b = "rank: 2\n", c = "rank: 1\n", d = "rank: 0\n", g = "Shards: nope\n" }
 				for name, header in headers do
 					fs.writeStringToFile(
 						root .. "/queue/" .. name .. ".txt",
@@ -125,6 +129,7 @@ return function(suite: Verify.Harness)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
+				test.expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
 				local light: { [string]: string } = { e = "", f = "rank: 1\n" }
 				for name, rank in light do
 					fs.writeStringToFile(
