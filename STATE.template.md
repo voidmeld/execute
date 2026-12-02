@@ -15,8 +15,8 @@ The [six points](docs/quality-loop.md#process) with this product's values. Chang
 3. A number before a fix: [the scenario command that prints a measure] on the trunk, then one change that fits its cap.
 4. One gate before every release: [the established-user fixtures] reach [the point where a user can act]. A lane
    passes [the landing's check command] before it is queued.
-5. One scoreboard: an independent judge after every [N] user-visible releases, recorded in [scoreboard path]. The
-   operator never grades its own work.
+5. One scoreboard: the operator judges after every [N] user-visible releases from scenario numbers and recordings
+   beside the references, recorded in [scoreboard path].
 6. Reflect: at each heartbeat name what went wrong since the last one from evidence, close it the same day with
    a check or a deleted rule, log usage in [ledger path] and land or delete one stale lane or held brief.
 
