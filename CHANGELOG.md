@@ -3,6 +3,23 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.16.0
+
+- The [six points](docs/quality-loop.md#process) gain "a number before a fix": a finding becomes a measure a user
+  would feel, printed by a scenario the product already has, and a fix lane starts from it. Operations that fixed
+  from a description alone spent several lanes on one finding.
+- The budget line is optional. An owner who rations usage keeps it under [capacity](docs/quality-loop.md#capacity);
+  otherwise usage is read and logged and gates nothing.
+- The process names who does what in one paragraph: the operator's thread wakes on reports, release events and the
+  heartbeat, helpers do every hands-on step on a named model, and the owner is told to try something only after a
+  run shaped like their own.
+- [`simplify`](docs/api.md#operator-process) prints the product's size beside its target and lists an idle
+  simplification lane as broken while the size is over it.
+- Each heartbeat lands or deletes one stale lane or held brief, and every broken line the operator's command prints
+  can be cleared by the next release or is deleted.
+
+Existing modules and their defaults are unchanged.
+
 ## 0.15.0
 
 - The quality loop is [six points](docs/quality-loop.md#process): one loop, one order, one gate before every release,
