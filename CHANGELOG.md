@@ -3,6 +3,13 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.20.0
+
+- Helpers are optional again: the guide's [Helpers](docs/quality-loop.md#helpers) section, the
+  [helper brief](docs/helper-brief.md) and the agent adapters return. The operator keeps the workbench, decides,
+  lands and judges; a helper takes an independent part in its own worktree and never drives the operator's
+  runtimes, so two drivers never compete for one window.
+
 ## 0.19.0
 
 - One operator does all the work, with no subagents: the guide, operating steps, skill and templates no longer

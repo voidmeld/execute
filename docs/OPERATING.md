@@ -6,7 +6,8 @@
 
 1. Read the project's `AGENTS.md` and `BACKLOG.md`. Pick the first request that's ready to start.
    Decide how you'll tell whether the change works.
-2. Make the smallest change that fulfills the request. Do it yourself, with no subagents.
+2. Make the smallest change that fulfills the request. Do it yourself, or hand an independent part to a helper
+   with its own worktree and a [brief](helper-brief.md).
 3. Try the change as a user would. If a web app should remember a filter, select one, reload the page, and
    check that it's still selected. If a command should reject an invalid option, run it with that option
    and check both the error message and the exit status. For a parser fix, pass the input that caused the

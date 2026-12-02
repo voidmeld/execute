@@ -1,6 +1,6 @@
 # Continuous quality loop
 
-Use this loop to keep one operator, with no subagents, improving a product around the clock, including when the owner has nothing
+Use this loop to keep one operator improving a product around the clock, including when the owner has nothing
 queued. The owner sets direction and judges taste. The operator does the work itself: it decides, changes the
 product, proves the change with scenarios, lands, releases and uses the live product. The whole process is the six
 points below; the product writes its own values for them at the top of its [state file](../STATE.template.md).
@@ -100,6 +100,17 @@ runtime, because shared checks time out during integration.
 Read the usage allowance at each heartbeat and log it. An owner who must ration it sets a budget line: the share
 left over the hours until it resets, checked with [`budget`](api.md#operator-process). Without a line, usage is
 logged and gates nothing.
+
+## Helpers
+
+Helpers are optional; the operator stays the one who decides, lands and judges. Start a helper when work is
+independent of what the operator is doing and would otherwise wait: a mechanical move, a deletion, a library
+change, a long headless check. Give it its own worktree, a [brief](helper-brief.md) with the model named and a cap,
+and review its commits like any other change. A helper never drives the operator's workbench runtimes; it works
+headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api.md#lanes)
+start, cap, tick and clean up helper lanes; a command-line harness such as Codex takes queued lanes while it is
+installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
+committed work.
 
 ## Landing
 

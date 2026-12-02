@@ -13,6 +13,8 @@ return {
 			"/REVIEWERS-EYE.template.md",
 			"/FEATURES.template.md",
 			"/docs/OPERATING.md",
+			"/docs/helper-brief.md",
+			"/adapters/**",
 			"/docs/quality-loop.md",
 			"/docs/api.md",
 			"/extensions/**",
