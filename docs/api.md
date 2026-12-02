@@ -869,6 +869,8 @@ Set `premise = { behind }` to require a `verified: <commit>` line naming the tru
 against. A queued brief without one, with a commit that is not on the trunk, or more than `behind` commits old is
 `INVALID` and does not start. A marker brief is reported when its commit is missing or not on the trunk. The
 `admit` action applies every brief rule to one file and fails with the reason, before a lane starts outside the tick.
+Set `checkBrief(body, repo)` to add the product's own brief rules, such as naming only check groups that exist; a returned
+reason makes the brief `INVALID` and fails `admit`, so a bad brief is refused before it starts instead of at landing.
 
 Set either limit of `stall = { waiting?, resource? }` in seconds. Each tick prints `STALLED` for a brief that has waited that long since
 it was last written, and for a resource process that old with no open document. Supply `resources` for the second.
