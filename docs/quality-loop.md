@@ -112,6 +112,22 @@ start, cap, tick and clean up helper lanes; a command-line harness such as Codex
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
 
+## Velocity
+
+The loop is as fast as its slowest wait, so remove waits before adding work.
+
+- **Measure in parallel.** Keep one runtime per area open and target each by id; run a scenario in every runtime
+  that has one to run, in the background, never inside a call that can time out and leave a runtime playing.
+- **Start where the fault is.** A fault late in a long route gets a scenario start point that seeds the earlier
+  progress, so each rerun takes minutes, not the whole route.
+- **End refusals at once.** A run that can never start reports a refusal and stops; it does not poll to its deadline.
+- **Fill every helper slot.** Queue independent work so each slot stays busy. A lane that dies at startup is
+  relaunched once by the tick, then left for review. With the owner's consent a helper runs without a sandbox, so
+  it can commit and run every check; its brief still forbids pushing, landing and releasing.
+- **Prove a launcher by launching it.** A change to how a tool or helper starts is run once for real before it lands;
+  comparing argument lists proves nothing about the tool.
+- **Batch small changes** into one landing.
+
 ## Landing
 
 - Enqueue each change with its user-facing release reason, if any. One batch landing rebases onto the combined
