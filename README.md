@@ -18,13 +18,11 @@ only the specified revision to the specified destination.
 
 | Task | Where to go |
 | --- | --- |
-| Give part of a change to a helper | [Helper brief](docs/helper-brief.md) and [agent adapters](adapters/README.md) |
 | Keep an operation improving a product when the owner has nothing queued | [The six-point process](docs/quality-loop.md#process) |
 | Keep the owner's direction and the process through context compaction, a new session or a handoff | [State](docs/quality-loop.md#state) and [its template](STATE.template.md) |
 | Seat an operator and keep an unattended operation checking itself | [Operator template](OPERATOR.template.md) |
 | Print the next move from live lane, branch and landing state | [Operator brief](docs/api.md#operator-brief) |
 | Print whether the release was used, the gate exists, the judge is due and simplification is running | [Operator process](docs/api.md#operator-process) |
-| Learn what good work looks like in a domain and apply it in review | [Expertise lane brief and worked example](docs/expertise-lane.md) |
 | Check on a session that seems to have stalled | [Stall check](docs/OPERATING.md#stall-check) |
 | Use an optional tool or follow instructions for a particular platform | [Extensions](extensions/README.md) and [Luau API](docs/api.md) |
 | Dispatch workers, land reviewed batches and limit concurrent checks | [Lane operations and host configuration](docs/api.md#reviewed-landings-on-a-posix-host) |

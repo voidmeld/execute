@@ -22,7 +22,7 @@ The [six points](docs/quality-loop.md#process) with this product's values. Chang
 
 Workbench: one working tree at [path] that follows the trunk, and [the runtimes that stay open, one per part of the
 product, and how each connects to the tree]. The judge runs on [model]. Simplification is counted by [size command]
-against [target]. [A budget line, if the owner rations usage. Helpers, if any, and their models.]
+against [target]. [A budget line, if the owner rations usage.]
 
 ## Direction
 

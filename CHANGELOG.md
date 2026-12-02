@@ -3,6 +3,14 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.19.0
+
+- One operator does all the work, with no subagents: the guide, operating steps, skill and templates no longer
+  hand work to helpers. Every handoff cost a cold start and lost context, and scenarios now give the operator the
+  verification that helpers used to supply.
+- **Removed** the helper brief, the expertise lane brief and the agent adapters from the package. The lane,
+  dispatch and capacity modules stay, unchanged, because the batch landing uses them.
+
 ## 0.18.0
 
 - The operator judges the product itself after every N user-visible releases, from scenario numbers and recordings
