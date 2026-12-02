@@ -310,6 +310,12 @@ local function observeIdle(root: string, deps: Deps)
 	Files.writeFile(file, table.concat(lines))
 end
 
+local STARTUP_SECONDS = 120
+
+local function startupDeath(file: string, startedAt: number): boolean
+	return fs.exists(file) and math.floor(fs.metadata(file).modified:toSeconds()) - startedAt <= STARTUP_SECONDS
+end
+
 local function exhaustion(file: string, harness: Harness, now: number): number?
 	if not fs.exists(file) then
 		return nil
@@ -511,6 +517,12 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		end
 	end
 	local recovered = false
+	local deaths: { [string]: number } = {}
+	for _, run in runs do
+		if run.lane.status == "exited without a report" then
+			deaths[run.lane.name] = (deaths[run.lane.name] or 0) + 1
+		end
+	end
 	local now = deps.now()
 	local listing: { string } = {}
 	local changed = false
@@ -556,7 +568,13 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				light[lane.name] = true
 			end
 		end
-		if run.exhaustedUntil and status == "exited without a report" and now < deadlines[lane.name] then
+		local retry = status == "exited without a report"
+			and (
+				run.exhaustedUntil ~= nil
+				or (deaths[lane.name] or 0) < 1
+					and startupDeath(root .. "/reports/" .. lane.name .. ".log", lane.startedAt)
+			)
+		if retry and now < deadlines[lane.name] then
 			local brief = root .. "/queue/" .. lane.name .. ".txt"
 			if fs.exists(brief) and fs.exists(trees .. "/" .. lane.name) then
 				local parsed = parseBrief(policy, lane.name, brief, anchors, repo, deps)

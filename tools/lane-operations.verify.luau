@@ -304,6 +304,89 @@ return function(suite: Verify.Harness)
 			end
 		)
 
+		test.it("relaunches a lane that dies at startup once, then leaves it for review", function()
+			Temporary.run(Temporary.root(), "lane-startup", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				fs.createDirectory(root .. "/reports", { makeParents = true })
+				local live: { [number]: string } = {}
+				local now, pid = os.time(), 10
+				local starts: { string } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return now
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return live[id]
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "native-model", light = "native-light" },
+						native = true,
+					},
+					secondary = {
+						engine = "extra",
+						models = { heavy = "extra-model", light = "extra-light" },
+						reportOnStdout = false,
+						args = function(_, _, model)
+							return { "--model", model }
+						end,
+						exhaustedUntil = quota({ "limit reached" }, {}, 60),
+					},
+					executable = function(name)
+						return name
+					end,
+					print = function() end,
+					run = function(argv, cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						table.insert(starts, assert(cwd:match("([^/]+)$")))
+						pid += 1
+						live[pid] = tostring(pid)
+						return tostring(pid)
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				local function tick()
+					Queue.run(policy, "tick", repo, trees, deps)
+				end
+				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 10m\nWork.\n")
+				tick()
+				test.expect(starts):toEqual({ "a" })
+				live[11] = nil
+				fs.writeStringToFile(root .. "/reports/a.log", "error: unknown flag\n")
+				now += 5
+				tick()
+				test.expect(starts):toEqual({ "a", "a" })
+				live[12] = nil
+				fs.writeStringToFile(root .. "/reports/a.log", "error: unknown flag\n")
+				now += 5
+				tick()
+				tick()
+				test.expect(starts):toEqual({ "a", "a" })
+				return true
+			end)
+		end)
+
 		test.it("keeps objective lanes going on the secondary", function()
 			Temporary.run(Temporary.root(), "lane-objectives", function(repo)
 				local root = repo .. "/ops"

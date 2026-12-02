@@ -3,6 +3,13 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.20.2
+
+- The lane tick relaunches a lane that dies within two minutes of starting with no report, once, then leaves it
+  for review.
+- The quality loop gains a Velocity section, and the Codex adapter documents the queued-lane command, real worktree
+  paths and the sandbox choice.
+
 ## 0.20.1
 
 - The lane tick clears a secondary harness's exhaustion stamp once a run of that harness, started after the
