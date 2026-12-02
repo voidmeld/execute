@@ -1,0 +1,11 @@
+# Helper brief
+
+When you assign part of a backlog item to a helper, choose a part you can check on its own and send one brief.
+
+- **Outcome.** The owner asked for “[owner's request]”. Your part is complete when [result someone can observe]. For a fix, it starts from [the measured number] and ends at [its bar].
+- **Scope.** Start at [base commit] on [branch] in [worktree]. Edit [paths] and use [assigned runtime] on [model].
+- **Check.** Run [focused command] and try [action]. You should see [expected result]. Before you return, run [the landing's own check].
+- **Return.** Send the commit and describe what you checked and what you saw. If you're blocked, report the last result and what you need to continue. Check in by [time or event].
+
+The project's `AGENTS.md` says who may push and who may release. Before running the fast check, the lead
+reviews the helper's change together with the rest of the changes for that item.

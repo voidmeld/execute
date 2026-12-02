@@ -13,7 +13,7 @@ results, briefly.
 
 Use the live product as an established user, fix the worst thing a user meets, prove it beside a reference,
 release, and delete what the fix made unnecessary. The owner's reports come first, then broken basics, then the
-judge's ranking, graded from scenario numbers and references. The operator does all the work itself, with no subagents, on a workbench that stays open, and a fix starts from a measured number. The
+judge's ranking, graded from scenario numbers and references. The operator does the work on a workbench, with optional helpers for independent parts that stays open, and a fix starts from a measured number. The
 [six points](docs/quality-loop.md#process) are the whole process, and [state file path] holds this project's values
 for them. Run `<operator command>` first and do what it prints.
 
