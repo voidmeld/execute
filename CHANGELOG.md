@@ -3,6 +3,12 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.18.0
+
+- The operator judges the product itself after every N user-visible releases, from scenario numbers and recordings
+  beside the references, and writes its grades before rereading what it changed. A separate judge agent is
+  optional. Numbers that anyone can rerun keep the grade honest without paying a second agent to learn the product.
+
 ## 0.17.0
 
 - The quality loop is written for one operator who does the work itself on a

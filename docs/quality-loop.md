@@ -19,8 +19,9 @@ points below; the product writes its own values for them at the top of its [stat
 4. **One gate before every release.** A fast check replays a variety of established-user fixtures until each reaches
    the point where it can act. A release without it waits. A fix ships with the check that would have caught it,
    and a change passes the landing's own check before it is queued.
-5. **One scoreboard.** An independent judge runs after every N user-visible releases and grades the product against
-   the rubric and the references. The operator never grades its own work, so the judge is the one separate agent.
+5. **One scoreboard.** After every N user-visible releases the operator judges the product against the rubric and
+   the references, from scenario numbers and recordings, and writes its grades before rereading what it changed.
+   Numbers and references keep the grade honest; a separate judge agent is optional.
 6. **Reflect at each heartbeat.** Name what went wrong since the last one from evidence: an owner message, a failed
    check or a judge grade. Close it the same day on the [failure ladder](#failures), and land or delete one stale
    branch or held brief. When the owner changes a rule, change the state file within the hour.
@@ -55,8 +56,8 @@ the proof that a fix worked.
 
 The product configures its judge with a rubric, its proof rules and a count of user-visible releases between runs.
 
-1. **Judge.** One separate agent, never the operator, uses the product as a user would on each device and measures
-   it against the rubric, the owner's open objectives and the reference set. A missing reference is a finding. It
+1. **Judge.** The operator, or a separate agent if the owner wants one, uses the product as a user would on each
+   device, runs the scenarios, and measures it against the rubric, the owner's open objectives and the reference set. A missing reference is a finding. It
    adds one row to the scoreboard, named `<date> run <n> at <commit>`, and keeps the
    [feature map](../FEATURES.template.md) current.
 2. **Rank.** It first checks each finding landed since its last run where users run the product, and confirms or
