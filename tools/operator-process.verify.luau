@@ -106,6 +106,20 @@ return function(suite: Verify.Harness)
 			expect(judge({ "b1", "b2", "b3", "b4" }, { b2 = true }).move):toBe("brief the judge")
 		end)
 
+		test.it("lists an idle simplification lane as broken only while the size is over its target", function()
+			local size: Process.Size =
+				{ what = "tools", lines = 420, target = 190, running = false, move = "brief one" }
+			local idle = Process.simplify(size)
+			expect(idle[1].text):toBe("tools: 420 lines, target 190")
+			expect(idle[2].text):toBe("no simplification lane is running")
+			expect(idle[2].move):toBe("brief one")
+			expect(idle[2].broken):toBe(true)
+			size.running = true
+			expect(#Process.simplify(size)):toBe(1)
+			size.running, size.lines = false, 190
+			expect(#Process.simplify(size)):toBe(1)
+		end)
+
 		test.it("holds helpers while the burn rate is over what is left until the reset", function()
 			local now = budget().time({ year = 2026, month = 1, day = 2, hour = 10, min = 30 })
 			local within = Process.budget(line(2, 10, 61, 90) .. "\n" .. line(2, 2, 60, 98), now, budget())[1]

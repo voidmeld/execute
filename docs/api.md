@@ -975,7 +975,7 @@ The product configures the state directory, marker directory, branch prefix, tru
 
 ## Operator process
 
-The [six-point process](quality-loop.md#process) depends on four facts an operator forgets under load.
+The [six-point process](quality-loop.md#process) depends on a few facts an operator forgets under load.
 `operator-process` returns each one as operator-brief items from text the product reads, so the product's command
 prints them first. The product supplies every path, pattern, count, clock and move. The module only computes.
 
@@ -993,7 +993,11 @@ while no name matches the pattern, so a release gate that was never written cann
 whose change from the one before is visible to users, and returns the move once the count reaches `every`. The
 item is not broken: a due judge is the next move, and the operator briefs it instead of grading its own work.
 
-`budget(ledger, now, budget)` reads lines `- <date> <time> ... <used>% ... <hours> h to reset`. `Process.Budget`
+`simplify(size)` takes `Process.Size` `{ what, lines, target, running, move }` and prints the size beside its
+target. While the size is over the target and no simplification lane is running, it adds a broken item with the
+move, so shrinking the product never stops without someone seeing it.
+
+`budget` is for an owner who rations usage; without a budget line, leave it out. `budget(ledger, now, budget)` reads lines `- <date> <time> ... <used>% ... <hours> h to reset`. `Process.Budget`
 supplies the `used` pattern, the `left` patterns, `time(stamp)` to turn a `Process.Stamp`
 `{ year, month, day, hour, min }` into seconds, `staleAfter` and `window` in seconds, and the `read` and `over`
 moves. The burn rate runs from the earliest reading inside `window` and inside the same reset period to the latest

@@ -12,19 +12,29 @@ own values for them at the top of its [state file](../STATE.template.md).
    delete what the fix made unnecessary. Use prepared accounts with history, never the owner's own.
 2. **One order.** The owner's reports, then broken basics, then the judge's ranking. Work one top item at a time.
    Owner feedback overrides the operator's design calls.
-3. **One gate before every release.** A fast check replays a variety of established-user fixtures until each reaches
-   the point where it can act. A release without it waits. A fix ships with the check that would have caught it.
-4. **One scoreboard.** An independent judge runs after every N user-visible releases and grades the product against
+3. **A number before a fix.** Turn a finding into a measure a user would feel, with its bar, printed on the trunk
+   by a scenario the product already has. A fix lane starts from that number and makes one change that fits its
+   cap. Improve the tool that exists before building one beside it.
+4. **One gate before every release.** A fast check replays a variety of established-user fixtures until each reaches
+   the point where it can act. A release without it waits. A fix ships with the check that would have caught it,
+   and a lane passes the landing's own check before it is queued.
+5. **One scoreboard.** An independent judge runs after every N user-visible releases and grades the product against
    the rubric and the references. The operator never grades its own work.
-5. **One budget line.** The share of the usage allowance left, over the hours until it resets. Helpers start while
-   the burn rate is under that line. Over it, start none, stop lanes from the bottom of the order and keep the top
-   item.
 6. **Reflect at each heartbeat.** Name what went wrong since the last one from evidence: an owner message, a failed
-   check or a judge grade. Close it the same day on the [failure ladder](#failures).
+   check or a judge grade. Close it the same day on the [failure ladder](#failures), and land or delete one stale
+   lane or held brief. When the owner changes a rule, change the state file within the hour.
 
-The operator's one command prints the four things the process depends on, each from live state with
+The operator decides, briefs, reads reports, lands and releases. Its thread wakes on helper reports, release events
+and the heartbeat, and it leaves hands-on work to helpers so its context stays small. Helpers do every hands-on
+step, including using the live product and leaving it through its own quit, each on a model the operator names in
+the brief. The operator tells the owner to try something only after a run shaped like the owner's own: their
+device, an account as old as theirs and the place they left it. When a wait passes an hour with nothing live, it
+sends the owner one line saying what blocks.
+
+The operator's one command prints what the process depends on, each from live state with
 [`operator-process`](api.md#operator-process): whether the live release was entered as an established user, a
-missing gate, a due judge and a burn rate over the budget line.
+missing gate, a due judge and whether a simplification lane is running against the size target. Every broken line
+it prints can be cleared by the next release or is deleted, and a lane quiet past its cap does not count as running.
 
 Every change, to the product or to the process, prefers deleting, folding and moving generic parts into a shared
 library. Stop where further simplification would lose user-felt quality, a check that catches real breakage, or
@@ -94,13 +104,18 @@ document.
 
 ## Capacity
 
-The budget line decides how many helpers run, and the host decides how many it can carry. Measure memory
-pressure, swap and load average under the current lanes, set the slot count for heavy lanes, such as those that
-open an editor or a client, at the measured ceiling, and limit light lanes with `lightSlots`. A slow, swapping
-host costs more than one fewer lane, because shared checks time out during integration.
+The host decides how many helpers it can carry. Measure memory pressure, swap and load average under the current
+lanes, set the slot count for heavy lanes, such as those that open an editor or a client, at the measured ceiling,
+and limit light lanes with `lightSlots`. A slow, swapping host costs more than one fewer lane, because shared
+checks time out during integration.
 
 Slots are a ceiling, not a target. To start something more important, pause a lane, commit its work and resume
 it later.
+
+Read the usage allowance at each heartbeat and log it. An owner who must ration it sets a budget line: the share
+left over the hours until it resets, checked with [`budget`](api.md#operator-process). Over it, start no helper,
+stop lanes from the bottom of the order and keep the top item, the simplification lane and the judge. Without a
+line, usage is logged and gates nothing.
 
 ## Landing discipline
 

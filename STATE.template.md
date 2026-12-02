@@ -12,13 +12,16 @@ The [six points](docs/quality-loop.md#process) with this product's values. Chang
    device users hold], fix the worst thing a user meets, prove it with [a recording] beside a reference, release,
    delete what the fix made unnecessary.
 2. Order: the owner's reports, broken basics, the judge's ranking. One top item at a time.
-3. One gate before every release: [the established-user fixtures] reach [the point where a user can act].
-4. One scoreboard: an independent judge after every [N] user-visible releases, recorded in [scoreboard path]. The
+3. A number before a fix: [the scenario command that prints a measure] on the trunk, then one change that fits its cap.
+4. One gate before every release: [the established-user fixtures] reach [the point where a user can act]. A lane
+   passes [the landing's check command] before it is queued.
+5. One scoreboard: an independent judge after every [N] user-visible releases, recorded in [scoreboard path]. The
    operator never grades its own work.
-5. One budget line: [share of the allowance] left over hours to reset, appended to [ledger path]. Helpers do the
-   hands-on work when it allows.
-6. Reflect: at each heartbeat name what went wrong since the last one from evidence, and close it the same day with
-   a check or a deleted rule.
+6. Reflect: at each heartbeat name what went wrong since the last one from evidence, close it the same day with
+   a check or a deleted rule, log usage in [ledger path] and land or delete one stale lane or held brief.
+
+Helpers run on [models], never [the operator's model], and do every hands-on step. Simplification is counted by
+[size command] against [target]. [A budget line, if the owner rations usage.]
 
 ## Direction
 

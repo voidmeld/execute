@@ -26,6 +26,8 @@ export type Budget = {
 }
 type Reading = { at: number, used: number, left: number }
 
+export type Size = { what: string, lines: number, target: number, running: boolean, move: string }
+
 local Process = {}
 
 function Process.entry(bytes: string?, release: string): Entry?
@@ -95,6 +97,14 @@ function Process.judge(judge: Judge): { Brief.Item }
 		return { { text = text } }
 	end
 	return { { text = "judge due: " .. text, move = judge.move } }
+end
+
+function Process.simplify(size: Size): { Brief.Item }
+	local items: { Brief.Item } = { { text = ("%s: %d lines, target %d"):format(size.what, size.lines, size.target) } }
+	if size.lines > size.target and not size.running then
+		table.insert(items, { text = "no simplification lane is running", move = size.move, broken = true })
+	end
+	return items
 end
 
 local function readings(ledger: string, budget: Budget): { Reading }
