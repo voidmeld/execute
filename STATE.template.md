@@ -20,8 +20,9 @@ The [six points](docs/quality-loop.md#process) with this product's values. Chang
 6. Reflect: at each heartbeat name what went wrong since the last one from evidence, close it the same day with
    a check or a deleted rule, log usage in [ledger path] and land or delete one stale lane or held brief.
 
-Helpers run on [models], never [the operator's model], and do every hands-on step. Simplification is counted by
-[size command] against [target]. [A budget line, if the owner rations usage.]
+Workbench: one working tree at [path] that follows the trunk, and [the runtimes that stay open, one per part of the
+product, and how each connects to the tree]. The judge runs on [model]. Simplification is counted by [size command]
+against [target]. [A budget line, if the owner rations usage. Helpers, if any, and their models.]
 
 ## Direction
 

@@ -3,6 +3,20 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.17.0
+
+- The quality loop is written for one operator who does the work itself on a
+  [workbench](docs/quality-loop.md#workbench): one working tree that follows the trunk and runtimes that stay open
+  and connected to it, with scenarios as the proof. An operation that handed each fix to a helper paid for a cold
+  start and a lost handoff every time.
+- Helpers are optional and described in one section. The lane, harness and capacity modules are unchanged for
+  adopters who use them.
+- Scenario and tooling faults go into the shared testing library in general form, not around it in the product.
+- **Changed guidance.** The guide drops the separate lane-shape, harness and operator-tick sections. The judge
+  remains the one separate agent.
+
+Existing modules and their defaults are unchanged.
+
 ## 0.16.0
 
 - The [six points](docs/quality-loop.md#process) gain "a number before a fix": a finding becomes a measure a user
