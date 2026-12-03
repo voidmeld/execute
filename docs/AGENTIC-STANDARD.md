@@ -1,8 +1,8 @@
 # Agent-operated repository standard
 
-A maintainer reviews the seven contracts below when adding a workflow. The gate runs
-`lute run tools/check-agentic.luau tools/agentic.policy` from the repository being audited.
-An adopter can invoke the installed Execute script by path. The command reads files in the
+A maintainer applies the seven contracts below by hand when adding a workflow; each criterion can be
+checked by reading the files. The optional Luau checker measures the mechanical parts:
+`lute run tools/check-agentic.luau tools/agentic.policy`, run from the repository being audited. The command reads files in the
 current directory, prints measured bytes and file:line findings, and exits nonzero for violations.
 
 | Contract | Acceptance criterion |
