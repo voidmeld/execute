@@ -116,6 +116,12 @@ committed work.
 
 The loop is as fast as its slowest wait, so remove waits before adding work.
 
+Use `lanes continue <lane> "<note>"` when a reported lane needs another pass. It preserves
+the report as `reports/<lane>.<n>.txt` and appends the operator's note to the brief. The next
+eligible tick resumes the existing worktree with its commits and local edits, giving the worker
+the original cap from relaunch. The worker must have exited, its tree must exist, and the lane
+must be outside the landing queue and still unlanded.
+
 - **Measure in parallel.** Keep one runtime per area open and target each by id; run a scenario in every runtime
   that has one to run, in the background, never inside a call that can time out and leave a runtime playing.
 - **Start where the fault is.** A fault late in a long route gets a scenario start point that seeds the earlier

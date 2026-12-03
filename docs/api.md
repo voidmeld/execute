@@ -863,7 +863,8 @@ keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane starte
 
 The `close` action with a PID closes one resource process now. It refuses a process with no document in a lane
 worktree, and one whose lane has a live worker or a marker. Use it instead of signalling a PID by hand.
-Pass the second value of `lane-operations.action(argv)` as the last argument of `run`.
+Pass the target and optional note returned by `lane-operations.action(argv)` after the host in `run`.
+See [Velocity](quality-loop.md#velocity) for the operator's `continue` command.
 
 Set `premise = { behind }` to require a `verified: <commit>` line naming the trunk commit a brief was checked
 against. A queued brief without one, with a commit that is not on the trunk, or more than `behind` commits old is

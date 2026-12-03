@@ -80,6 +80,7 @@ type Run = {
 	engine: string,
 	exhaustedUntil: number?,
 	legacy: boolean?,
+	requested: boolean?,
 }
 
 export type Deps = {
@@ -139,7 +140,8 @@ local function parseBrief(
 	path: string,
 	anchors: () -> { [string]: boolean },
 	repo: string,
-	deps: Deps
+	deps: Deps,
+	started: boolean?
 ): (Brief?, string?)
 	if not name:match("^[%w][%w_%.%-]*$") then
 		return nil, "invalid lane name"
@@ -191,7 +193,7 @@ local function parseBrief(
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
 	end
-	local problem = premise(policy, repo, rest, false, deps)
+	local problem = premise(policy, repo, rest, started == true, deps)
 	if problem then
 		return nil, problem
 	end
@@ -268,7 +270,8 @@ local function readRuns(root: string, legacy: string): { Run }
 			identity = if identity == "-" then nil else identity,
 			engine = engine or legacy,
 			legacy = engine == nil,
-			exhaustedUntil = if exhausted then assert(tonumber(exhausted)) else nil,
+			requested = exhausted == "continue",
+			exhaustedUntil = if exhausted and exhausted ~= "continue" then assert(tonumber(exhausted)) else nil,
 		})
 	end
 	return runs
@@ -287,7 +290,7 @@ local function saveRuns(root: string, runs: { Run })
 			run.identity or "-",
 			lane.status,
 			run.engine,
-			if run.exhaustedUntil then tostring(run.exhaustedUntil) else nil,
+			if run.requested then "continue" elseif run.exhaustedUntil then tostring(run.exhaustedUntil) else nil,
 		}, "\t") .. "\n")
 	end
 	Files.writeFile(root .. "/runs.tsv", table.concat(lines))
@@ -499,6 +502,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local deadlines: { [string]: number } = {}
 	for _, run in runs do
 		local name = run.lane.name
+		if latest[name] and latest[name].requested then
+			deadlines[name] = nil
+		end
 		latest[name] = run
 		deadlines[name] = deadlines[name] or run.lane.startedAt + run.cap
 	end
@@ -524,7 +530,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local recovered = false
 	local deaths: { [string]: number } = {}
 	for _, run in runs do
-		if run.lane.status == "exited without a report" then
+		if run.requested then
+			deaths[run.lane.name] = nil
+		elseif run.lane.status == "exited without a report" then
 			deaths[run.lane.name] = (deaths[run.lane.name] or 0) + 1
 		end
 	end
@@ -579,10 +587,10 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				or (deaths[lane.name] or 0) < 1
 					and startupDeath(root .. "/reports/" .. lane.name .. ".log", lane.startedAt)
 			)
-		if retry and now < deadlines[lane.name] then
+		if (run.requested and not alive and not fs.exists(lane.report)) or (retry and now < deadlines[lane.name]) then
 			local brief = root .. "/queue/" .. lane.name .. ".txt"
 			if fs.exists(brief) and fs.exists(trees .. "/" .. lane.name) then
-				local parsed = parseBrief(policy, lane.name, brief, anchors, repo, deps)
+				local parsed = parseBrief(policy, lane.name, brief, anchors, repo, deps, true)
 				resumes[lane.name] = {
 					name = lane.name,
 					brief = brief,
@@ -593,7 +601,10 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				}
 			end
 		end
-		table.insert(listing, lane.name .. "\t" .. status .. "\t" .. lane.report)
+		table.insert(
+			listing,
+			lane.name .. "\t" .. (if run.requested then "continuation queued" else status) .. "\t" .. lane.report
+		)
 	end
 	if recovered and untilTime == previousUntil and untilTime > now then
 		untilTime = 0
@@ -765,6 +776,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local started: { [string]: boolean } = {}
 	for _, brief in pending do
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
+		if deadline and latest[brief.name].requested then
+			deadline = deps.now() + brief.cap
+		end
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
 		if eligible and selected[brief.name] then
 			if secondary and binary then
@@ -852,20 +866,129 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 	return nil
 end
 
-local USAGE = "usage: lanes tick [--dry-run] | status | admit BRIEF | close PID"
-
-function Queue.action(argv: { string }): (string, string?)
-	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
-		return "preview", nil
+local function requestContinuation(
+	policy: Policy,
+	repo: string,
+	trees: string,
+	root: string,
+	name: string,
+	note: string,
+	deps: Deps
+)
+	assert(name:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	assert(note:find("%S") and not note:find("%c"), "supply a one-line operator note")
+	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
+	local latest: Run? = nil
+	for _, run in runs do
+		if run.lane.name == name then
+			latest = run
+		end
 	end
-	if #argv == 3 and (argv[2] == "admit" or argv[2] == "close") then
-		return argv[2], argv[3]
+	local brief = root .. "/queue/" .. name .. ".txt"
+	local markers = markerDirectory(policy, root)
+	local marker = if markers and marked(markers, name) then markers .. "/" .. name .. ".txt" else nil
+	local report = root .. "/reports/" .. name .. ".txt"
+	assert(LaneProcess.reported(report) and fs.metadata(report).size > 0, "lane has no report")
+	if not latest then
+		local parsed, problem = parseBrief(policy, name, marker or brief, function()
+			return Objectives.anchors(Files.readFile(repo .. "/" .. assert(policy.objectives)) or "")
+		end, repo, deps, true)
+		local original = assert(parsed, problem)
+		local native: Run = {
+			lane = { name = name, startedAt = deps.now(), report = report, status = "reported" },
+			resource = original.resource,
+			cap = original.cap,
+			engine = deps.primary.engine,
+		}
+		table.insert(runs, native)
+		latest = native
 	end
-	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status"), USAGE)
-	return argv[2], nil
+	local run = assert(latest)
+	local lane = run.lane
+	local active = lane.pid and deps.identity(lane.pid)
+	assert(
+		not (active and (not run.identity or active == run.identity)) and deps.helpers(trees)[name] == nil,
+		"lane is running"
+	)
+	local tree = trees .. "/" .. name
+	assert(fs.exists(tree) and fs.type(tree) == "dir", "missing lane worktree")
+	local land = root .. "/land-queue"
+	for landed in (Files.readFile(land .. "/results") or ""):gmatch("\tLANDED ([^ ]+) ") do
+		assert(landed ~= name, "lane has landed")
+	end
+	if fs.exists(land) then
+		for _, entry in fs.listDirectory(land) do
+			local queued, ext = entry.name:match("^%d+%-(.+)%.(%a+)$")
+			assert(queued ~= name or (ext ~= "txt" and ext ~= "running"), "lane is queued for landing")
+		end
+	end
+	assert(not marker or not fs.exists(brief), "conflicting lane briefs")
+	local body = fs.readFileToString(marker or brief)
+	local n = 1
+	local function archive(): string
+		return root .. "/reports/" .. name .. "." .. n .. ".txt"
+	end
+	while
+		fs.exists(archive())
+		or fs.exists(root .. "/queue/" .. name .. "." .. n .. ".txt")
+		or fs.exists(tree .. "." .. n)
+	do
+		n += 1
+	end
+	local amended = body .. "\nOperator note: " .. note .. "\n"
+	Files.writeFile(brief, amended)
+	local archived = archive()
+	local moved = false
+	local ok, problem = pcall(function()
+		fs.move(lane.report, archived)
+		moved = true
+		if marker then
+			fs.remove(marker)
+		end
+		run.requested = true
+		saveRuns(root, runs)
+	end)
+	if not ok then
+		if moved then
+			fs.move(archived, lane.report)
+		end
+		if marker then
+			if not fs.exists(marker) then
+				Files.writeFile(marker, body)
+			end
+			fs.remove(brief)
+		else
+			Files.writeFile(brief, body)
+		end
+		error(problem)
+	end
 end
 
-function Queue.run(policy: Policy, action: string, repo: string, trees: string, deps: Deps, target: string?)
+local USAGE = "usage: lanes tick [--dry-run] | status | admit BRIEF | close PID | continue LANE NOTE"
+
+function Queue.action(argv: { string }): (string, string?, string?)
+	if #argv == 4 and argv[2] == "continue" then
+		return "continue", argv[3], argv[4]
+	end
+	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
+		return "preview", nil, nil
+	end
+	if #argv == 3 and (argv[2] == "admit" or argv[2] == "close") then
+		return argv[2], argv[3], nil
+	end
+	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status"), USAGE)
+	return argv[2], nil, nil
+end
+
+function Queue.run(
+	policy: Policy,
+	action: string,
+	repo: string,
+	trees: string,
+	deps: Deps,
+	target: string?,
+	note: string?
+)
 	local secondary = deps.secondary
 	assert(deps.primary.engine:match("^[%w][%w_%.%-]*$"), "expected a primary harness name")
 	if secondary then
@@ -895,12 +1018,16 @@ function Queue.run(policy: Policy, action: string, repo: string, trees: string, 
 		assert(not problem, problem)
 		return
 	end
-	assert(action == "tick", USAGE)
+	assert(action == "tick" or action == "continue", USAGE)
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
 	fs.createDirectory(lock)
 	local ok, problem = pcall(function()
+		if action == "continue" then
+			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
+			return
+		end
 		LandQueue.drain(root .. "/land-queue", repo, deps.land, deps.print, deps.identity)
 		cycle(policy, repo, trees, root, action, deps)
 	end)
