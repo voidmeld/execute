@@ -8,6 +8,11 @@ local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
 export type Policy = {
+	groups: {
+		rules: { { pattern: string, groups: { string } } },
+		named: (repo: string, lane: string) -> { string },
+		command: (group: string) -> { string },
+	}?,
 	config: (string, string, string?) -> Lanes.Landing,
 	lock: (string) -> string,
 	queue: (string) -> string,
@@ -98,11 +103,37 @@ local function landBatch(
 		return lane.head
 	end
 
-	local function check(tip: string)
+	local function check(tip: string, included: { string })
 		local lane = lanes[assert(holders[tip])].config
 		run(first.setup, lane.worktree)
 		assert(clean(lane) == tip, "setup changed the batch commit")
 		run(first.check, lane.worktree)
+		local groups = policy.groups
+		if groups then
+			local selected: { string } = {}
+			local function add(names: { string })
+				for _, name in names do
+					if not table.find(selected, name) then
+						table.insert(selected, name)
+					end
+				end
+			end
+			for _, name in included do
+				add(groups.named(first.repo, name))
+			end
+			local paths = run({ "git", "diff", "--no-renames", "--name-only", "-z", base, tip }, lane.worktree)
+			for _, rule in groups.rules do
+				for path in paths:gmatch("[^%z]+") do
+					if path:match(rule.pattern) then
+						add(rule.groups)
+						break
+					end
+				end
+			end
+			for _, name in selected do
+				run(groups.command(name), lane.worktree)
+			end
+		end
 		assert(clean(lane) == tip, "check changed the batch commit")
 	end
 

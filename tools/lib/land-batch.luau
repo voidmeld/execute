@@ -2,7 +2,7 @@
 export type Entry = { name: string, reason: string? }
 export type Steps = {
 	apply: (name: string, tip: string) -> string,
-	check: (tip: string) -> (),
+	check: (tip: string, lanes: { string }) -> (),
 	publish: (tip: string, reason: string?) -> (),
 }
 export type Outcome = { tip: string, landed: { string }, failed: { [string]: string } }
@@ -22,12 +22,14 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		end
 		return tip, applied
 	end
-	local function solve(from: string, names: { string }): (string, { string })
+	local function solve(from: string, names: { string }, prefix: { string }): (string, { string })
 		local tip, applied = build(from, names)
 		if #applied == 0 then
 			return from, applied
 		end
-		local ok, problem = pcall(steps.check, tip)
+		local included = table.clone(prefix)
+		table.move(applied, 1, #applied, #included + 1, included)
+		local ok, problem = pcall(steps.check, tip, included)
 		if ok then
 			return tip, applied
 		elseif #applied == 1 then
@@ -35,8 +37,10 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			return from, {}
 		end
 		local middle = #applied // 2
-		local head, kept = solve(from, table.move(applied, 1, middle, 1, {}))
-		local last, rest = solve(head, table.move(applied, middle + 1, #applied, 1, {}))
+		local head, kept = solve(from, table.move(applied, 1, middle, 1, {}), prefix)
+		local accepted = table.clone(prefix)
+		table.move(kept, 1, #kept, #accepted + 1, accepted)
+		local last, rest = solve(head, table.move(applied, middle + 1, #applied, 1, {}), accepted)
 		table.move(rest, 1, #rest, #kept + 1, kept)
 		return last, kept
 	end
@@ -48,7 +52,7 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			table.insert(names, entry.name)
 		end
 	end
-	local tip, landed = solve(base, names)
+	local tip, landed = solve(base, names, {})
 	if #landed == 0 then
 		return { tip = base, landed = landed, failed = failed }
 	end
