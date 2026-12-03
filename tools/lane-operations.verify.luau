@@ -219,7 +219,7 @@ return function(suite: Verify.Harness)
 							engine = "extra",
 							models = { heavy = "extra-model", light = "extra-light" },
 							reportOnStdout = false,
-							args = function(_, _, model)
+							args = function(_, _, model: string)
 								return { "--model", model }
 							end,
 							exhaustedUntil = quota({ "limit reached" }, {}, 60),
@@ -304,6 +304,51 @@ return function(suite: Verify.Harness)
 						:toBe("WAITING for native native (no secondary harness): f (native-model)")
 					test.expect(#starts):toBe(4)
 					test.expect(fs.readFileToString(root .. "/runs.tsv")).never:toContain("\tnative")
+					local action, target, note = Queue.action({ "lanes", "continue", "d", "Retry the blocked step." })
+					local function request()
+						Queue.run(policy, action, repo, trees, deps, target, note)
+					end
+					live[14] = "14"
+					deps.helpers = function(_: string): { [string]: boolean }
+						return { d = false }
+					end
+					test.expect(pcall(request)):toBe(false)
+					deps.helpers = function(_: string): { [string]: boolean }
+						return {}
+					end
+					fs.removeDirectory(trees .. "/d")
+					test.expect(pcall(request)):toBe(false)
+					fs.createDirectory(trees .. "/d")
+					fs.createDirectory(root .. "/land-queue")
+					fs.writeStringToFile(root .. "/land-queue/results", "1-d\tLANDED d abc123\n")
+					test.expect(pcall(request)):toBe(false)
+					fs.remove(root .. "/land-queue/results")
+					now += 3600
+					request()
+					test.expect(pcall(request)):toBe(false)
+					test.expect(fs.readFileToString(root .. "/reports/d.1.txt")):toBe("Done.\n")
+					tick()
+					test.expect(printed[#printed]):toContain("d (native-light, in place)")
+					now += 3600
+					deps.secondary = {
+						engine = "extra",
+						models = { heavy = "h", light = "s" },
+						reportOnStdout = false,
+						args = function(_, _, model: string)
+							return { model }
+						end,
+						exhaustedUntil = function()
+							return nil
+						end,
+					}
+					deps.executable = function(name)
+						return name
+					end
+					tick()
+					test.expect(starts[5]):toBe("d/s")
+					local input = fs.readFileToString(root .. "/reports/d.resume")
+					test.expect(input):toContain("Retry the blocked step.")
+					test.expect(input):toContain(os.date("!%Y-%m-%d %H:%M:%S UTC", now + 600))
 					return true
 				end)
 			end
@@ -341,7 +386,7 @@ return function(suite: Verify.Harness)
 						engine = "extra",
 						models = { heavy = "extra-model", light = "extra-light" },
 						reportOnStdout = false,
-						args = function(_, _, model)
+						args = function(_, _, model: string)
 							return { "--model", model }
 						end,
 						exhaustedUntil = quota({ "limit reached" }, {}, 60),
@@ -659,7 +704,7 @@ return function(suite: Verify.Harness)
 				test.expect(output:find("STALLED fresh", 1, true)):toBeNil()
 				Queue.run(policy, "admit", repo, trees, deps, old)
 				local function refused(action: string, target: string): string
-					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, target)
+					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, target, nil)
 					test.expect(ok):toBe(false)
 					return tostring(problem)
 				end
