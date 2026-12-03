@@ -791,6 +791,14 @@ confirms that exact path is ignored. Execute removes the conflicting files from 
 Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.
 The check callback can validate a complete result.
 
+Batch landings may set `policy.groups = { rules, named, command }`. After the standard check, Execute
+collects `named(repo, lane)` for every lane present on the candidate tip. Each rule is
+`{ pattern = "^src/ui/", groups = { "layout", "input" } }`. Its Luau pattern matches repository-relative
+paths changed between the fetched base and the candidate, including both sides of a rename. Execute runs
+`command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
+then rule order. A failure enters the usual batch split. Each retry selects groups for its own tip.
+Custom batch drivers receive the included lane names as the second argument to `steps.check`.
+
 Build `landing.Policy` from these five functions.
 
 | Function | Return value |
