@@ -135,7 +135,7 @@ must be outside the landing queue and still unlanded.
 - **Prove in a tree that holds the candidate exactly.** Give each runtime its own permanent tree that its sync
   server serves; a proof checks the candidate commit out there under a lock and returns the tree to the trunk after.
   Never merge candidates into the operator's tree to test them: a conflict leaves the run on partial code.
-- **Check a landing against what it touches.** A landing runs the check groups its change names; the release gate
+- **Check a landing against what it touches.** A landing runs each group named in its briefs or mapped from its changed paths once. The release gate
   runs the whole suite once. Running the whole suite at both stops everything behind the slowest check.
 - **A helper leaves nothing running.** No scheduled jobs, launch agents or loops outlive its report; a leftover holds
   a slot and starves the queue.

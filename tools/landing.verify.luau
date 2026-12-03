@@ -160,7 +160,18 @@ return function(suite: Verify.Harness)
 					originals[name] = git(trees .. "/" .. name, "rev-parse", "HEAD")
 				end
 				local releases: { string } = {}
+				local checked: { string } = {}
 				local policy: Landing.Policy = {
+					groups = {
+						rules = { { pattern = "^bad$", groups = { "shared", "reject" } } },
+						named = function(_, lane)
+							return { lane, "shared" }
+						end,
+						command = function(group)
+							table.insert(checked, group)
+							return { "test", group, "!=", "reject" }
+						end,
+					},
 					config = function(_, lane, reason)
 						return {
 							repo = repo,
@@ -169,7 +180,7 @@ return function(suite: Verify.Harness)
 							main = "main",
 							remote = "origin",
 							setup = { "true" },
-							check = { "/bin/sh", "-c", "test ! -e bad" },
+							check = { "true" },
 							release = if reason
 								then { "/bin/sh", "-c", 'echo "$0" >>../released', reason }
 								else { "git", "merge", "--ff-only" },
@@ -221,7 +232,10 @@ return function(suite: Verify.Harness)
 					}
 				)
 				test.expect(outcome.landed):toEqual({ "good", "also" })
-				test.expect(outcome.failed.bad):toContain("test ! -e bad")
+				test.expect(outcome.failed.bad):toContain("test reject != reject")
+				test.expect(table.concat(checked, " ")):toBe(
+					"good shared bad also reject good shared good shared bad also reject good shared bad reject good shared also"
+				)
 				test.expect(releases):toEqual({ "Clearer errors" })
 				test.expect(git(origin, "rev-parse", "main")):toBe(outcome.tip)
 				test.expect(fs.exists(trees .. "/good")):toBeFalsy()
