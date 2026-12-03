@@ -20,6 +20,7 @@ return table.freeze({
 	"tools/promotion.lute.verify.luau",
 	"tools/release-journal.verify.luau",
 	"tools/release-outcome.verify.luau",
+	"tools/stall-state.verify.luau",
 	"tools/tick-lanes.verify.luau",
 	"tools/type-policy.verify.luau",
 })

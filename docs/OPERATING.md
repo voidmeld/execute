@@ -41,3 +41,7 @@ git status --short --branch
 - If a check is making progress, choose the next time to check on it or wait for it to finish within its deadline.
 - If the same failure keeps happening or nothing has moved forward, try one smaller step that helps narrow down the cause.
 - If you need a decision or access to fix the problem, record what you need on the backlog item and pick the next ready request. Leave other sessions' processes alone.
+
+For a stalled macOS job you own, inspect its descriptors with `lsof -nP -p PID` and sample its state with
+`ps -o pid=,ppid=,stat=,wchan=,etime=,rss=,%cpu= -p PID`. Record both outputs with the checkpoint.
+A pipe or FIFO identifies a channel to investigate. Compare samples before attributing the stall to that channel.
