@@ -1,6 +1,10 @@
 ---
 name: execute-operate
-description: Use when working a project backlog item.
+description: Use when this adapter receives a project backlog assignment.
 ---
 
-Follow the [operating skill](../../../.agents/skills/execute-operate/SKILL.md).
+1. Follow the [operating skill](../../../.agents/skills/execute-operate/SKILL.md).
+
+## Never
+
+- Treat adapter selection as an authority grant.

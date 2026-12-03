@@ -19,6 +19,10 @@ return {
 			"/docs/api.md",
 			"/extensions/**",
 			"/tools/check-links.luau",
+			"/tools/check-agentic.luau",
+			"/tools/lib/markdown-destination.luau",
+			"/tools/agentic.policy",
+			"/docs/AGENTIC-STANDARD.md",
 			"/tools/supervise-lanes.luau",
 			"/tools/tick-lanes.luau",
 			"/tools/lib/lane*.luau",
@@ -49,6 +53,7 @@ return {
 			},
 			commands = {
 				CheckLinks = "tools/check-links.luau",
+				CheckAgentic = "tools/check-agentic.luau",
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
 			},

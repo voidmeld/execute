@@ -11,6 +11,7 @@ return table.freeze({
 	"extensions/luau/worker-setup.verify.luau",
 	"extensions/luau/worktree.lute.verify.luau",
 	"extensions/roblox/open-cloud.verify.luau",
+	"tools/agentic.verify.luau",
 	"tools/landing.verify.luau",
 	"tools/lane-operations.verify.luau",
 	"tools/operator-brief.verify.luau",
