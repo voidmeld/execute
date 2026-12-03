@@ -53,11 +53,9 @@ local analyze: { string } = {
 	"--ignore=**/.lpm/**",
 }
 local format: { string } = { "stylua", "--check" }
-local lint: { string } = { "lute", "lint" }
 for _, path in luauFiles do
 	table.insert(analyze, path)
 	table.insert(format, path)
-	table.insert(lint, path)
 end
 
 local function command(id: string, argv: { string }): Gate.ProducerDraft
@@ -92,7 +90,7 @@ local producers: { Gate.ProducerDraft } = {
 	},
 	script("comments", "tools/check-comments.luau"),
 	command("format", format),
-	command("lint", lint),
+	script("lint", "tools/run-lint.luau"),
 	command("verify-check", {
 		"lute",
 		"run",
