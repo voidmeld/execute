@@ -126,6 +126,13 @@ The loop is as fast as its slowest wait, so remove waits before adding work.
   it can commit and run every check; its brief still forbids pushing, landing and releasing.
 - **Prove a launcher by launching it.** A change to how a tool or helper starts is run once for real before it lands;
   comparing argument lists proves nothing about the tool.
+- **Prove in a tree that holds the candidate exactly.** Give each runtime its own permanent tree that its sync
+  server serves; a proof checks the candidate commit out there under a lock and returns the tree to the trunk after.
+  Never merge candidates into the operator's tree to test them: a conflict leaves the run on partial code.
+- **Check a landing against what it touches.** A landing runs the check groups its change names; the release gate
+  runs the whole suite once. Running the whole suite at both stops everything behind the slowest check.
+- **A helper leaves nothing running.** No scheduled jobs, launch agents or loops outlive its report; a leftover holds
+  a slot and starves the queue.
 - **Batch small changes** into one landing.
 
 ## Landing
