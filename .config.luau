@@ -8,7 +8,7 @@ return {
 		aliases = {
 			lute = "~/.lute/typedefs/1.0.1/lute",
 			std = "~/.lute/typedefs/1.0.1/std",
-			verify = "./.lpm/verify@0c1393c225860bd8537bfcc152de8a6b2017c61a",
+			verify = "./.lpm/verify@50ee18e32cd72d5d980f8c715d09d39f225ad987",
 		},
 	},
 }
