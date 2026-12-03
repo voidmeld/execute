@@ -1011,3 +1011,9 @@ supplies the `used` pattern, the `left` patterns, `time(stamp)` to turn a `Proce
 moves. The burn rate runs from the earliest reading inside `window` and inside the same reset period to the latest
 one. The allowed rate is the share left over the hours to reset. The item is broken when the burn is over the
 allowed rate, or when the latest reading is older than `staleAfter`. A ledger with no reading is an error.
+
+## Agent instruction audit
+
+`CheckAgentic` runs the [policy checker](../tools/check-agentic.luau) against the current
+checkout. Pass the policy file as its single argument. The [standard](AGENTIC-STANDARD.md)
+defines the policy fields, diagnostics and review criteria.

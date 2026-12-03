@@ -21,3 +21,29 @@ If you change a public export, update the [API reference](api.md).
 Commit your changes, then run `lute run tools/gate.luau` with a clean worktree. The full gate also tests a fresh clone.
 If a check fails, read its output under `.lute/tmp/execute-gate/`. Use `--only <producer>`, `--file <spec>`,
 or `--name <text>` to rerun the relevant check while fixing the problem. Commit the fix and run the full gate on the new commit.
+
+Keep the tested commit unchanged through integration. Include the full Gate result in the
+pull request. A changed specification must run through Verify.
+
+## Source checks
+
+| Area | Implementation | Check |
+| --- | --- | --- |
+| call-scanner | [module](../extensions/luau/call-scanner.luau) | [spec](../extensions/luau/call-scanner.verify.luau) |
+| lane-hygiene | [module](../extensions/luau/lane-hygiene.luau) | [spec](../extensions/luau/lane-hygiene.verify.luau) |
+| lanes | [module](../extensions/luau/lanes.luau) | [spec](../extensions/luau/lanes.verify.luau) |
+| register-limit | [module](../extensions/luau/register-limit.luau) | [spec](../extensions/luau/register-limit.verify.luau) |
+| scoped-checks | [module](../extensions/luau/scoped-checks.luau) | [spec](../extensions/luau/scoped-checks.verify.luau) |
+| silent-fallbacks | [module](../extensions/luau/silent-fallbacks.luau) | [spec](../extensions/luau/silent-fallbacks.verify.luau) |
+| source-scan | [module](../extensions/luau/source-scan.luau) | [spec](../extensions/luau/source-scan.verify.luau) |
+| worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |
+| open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |
+| Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
+| Landing | [landing](../tools/lib/landing.luau) | [landing spec](../tools/landing.verify.luau) |
+| Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
+| Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau) |
+| Storage | [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau) |
+| Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
+| Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |
+| Scheduling | [tick](../tools/tick-lanes.luau), [supervisor](../tools/supervise-lanes.luau) | [tick spec](../tools/tick-lanes.verify.luau) |
+| Repository checks | [configuration](../tools/checks-config.luau), [syntax policy](../tools/check-no-any.luau) | [gate](../tools/gate.luau), [syntax probes](../tools/type-policy.verify.luau) |
