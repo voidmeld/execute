@@ -1017,3 +1017,10 @@ allowed rate, or when the latest reading is older than `staleAfter`. A ledger wi
 `CheckAgentic` runs the [policy checker](../tools/check-agentic.luau) against the current
 checkout. Pass the policy file as its single argument. The [standard](AGENTIC-STANDARD.md)
 defines the policy fields, diagnostics and review criteria.
+
+## Stall evidence
+
+The optional `tools/lib/stall-state.luau` module formats macOS process evidence.
+Call `records(pid, run)` with a process runner that returns standard output on success and nil on failure.
+Each returned record has a filename suffix and bytes for the caller to retain. The state record includes
+the descriptor count and the identifiers of pipes and FIFOs. See the [manual procedure](OPERATING.md#stall-check).
