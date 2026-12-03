@@ -3,6 +3,11 @@
 Execute follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release
 may change a public contract.
 
+## 0.20.4
+
+- The Velocity section adds proof trees that hold the candidate exactly, landings checked against what they touch
+  with the whole suite at the release gate, and helpers that leave nothing running.
+
 ## 0.20.3
 
 - A lane policy can set `checkBrief(body, repo)` to refuse a brief with the product's own rules at admit and tick
