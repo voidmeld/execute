@@ -778,13 +778,15 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		for name, active in resource do
 			if active then
 				local opened = holding[name] or 0
-				local promised = units(root .. "/queue/" .. name .. ".txt")
+				local file = root .. "/queue/" .. name .. ".txt"
+				local promised =
+					units(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
 				slots -= math.max(opened, promised) - 1
 				reserved += math.max(0, promised - opened)
 			end
 		end
 	end
-	local candidates = Lanes.selectStarts(resourceBriefs, resource, math.max(0, slots))
+	local candidates = if rule then resourceBriefs else Lanes.selectStarts(resourceBriefs, resource, slots)
 	local remaining = slots
 	for _, active in resource do
 		if active then
@@ -792,24 +794,30 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		end
 	end
 	for _, brief in candidates do
+		if remaining <= 0 then
+			break
+		end
+		if resource[brief.name] ~= nil then
+			continue
+		end
 		local cost = units(brief.brief)
 		if rule then
 			local sample = if deps.memory then deps.memory() else nil
-			local reason: string? = nil
+			local refusal: string? = nil
 			if not sample then
-				reason = "host memory unknown"
+				refusal = "host memory unknown"
 			elseif sample.swapFraction > rule.maximumSwap then
-				reason = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
+				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
 			elseif sample.availableBytes < (reserved + cost) * rule.minimumBytes then
-				reason = ("available memory %.0f bytes below %.0f required"):format(
+				refusal = ("available memory %.0f bytes below %.0f required"):format(
 					sample.availableBytes,
 					(reserved + cost) * rule.minimumBytes
 				)
 			elseif cost > remaining then
-				reason = "insufficient resource slots"
+				refusal = "insufficient resource slots"
 			end
-			if reason then
-				deps.print("HELD " .. brief.name .. ": " .. reason)
+			if refusal then
+				deps.print("HELD " .. brief.name .. ": " .. refusal)
 				continue
 			end
 		end
