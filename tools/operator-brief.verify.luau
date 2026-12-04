@@ -1,6 +1,7 @@
 --!strict
 local Bdd = require("@verify/src/bdd")
 local Brief = require("./lib/operator-brief")
+local Reports = require("./lib/lane-reports")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 local fs = require("@std/fs")
@@ -101,6 +102,32 @@ return function(suite: Verify.Harness)
 	local expect = test.expect
 
 	test.describe("operator brief", function()
+		test.it("lists all reports until their current contents have been acknowledged", function()
+			local files = { alpha = "first", beta = "second", empty = "" }
+			local markers: { [string]: string } = {}
+			local store: Reports.Store = {
+				names = function()
+					return { "beta", "alpha", "empty" }
+				end,
+				report = function(name)
+					return files[name]
+				end,
+				marker = function(name)
+					return markers[name]
+				end,
+				record = function(name, value)
+					markers[name] = value
+				end,
+				digest = function(bytes)
+					return bytes
+				end,
+			}
+			expect(table.concat(Reports.unread(store), ",")):toBe("alpha,beta")
+			expect(Reports.acknowledge(store, "alpha")):toBe("first")
+			expect(table.concat(Reports.unread(store), ",")):toBe("beta")
+			files.alpha = "revised"
+			expect(table.concat(Reports.unread(store), ",")):toBe("alpha,beta")
+		end)
 		test.it("puts what is broken before every other fact and never hides a failed source", function()
 			local brief = Brief.compose({
 				{

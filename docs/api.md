@@ -964,6 +964,12 @@ with `fix: <what>`, even when the record is damaged, so a broken release can alw
 
 ## Operator brief
 
+The optional `tools/lib/lane-reports.luau` module lists every unacknowledged report in sorted order with
+`unread(store)`. Supply lane names, report and marker readers, a marker writer and a content digest.
+`acknowledge(store, lane)` records the digest and returns the exact report to display. Revised reports
+appear again. Without the tool, list the nonempty reports, compare each digest with the saved digest
+for that lane, and record the digest of the version you reviewed in the lane state directory.
+
 An operator that reads procedures and a handoff note follows them poorly and trusts stale lines. `operator-brief`
 derives the next move from live state instead, so the product's one command replaces both.
 
