@@ -43,6 +43,10 @@ return function(root: string, pause: (number) -> (), emit: (string) -> ())
 		local decoded = json.deserialize(saved)
 		assert(type(decoded) == "table", "invalid wait snapshot")
 		for path, body in decoded do
+			if type(path) == "string" then
+				assert(type(body) == "string", "invalid wait snapshot entry")
+				previous[path] = body
+			end
 		end
 	end
 	while true do
