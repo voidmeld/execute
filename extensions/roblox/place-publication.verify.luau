@@ -46,9 +46,10 @@ return function(suite: Verify.Harness)
 	end)
 	it("rechecks the active pointer after archiving and writing the revision", function()
 		local files: { [string]: string } = { active = "old" }
-		local paths = { active = "active", revision = "new", archive = "past-new", previousArchive = "past-old" }
+		local paths: Plan.Paths =
+			{ active = "active", revision = "new", archive = "past-new", previousArchive = "past-old" }
 		local store = {
-			read = function(path: string)
+			read = function(path: string): string?
 				return files[path]
 			end,
 			write = function(path: string, bytes: string)
