@@ -1065,3 +1065,5 @@ local Publication = require("@execute/extensions/roblox/place-publication")
 local status, reason, fields, version = Publication.run(request, host)
 recordDisposition(status, reason, fields, version)
 ```
+
+Start a background check with `Check.start(worker)`. Supply a candidate reader, checkout fingerprint, scheduler, check command and record writer. The worker waits for a ready candidate and an idle host. Its handle exposes `failure()` for the log of a failed check and `settle()` to finish ownership of the worker.

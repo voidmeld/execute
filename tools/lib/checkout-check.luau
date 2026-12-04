@@ -113,4 +113,98 @@ function Check.join(reader: Reader, path: string, candidate: Candidate): Record?
 		else nil
 end
 
+export type Run = { close: () -> (), settle: () -> (), failure: () -> string? }
+export type Worker = {
+	owner: number,
+	ready: () -> Candidate?,
+	busy: () -> boolean,
+	spawn: (() -> ()) -> (),
+	wait: () -> (),
+	finish: (boolean) -> (),
+	checkout: (string) -> string?,
+	write: (Record) -> (),
+	log: (string) -> (),
+	label: string,
+	run: (string) -> (number, string, string),
+	passLine: string,
+}
+
+function Check.start(worker: Worker): Run
+	local closed, running = false, false
+	local finished: Record? = nil
+	local function work(candidate: Candidate)
+		local root = assert(candidate.root)
+		local checkout = assert(worker.checkout(root), "extended checkout unreadable")
+		if closed then
+			return
+		end
+		local record: Record = {
+			state = "running",
+			source = candidate.source,
+			tree = candidate.tree,
+			root = root,
+			owner = worker.owner,
+			checkout = checkout,
+			last = "",
+			log = "",
+		}
+		running = true
+		worker.write(record)
+		worker.log(worker.label .. " source=" .. candidate.source)
+		local ran, problem = pcall(function()
+			record.exitcode, record.last, record.log = worker.run(root)
+			record.state = "done"
+		end)
+		if not ran then
+			record.state = "unavailable"
+		end
+		finished = record
+		worker.write(record)
+		worker.log(
+			("%s %s exit=%s%s"):format(
+				worker.label,
+				record.state,
+				tostring(record.exitcode),
+				if ran then "" else " " .. tostring(problem)
+			)
+		)
+	end
+	worker.spawn(function()
+		while not closed do
+			local read, candidate = pcall(worker.ready)
+			if read and candidate ~= nil then
+				local checked, busy = pcall(worker.busy)
+				if checked and not busy then
+					local ok, problem = pcall(work, candidate)
+					if not ok then
+						worker.log(worker.label .. " unavailable " .. tostring(problem))
+					end
+					running = false
+					return
+				end
+			end
+			worker.wait()
+		end
+	end)
+	return {
+		close = function()
+			closed = true
+		end,
+		settle = function()
+			closed = true
+			if running then
+				worker.finish(true)
+				while running do
+					worker.wait()
+				end
+			end
+			worker.finish(false)
+		end,
+		failure = function()
+			local record = finished
+			return if record and Check.failed(record, worker.passLine) then record.log else nil
+		end,
+	}
+end
+
 return Check
