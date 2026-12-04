@@ -482,6 +482,15 @@ return function(suite: Verify.Harness)
 				tick()
 				tick()
 				test.expect(starts):toEqual({ "a", "a" })
+				now += 150
+				fs.remove(root .. "/reports/a.log")
+				deps.bootTime = function()
+					return now - 1
+				end
+				tick()
+				test.expect(starts):toEqual({ "a", "a", "a" })
+				tick()
+				test.expect(starts):toEqual({ "a", "a", "a" })
 				return true
 			end)
 		end)
