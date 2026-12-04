@@ -62,10 +62,8 @@ local function configure(policy: Policy)
 				return true
 			end
 		end
-		if
-			string.match(text, "^math%.%a+%(") ~= nil
-			and CallScanner.wholeCall(text, (string.match(text, "^math%.%a+%("))) ~= nil
-		then
+		local mathCall = string.match(text, "^math%.%a+%(")
+		if mathCall ~= nil and CallScanner.wholeCall(text, mathCall) ~= nil then
 			return true
 		end
 		local top = CallScanner.topLevel(text)
@@ -116,7 +114,7 @@ local function configure(policy: Policy)
 		local out: { [string]: boolean } = {}
 		for _, source in sources do
 			for name, value in string.gmatch(source, '%f[%w_]([%w_]+)%s*=%s*"([^"\n]*)"') do
-				if policy.protectedNames[value] then
+				if value ~= nil and name ~= nil and policy.protectedNames[value] then
 					out[name] = true
 				end
 			end
