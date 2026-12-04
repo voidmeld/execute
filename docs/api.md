@@ -1067,3 +1067,20 @@ recordDisposition(status, reason, fields, version)
 ```
 
 Start a background check with `Check.start(worker)`. Supply a candidate reader, checkout fingerprint, scheduler, check command and record writer. The worker waits for a ready candidate and an idle host. Its handle exposes `failure()` for the log of a failed check and `settle()` to finish ownership of the worker.
+
+### Read retained place receipts
+
+Use the receipt decoder before resuming a publication. It checks the destination, disposition and the evidence fields required at that stage. Supply a validator for the source, artifact and operator bindings in your receipt format. The validator can allow additional fields for a specific disposition.
+
+```luau
+local Receipt = require("@execute/extensions/roblox/place-receipt")
+local row, problem = Receipt.decode(savedBytes, {
+	name = "publish.v1", target = "lobby", universeId = "1", placeId = "2",
+	validate = function(value, allowed)
+		allowed.operator = true
+		return value.commit == expectedCommit and value.attempt == artifactDigest and value.operator == expectedOperator
+	end,
+})
+```
+
+A missing receipt returns two nil values. Malformed evidence returns `receipt_invalid`. Publication fields are checked for presence. Call the content validators for version and destination readbacks before accepting a completed publication.
