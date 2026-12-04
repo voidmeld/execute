@@ -97,6 +97,7 @@ export type Deps = {
 	run: ({ string }, string) -> string,
 	print: (string) -> (),
 	resources: (() -> { ResourceProcess })?,
+	realpath: ((string) -> string?)?,
 	signal: ((number, string) -> boolean)?,
 	wait: ((number) -> ())?,
 	created: ((string) -> number?)?,
@@ -846,8 +847,8 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 	if not held then
 		return ("PID %d is not one of the %s processes"):format(pid, policy.resource)
 	end
-	local _, name = laneOf(held.path or "", ownerRoots(policy, trees))
-	if not name then
+	local tree, name = laneOf(held.path or "", ownerRoots(policy, trees))
+	if not tree or not name then
 		return ("PID %d has no open document in a lane worktree"):format(pid)
 	end
 	local live = marked(markerDirectory(policy, root), name) or deps.helpers(trees)[name] ~= nil
@@ -856,7 +857,12 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 		live = live or (lane.name == name and lane.pid ~= nil and run.identity == deps.identity(lane.pid))
 	end
 	if live then
-		return ("PID %d belongs to %s, which has not finished"):format(pid, name)
+		local resolve = deps.realpath
+		local owner = if resolve then resolve(tree) else nil
+		local cwd = if resolve then resolve(".") else nil
+		if not owner or not cwd or (cwd ~= owner and cwd:sub(1, #owner + 1) ~= owner .. "/") then
+			return ("PID %d belongs to %s, which has not finished"):format(pid, name)
+		end
 	end
 	local identity = deps.identity(pid)
 	if not identity or not signal(pid, "TERM") then
@@ -1065,6 +1071,10 @@ function Queue.host(config: HostConfig): Deps
 		idle = config.idle,
 		executable = config.executable,
 		resources = config.resources,
+		realpath = function(directory)
+			local result = capture({ "realpath", directory })
+			return if result.ok then (result.stdout:gsub("\n$", "")) else nil
+		end,
 		signal = function(pid, signal)
 			return capture({ "kill", "-" .. signal, tostring(pid) }).ok
 		end,

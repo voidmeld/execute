@@ -644,7 +644,7 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
-		test.it("refuses unchecked briefs, reports stalls and closes only a finished lane's resource", function()
+		test.it("refuses unchecked briefs, reports stalls and protects live resources from other callers", function()
 			Temporary.run(Temporary.root(), "lane-guards", function(repo)
 				local root = repo .. "/ops"
 				local trees = repo .. "/trees"
@@ -735,6 +735,10 @@ return function(suite: Verify.Harness)
 				test.expect(output:find("busy.txt", 1, true)):toBeNil()
 				test.expect(output:find("STALLED fresh", 1, true)):toBeNil()
 				Queue.run(policy, "admit", repo, trees, deps, old)
+				local caller = repo
+				deps.realpath = function(directory)
+					return if directory == "." then caller else directory
+				end
 				local function refused(action: string, target: string): string
 					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, target, nil)
 					test.expect(ok):toBe(false)
@@ -743,12 +747,17 @@ return function(suite: Verify.Harness)
 				test.expect(refused("admit", missing)):toContain("name the commit")
 				test.expect(refused("close", "4")):toContain("belongs to helped, which has not finished")
 				test.expect(refused("close", "5")):toContain("belongs to busy, which has not finished")
+				caller = trees .. "/busy-peer"
+				test.expect(refused("close", "5")):toContain("belongs to busy, which has not finished")
 				test.expect(refused("close", "7")):toContain("no open document in a lane worktree")
 				test.expect(refused("close", "8")):toContain("no open document in a lane worktree")
 				test.expect(refused("close", "9")):toContain("is not one of the editor processes")
 				test.expect(signals):toEqual({})
 				Queue.run(policy, "close", repo, trees, deps, "6")
 				test.expect(signals):toEqual({ "TERM 6" })
+				caller = trees .. "/busy/nested"
+				Queue.run(policy, "close", repo, trees, deps, "5")
+				test.expect(signals):toEqual({ "TERM 6", "TERM 5" })
 				policy.premise = nil
 				Queue.run(policy, "admit", repo, trees, deps, missing)
 				return true
