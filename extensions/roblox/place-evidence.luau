@@ -92,6 +92,7 @@ local function readback(
 	end
 	return selected, nil
 end
+Evidence.exactKeys = exactKeys
 Evidence.version = positiveVersion
 Evidence.path = placePath
 Evidence.url = placeUrl
