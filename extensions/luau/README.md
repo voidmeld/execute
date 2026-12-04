@@ -14,3 +14,8 @@ Your code supplies the functions that interact with Git, the filesystem, the clo
 The [API reference](../../docs/api.md) describes what each module takes, what it returns, and how it handles failures.
 
 To see how to choose checks for a change, run `lute run examples/scoped-checks.luau` from the Execute source checkout.
+
+For Lute lint, add [type_boundaries](../../adapters/lute/lint-rules/type_boundaries.luau) and
+[source_directives](../../adapters/lute/lint-rules/source_directives.luau) to your configuration's
+`rulepaths`. They check explicit dynamic types and casts, strict directives and
+source comments. Existing rule names and configuration options still apply.

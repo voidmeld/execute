@@ -1,7 +1,6 @@
 --!strict
 
 return table.freeze({
-	"extensions/luau/attribute-access.verify.luau",
 	"extensions/luau/call-scanner.verify.luau",
 	"extensions/luau/lane-hygiene.verify.luau",
 	"extensions/luau/lanes.verify.luau",
@@ -11,6 +10,7 @@ return table.freeze({
 	"extensions/luau/source-scan.verify.luau",
 	"extensions/luau/worker-setup.verify.luau",
 	"extensions/luau/worktree.lute.verify.luau",
+	"extensions/roblox/attribute-access.verify.luau",
 	"extensions/roblox/open-cloud.verify.luau",
 	"extensions/roblox/place-evidence.verify.luau",
 	"extensions/roblox/place-publication.verify.luau",
