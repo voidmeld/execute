@@ -62,11 +62,11 @@ return {
 				TickLanes = "tools/tick-lanes.luau",
 			},
 		},
-		dev_dependencies = {
+		dependencies = {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "07e48d9cdf46ec4d19eb34d5078dd63dba6c2031",
+				rev = "d5521425d3ba270fdc7c1f44f475fe28d7bdde94",
 			},
 		},
 	},
