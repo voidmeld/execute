@@ -18,3 +18,9 @@ to the frozen plan. A missing input returns its caller-supplied diagnostic and n
 partial manifest. To checkpoint progress, `place-plan.update(store, active, revision,
 previous, bytes)` verifies both retained records and advances the active pointer
 after the revision write passes readback. Use the same serialized writer as activation.
+
+`place-progress.record` merges receipt digests and records completed targets from
+a batch, including partial completion. Its result indicates whether evidence warrants
+a checkpoint. `incomplete` tests whether more targets remain in a frozen or held
+batch. `checkpoint` persists the current plan before verification, reports the result
+and persists the resulting evidence even when verification returns a refusal.

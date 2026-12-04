@@ -13,6 +13,7 @@ return table.freeze({
 	"extensions/luau/worktree.lute.verify.luau",
 	"extensions/roblox/open-cloud.verify.luau",
 	"extensions/roblox/place-evidence.verify.luau",
+	"extensions/roblox/place-progress.verify.luau",
 	"extensions/roblox/place-publication.verify.luau",
 	"extensions/roblox/place-receipt.verify.luau",
 	"extensions/roblox/place-recovery.verify.luau",
