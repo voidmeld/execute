@@ -1030,3 +1030,40 @@ The optional `tools/lib/stall-state.luau` module formats macOS process evidence.
 Call `records(pid, run)` with a process runner that returns standard output on success and nil on failure.
 Each returned record has a filename suffix and bytes for the caller to retain. The state record includes
 the descriptor count and the identifiers of pipes and FIFOs. See the [manual procedure](OPERATING.md#stall-check).
+
+### Place publication evidence
+
+Use the place evidence module when binding a publication receipt to a version and destination.
+Supply your own authenticated place reader and expected root flag.
+
+```luau
+local Place = require("@execute/extensions/roblox/place-evidence")
+local version = assert(Place.version(receipt.placeVersionId))
+assert(Place.matchesResponse(receipt.publishResponse, version))
+local observed, reason = Place.readback(readPlace, key, universeId, placeId, expectedRoot)
+assert(observed, reason)
+```
+
+### Join a background checkout check
+
+A release worker can reuse a finished check bound to the same source, tree and worktree. Supply the reader, process liveness probe, wait function, checkout fingerprint and expected success line. Failures retain their diagnostics even when the checkout later changes.
+
+```luau
+local Check = require("@execute/tools/lib/checkout-check")
+local record = Check.join(reader, resultPath, candidate)
+if record and Check.failed(record, reader.passLine) then
+	print(record.log)
+end
+```
+
+### Issue one journaled place publication
+
+After recording write-ahead intent, call the single-attempt operation with an authenticated reader, sender and destination policy. It checks the destination before calling the sender and records the response and final readback. Persist the returned fields even after an uncertain response or a lost final read. The caller owns authorization, retry decisions and the journal.
+
+```luau
+local Publication = require("@execute/extensions/roblox/place-publication")
+local status, reason, fields, version = Publication.run(request, host)
+recordDisposition(status, reason, fields, version)
+```
+
+Start a background check with `Check.start(worker)`. Supply a candidate reader, checkout fingerprint, scheduler, check command and record writer. The worker waits for a ready candidate and an idle host. Its handle exposes `failure()` for the log of a failed check and `settle()` to finish ownership of the worker.
