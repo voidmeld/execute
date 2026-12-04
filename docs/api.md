@@ -1030,3 +1030,16 @@ The optional `tools/lib/stall-state.luau` module formats macOS process evidence.
 Call `records(pid, run)` with a process runner that returns standard output on success and nil on failure.
 Each returned record has a filename suffix and bytes for the caller to retain. The state record includes
 the descriptor count and the identifiers of pipes and FIFOs. See the [manual procedure](OPERATING.md#stall-check).
+
+### Place publication evidence
+
+Use the place evidence module when binding a publication receipt to a version and destination.
+Supply your own authenticated place reader and expected root flag.
+
+```luau
+local Place = require("@execute/extensions/roblox/place-evidence")
+local version = assert(Place.version(receipt.placeVersionId))
+assert(Place.matchesResponse(receipt.publishResponse, version))
+local observed, reason = Place.readback(readPlace, key, universeId, placeId, expectedRoot)
+assert(observed, reason)
+```
