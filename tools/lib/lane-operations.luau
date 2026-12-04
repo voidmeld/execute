@@ -87,6 +87,7 @@ type Run = {
 }
 
 export type Deps = {
+	bootTime: (() -> number?)?,
 	land: LandQueue.Land,
 	now: () -> number,
 	hygiene: (Lanes.Hygiene, (string) -> boolean, (string) -> ()) -> (),
@@ -542,6 +543,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		end
 	end
 	local now = deps.now()
+	local boot = if deps.bootTime then deps.bootTime() else nil
 	local listing: { string } = {}
 	local changed = false
 	for _, run in runs do
@@ -589,6 +591,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		local retry = status == "exited without a report"
 			and (
 				run.exhaustedUntil ~= nil
+				or (boot ~= nil and lane.startedAt < boot)
 				or (deaths[lane.name] or 0) < 1
 					and startupDeath(root .. "/reports/" .. lane.name .. ".log", lane.startedAt)
 			)
@@ -1124,6 +1127,10 @@ export type HostConfig = {
 function Queue.host(config: HostConfig): Deps
 	local capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult = config.capture or process.run
 	return {
+		bootTime = function()
+			local result = capture({ "sysctl", "-n", "kern.boottime" })
+			return if result.ok then tonumber(result.stdout:match("sec = (%d+)") or "") else nil
+		end,
 		primary = config.primary,
 		secondary = config.secondary,
 		idle = config.idle,
