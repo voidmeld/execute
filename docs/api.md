@@ -1132,3 +1132,12 @@ to resolve constants across a selection and report stale exemptions.
 silent-fallback check on selected roots. An empty selection checks the full
 configured roots and their exemptions. `AttributeAccess.configure(policy)`
 returns file, corpus and reporting entry points for the same source host.
+
+The Roblox extension's `place-plan.activate(store, paths, previous, bytes)` archives the
+previous active document before writing the new revision and switching the active pointer.
+Use distinct paths under an externally serialized writer. A failed activation can retain
+an archive or revision for operator inspection. Callers select paths and validate document identity.
+
+`place-publication.retryPreflight(publish, refusal, delays, wait)` preserves the publish
+signature and retries only exceptions the caller identifies as occurring before mutation.
+Each delay authorizes one additional attempt. An unclassified exception propagates immediately.

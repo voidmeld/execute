@@ -55,4 +55,25 @@ local function run(request: Request, host: Host): (string, string, { [string]: u
 	return "PUBLISHED", "published", fields, exact
 end
 
-return { run = run }
+local function retryPreflight(
+	publish: (string, string, string, string) -> (string, unknown, unknown),
+	refusal: (unknown) -> string?,
+	delays: { number },
+	wait: (number) -> ()
+): (string, string, string, string) -> (string, unknown, unknown)
+	return function(key, universeId, placeId, artifact)
+		for _, delay in delays do
+			local ok, version, preflight, response = pcall(publish, key, universeId, placeId, artifact)
+			if ok then
+				return version, preflight, response
+			end
+			if refusal(version) == nil then
+				error(version, 0)
+			end
+			wait(delay)
+		end
+		return publish(key, universeId, placeId, artifact)
+	end
+end
+
+return { run = run, retryPreflight = retryPreflight }

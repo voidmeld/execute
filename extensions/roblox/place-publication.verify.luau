@@ -1,4 +1,5 @@
 --!strict
+local Plan = require("./place-plan")
 local Publication = require("./place-publication")
 local Verify = require("@verify/src/core")
 local Bdd = require("@verify/src/bdd")
@@ -42,5 +43,40 @@ return function(suite: Verify.Harness)
 			expect((Publication.run(request, host))):toBe("AMBIGUOUS")
 			expect(calls):toBe(1)
 		end)
+	end)
+	it("rechecks the active pointer after archiving and writing the revision", function()
+		local files: { [string]: string } = { active = "old" }
+		local paths = { active = "active", revision = "new", archive = "past-new", previousArchive = "past-old" }
+		local store = {
+			read = function(path: string)
+				return files[path]
+			end,
+			write = function(path: string, bytes: string)
+				files[path] = bytes
+				if path == "new" then
+					files.active = "changed"
+				end
+			end,
+		}
+		expect(Plan.activate(store, paths, "old", "replacement")):toBe("candidate_pointer_changed")
+		expect(files.active):toBe("changed")
+		expect(files["past-old"]):toBe("old")
+		expect(files.new):toBe("replacement")
+	end)
+	it("retries a confirmed preflight refusal and propagates an uncertain failure", function()
+		local calls, waits = 0, 0
+		local publish = Publication.retryPreflight(function()
+			calls += 1
+			error(if calls == 1 then "before" else "uncertain", 0)
+		end, function(failure)
+			return if failure == "before" then "refused" else nil
+		end, { 3, 7 }, function(delay)
+			waits += delay
+		end)
+		local ok, failure = pcall(publish, "", "1", "2", "data")
+		expect(ok):toBe(false)
+		expect(failure):toBe("uncertain")
+		expect(calls):toBe(2)
+		expect(waits):toBe(3)
 	end)
 end
