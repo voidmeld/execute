@@ -1,6 +1,7 @@
 --!strict
 
 return table.freeze({
+	"extensions/luau/attribute-access.verify.luau",
 	"extensions/luau/call-scanner.verify.luau",
 	"extensions/luau/lane-hygiene.verify.luau",
 	"extensions/luau/lanes.verify.luau",

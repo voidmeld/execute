@@ -51,6 +51,7 @@ return {
 				RegisterLimit = "extensions/luau/register-limit.luau",
 				ScopedChecks = "extensions/luau/scoped-checks.luau",
 				SilentFallbacks = "extensions/luau/silent-fallbacks.luau",
+				AttributeAccess = "extensions/luau/attribute-access.luau",
 				SourceScan = "extensions/luau/source-scan.luau",
 				WorkerSetup = "extensions/luau/worker-setup.luau",
 			},

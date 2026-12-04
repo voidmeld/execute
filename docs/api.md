@@ -1122,3 +1122,13 @@ assert(PlaceEvidence.matchesPrepared(attempt, paths, isSha256))
 ```
 
 Supply `artifact`, `projectBytes` and `identityBytes` from the prepared checkout. The journal can retain the returned paths, digests and artifact size. The reader validates the stored shape and destination paths. Comparing the recorded digests to fresh bytes remains the caller's responsibility.
+
+Configure `extensions/luau/attribute-access` with the permitted string length,
+bounded functions, protected receiver names and attribute keys, and excluded
+paths. Use `lintFile` for editor findings or `lint(files, exemptions, read)`
+to resolve constants across a selection and report stale exemptions.
+
+`SilentFallbacks.checkRoots(selection, policy, host, read, report)` runs the
+silent-fallback check on selected roots. An empty selection checks the full
+configured roots and their exemptions. `AttributeAccess.configure(policy)`
+returns file, corpus and reporting entry points for the same source host.
