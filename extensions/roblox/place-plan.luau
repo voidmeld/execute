@@ -63,7 +63,11 @@ local function update(store: Journal.Store, active: string, revision: string, pr
 end
 
 export type Entry = { path: string, missing: string }
-local function freeze(entries: { Entry }, prefetch: ({ string }) -> (), fingerprint: (string) -> string?)
+local function freeze(
+	entries: { Entry },
+	prefetch: ({ string }) -> (),
+	fingerprint: (string) -> string?
+): ({ [string]: string }?, string?)
 	local paths = {}
 	for _, entry in entries do
 		table.insert(paths, entry.path)

@@ -1,4 +1,5 @@
 --!strict
+local json = require("@std/json")
 local Evidence = require("./place-evidence")
 local Journal = require("../../tools/lib/release-journal")
 
@@ -18,7 +19,18 @@ export type Host = {
 	readPlace: (string, string, string) -> unknown,
 }
 
-local function inspect(attempt: Attempt, host: Host)
+export type Observation = {
+	readback: { endpoint: string, place: json.Object },
+	reconciliation: {
+		attemptedAtEpoch: number,
+		attemptSource: string,
+		observedUpdateTime: string,
+		observedUpdateEpoch: number,
+		placeChangedSinceAttempt: boolean,
+	},
+}
+
+local function inspect(attempt: Attempt, host: Host): (Observation?, string?)
 	if host.read(attempt.record) ~= attempt.bytes and host.read(attempt.observation) ~= attempt.bytes then
 		return nil, "immutable_binding"
 	end
@@ -35,7 +47,7 @@ local function inspect(attempt: Attempt, host: Host)
 		return nil, problem
 	end
 	local changed, updated = Journal.landedSince(attemptedAt, observed.updateTime)
-	if changed == nil or updated == nil then
+	if changed == nil or updated == nil or type(observed.updateTime) ~= "string" then
 		return nil, "readback_update_time_invalid"
 	end
 	return {
