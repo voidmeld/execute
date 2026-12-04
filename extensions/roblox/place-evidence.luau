@@ -43,13 +43,26 @@ local function positiveVersion(value: unknown): string?
 	end
 	return value
 end
+local function fields(value: unknown): { [string]: unknown }
+	local result: { [string]: unknown } = {}
+	if type(value) == "table" then
+		for name, entry in value do
+			if type(name) == "string" then
+				result[name] = entry
+			end
+		end
+	end
+	return result
+end
+
 local function validPublishResponse(raw: unknown, version: string): boolean
 	if type(raw) ~= "table" then
 		return false
 	end
+	local response = fields(raw)
 	return exactKeys(raw, { status = true, versionNumber = true })
-		and rawget(raw, "status") == 200
-		and positiveVersion(rawget(raw, "versionNumber")) == version
+		and response.status == 200
+		and positiveVersion(response.versionNumber) == version
 end
 local function readback(
 	readPlace: (string, string, string) -> unknown,
@@ -63,8 +76,9 @@ local function readback(
 		return nil, "readback_unavailable"
 	end
 	local selected: json.Object = {}
+	local document = fields(place)
 	for _, field in READBACK_FIELDS do
-		local value: unknown = rawget(place, field)
+		local value: unknown = document[field]
 		if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
 			selected[field] = value
 		end
