@@ -3,7 +3,7 @@
 local json = require("@std/json")
 local Evidence = require("./place-evidence")
 
-type Row = { [string]: unknown }
+type Row = json.Object
 export type Contract = {
 	name: string,
 	target: string,
@@ -28,8 +28,9 @@ local function decode(bytes: string?, contract: Contract): (Row?, string?)
 	if bytes == nil then
 		return nil, nil
 	end
-	local ok, value = pcall(json.deserialize, bytes)
-	if not ok or type(value) ~= "table" or getmetatable(value) ~= nil then
+	local ok, decoded = pcall(json.deserialize, bytes)
+	local value = if ok then json.asObject(decoded) else nil
+	if value == nil then
 		return nil, "receipt_invalid"
 	end
 	local status = value.status
