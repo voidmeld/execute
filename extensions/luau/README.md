@@ -14,3 +14,5 @@ Your code supplies the functions that interact with Git, the filesystem, the clo
 The [API reference](../../docs/api.md) describes what each module takes, what it returns, and how it handles failures.
 
 To see how to choose checks for a change, run `lute run examples/scoped-checks.luau` from the Execute source checkout.
+
+The source-check module paths continue to work through Verify. New adopters can use Verify directly for source analysis and Execute for scoped check selection.
