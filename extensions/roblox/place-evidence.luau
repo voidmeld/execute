@@ -47,7 +47,7 @@ local function validPublishResponse(raw: unknown, version: string): boolean
 	if type(raw) ~= "table" then
 		return false
 	end
-	local value = raw
+	local value: { [string]: unknown } = raw
 	return exactKeys(value, { status = true, versionNumber = true })
 		and value.status == 200
 		and positiveVersion(value.versionNumber) == version
@@ -64,7 +64,7 @@ local function readback(
 		return nil, "readback_unavailable"
 	end
 	local selected: json.Object = {}
-	local document = place
+	local document: { [string]: unknown } = place
 	for _, field in READBACK_FIELDS do
 		local value = document[field]
 		if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
