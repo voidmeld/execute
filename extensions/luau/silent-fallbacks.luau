@@ -264,6 +264,33 @@ local function check(input: Input, report: (line: string) -> ()): number
 	return 0
 end
 
+local function checkRoots(
+	selection: { string },
+	policy: { roots: { string }, config: Config, entries: { Entry } },
+	host: SourceScan.Host,
+	read: (string) -> string,
+	report: (string) -> ()
+): number
+	local roots = {}
+	for _, root in selection do
+		table.insert(roots, (root:gsub("/+$", "")))
+	end
+	local selected = #roots > 0
+	if not selected then
+		roots = policy.roots
+	end
+	return check(
+		{
+			config = policy.config,
+			roots = roots,
+			selected = selected,
+			entries = policy.entries,
+			paths = SourceScan.collect(roots, host, "%.luau$"),
+			read = read,
+		},
+		report
+	)
+end
 return {
 	normalize = normalize,
 	lintFile = lintFile,
@@ -272,4 +299,5 @@ return {
 	pending = pending,
 	selectEntries = selectEntries,
 	check = check,
+	checkRoots = checkRoots,
 }
