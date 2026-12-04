@@ -6,4 +6,5 @@ Use an isolated test destination during development. Before you save, upload, or
 
 - Follow the [platform guide](docs/ROBLOX.md) to work in Studio, check that data persists, and test an experience in the same client its users run.
 - Use [Generate](https://github.com/voidmeld/generate) for asset delivery, permission grants and readback of asset ownership and moderation status.
+- Use the [Rojo endpoint module](../../docs/api.md#rojo-endpoint) to reopen a Studio place already synced to its Rojo server.
 - Use the [Open Cloud module](../../docs/api.md#open-cloud) to publish a place version after checking that the key belongs to the operator, can write only places in the target universe, and that the destination universe belongs to the expected group.
