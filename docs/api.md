@@ -1055,3 +1055,13 @@ if record and Check.failed(record, reader.passLine) then
 	print(record.log)
 end
 ```
+
+### Issue one journaled place publication
+
+After recording write-ahead intent, call the single-attempt operation with an authenticated reader, sender and destination policy. It checks the destination before calling the sender and records the response and final readback. Persist the returned fields even after an uncertain response or a lost final read. The caller owns authorization, retry decisions and the journal.
+
+```luau
+local Publication = require("@execute/extensions/roblox/place-publication")
+local status, reason, fields, version = Publication.run(request, host)
+recordDisposition(status, reason, fields, version)
+```
