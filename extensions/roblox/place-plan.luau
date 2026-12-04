@@ -46,4 +46,38 @@ local function activate(store: Journal.Store, paths: Paths, previous: string?, b
 	return nil
 end
 
-return { activate = activate }
+local function update(store: Journal.Store, active: string, revision: string, previous: string, bytes: string): string?
+	if store.read(revision) ~= previous or store.read(active) ~= previous then
+		return "candidate_pointer_changed"
+	end
+	if Journal.write(store, revision, bytes) ~= nil then
+		return "candidate_source_incomplete"
+	end
+	if store.read(active) ~= previous then
+		return "candidate_pointer_changed"
+	end
+	if Journal.write(store, active, bytes) ~= nil then
+		return "candidate_pointer_incomplete"
+	end
+	return nil
+end
+
+export type Entry = { path: string, missing: string }
+local function freeze(entries: { Entry }, prefetch: ({ string }) -> (), fingerprint: (string) -> string?)
+	local paths = {}
+	for _, entry in entries do
+		table.insert(paths, entry.path)
+	end
+	prefetch(paths)
+	local files: { [string]: string } = {}
+	for _, entry in entries do
+		local value = fingerprint(entry.path)
+		if value == nil then
+			return nil, entry.missing
+		end
+		files[entry.path] = value
+	end
+	return files, nil
+end
+
+return { activate = activate, update = update, freeze = freeze }

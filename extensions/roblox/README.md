@@ -12,3 +12,9 @@ After an uncertain publication, `place-recovery.inspect(attempt, host)` verifies
 the retained attempt bytes and compares the destination update time with the pending
 record's timestamp. The returned evidence supports the caller's disposition. A change
 during that interval cannot identify a specific published version.
+
+Use `place-plan.freeze(entries, prefetch, fingerprint)` to bind all declared inputs
+to the frozen plan. A missing input returns its caller-supplied diagnostic and no
+partial manifest. To checkpoint progress, `place-plan.update(store, active, revision,
+previous, bytes)` verifies both retained records and advances the active pointer
+after the revision write passes readback. Use the same serialized writer as activation.

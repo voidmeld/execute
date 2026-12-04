@@ -1,4 +1,5 @@
 --!strict
+local Plan = require("./place-plan")
 local Recovery = require("./place-recovery")
 local Verify = require("@verify/src/core")
 local Bdd = require("@verify/src/bdd")
@@ -37,5 +38,31 @@ return function(suite: Verify.Harness)
 		local _, problem = Recovery.inspect(attempt, host)
 		test.expect(problem):toBe("immutable_binding")
 		test.expect(reads):toBe(1)
+	end)
+	test.it("keeps the previous pointer when a revision write fails verification", function()
+		local records: { [string]: string } = { active = "previous", revision = "previous" }
+		local result = Plan.update({
+			read = function(path): string?
+				return records[path]
+			end,
+			write = function() end,
+		}, "active", "revision", "previous", "updated")
+		test.expect(result):toBe("candidate_source_incomplete")
+		test.expect(records.active):toBe("previous")
+	end)
+	test.it("prefetches the full manifest and reports the first missing frozen input", function()
+		local paths = {}
+		local files, issue = Plan.freeze(
+			{ { path = "known", missing = "first" }, { path = "absent", missing = "second" } },
+			function(names)
+				paths = names
+			end,
+			function(path)
+				return if path == "known" then "digest" else nil
+			end
+		)
+		test.expect(files):toBe(nil)
+		test.expect(issue):toBe("second")
+		test.expect(table.concat(paths, ",")):toBe("known,absent")
 	end)
 end
