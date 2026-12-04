@@ -32,6 +32,7 @@ return {
 			"/tools/lib/release*.luau",
 			"/tools/lib/promotion.luau",
 			"/tools/lib/checkout-check.luau",
+			"/tools/lib/stall-state.luau",
 			"/.agents/**",
 			"/.claude/**",
 			"/README.md",
