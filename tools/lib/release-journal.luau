@@ -145,4 +145,48 @@ function Journal.landedSince(attemptedAt: number, updateTime: unknown): (boolean
 	return updated >= math.floor(attemptedAt), updated
 end
 
+export type RootHost = {
+	readFile: (string) -> string?,
+	listDirectory: (string) -> { string },
+	createReceipt: (string, string) -> (),
+	ensureDirectory: (string) -> (),
+}
+
+function Journal.rooted(roots: { string }, host: RootHost)
+	local primary = assert(roots[1], "journal requires a primary root")
+	return {
+		read = function(path: string): string?
+			local retained: string? = nil
+			for _, root in roots do
+				local bytes = host.readFile(root .. "/" .. path)
+				if bytes ~= nil then
+					assert(retained == nil or retained == bytes, "conflicting journal bytes: " .. path)
+					retained = bytes
+				end
+			end
+			return retained
+		end,
+		list = function(directory: string): { string }
+			local paths: { string } = {}
+			local seen: { [string]: boolean } = {}
+			for _, root in roots do
+				for _, name in host.listDirectory(root .. "/" .. directory) do
+					local path = directory .. "/" .. name
+					if not seen[path] then
+						seen[path] = true
+						table.insert(paths, path)
+					end
+				end
+			end
+			return paths
+		end,
+		create = function(path: string, bytes: string)
+			host.createReceipt(primary .. "/" .. path, bytes)
+		end,
+		ensureDirectory = function(directory: string)
+			host.ensureDirectory(primary .. "/" .. directory)
+		end,
+	}
+end
+
 return Journal

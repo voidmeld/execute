@@ -32,6 +32,33 @@ return function(suite: Verify.Harness)
 	local describe, it, expect = test.describe, test.it, test.expect
 
 	describe("release journal", function()
+		it("reads all roots, including copies created after listing, and creates only in the primary", function()
+			local files: { [string]: string } = { ["archive/log/a"] = "approved" }
+			local created = ""
+			local journal = Journal.rooted({ "active", "archive" }, {
+				readFile = function(path)
+					return files[path]
+				end,
+				listDirectory = function(path)
+					return if path == "archive/log" then { "a", "b" } else { "b" }
+				end,
+				createReceipt = function(path, bytes)
+					assert(files[path] == nil)
+					files[path] = bytes
+				end,
+				ensureDirectory = function(path)
+					created = path
+				end,
+			})
+			expect(journal.list("log")):toEqual({ "log/b", "log/a" })
+			expect(journal.read("log/a")):toBe("approved")
+			journal.ensureDirectory("log")
+			expect(created):toBe("active/log")
+			journal.create("log/a", "approved")
+			expect(files["active/log/a"]):toBe("approved")
+			files["archive/log/a"] = "changed"
+			expect((pcall(journal.read, "log/a"))):toBe(false)
+		end)
 		it("names attempts, payloads and repeated observations beside the target's current record", function()
 			expect(Journal.attemptPath(CANONICAL, COMMIT, "pending")):toBe("journal/web." .. COMMIT .. ".pending.json")
 			expect(Journal.payloadPath(CANONICAL, COMMIT, "bin")):toBe("journal/web." .. COMMIT .. ".bin")
