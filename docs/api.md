@@ -1112,3 +1112,13 @@ journal.create("receipts/attempt.json", bytes)
 ```
 
 Supply filesystem operations through `readFile`, `listDirectory`, `createReceipt` and `ensureDirectory`. Use exclusive creation in the host. Reads check each root for disagreeing bytes even when another process adds a copy after listing. Listings retain first-seen order and collapse duplicate names. Creates and directory operations use the first root.
+
+### Bind prepared place inputs
+
+```luau
+local paths = { buildOutput = outputPath, projectFile = projectPath, identityFile = identityPath }
+local attempt = PlaceEvidence.prepared(paths, preparedBytes, sha256)
+assert(PlaceEvidence.matchesPrepared(attempt, paths, isSha256))
+```
+
+Supply `artifact`, `projectBytes` and `identityBytes` from the prepared checkout. The journal can retain the returned paths, digests and artifact size. The reader validates the stored shape and destination paths. Comparing the recorded digests to fresh bytes remains the caller's responsibility.

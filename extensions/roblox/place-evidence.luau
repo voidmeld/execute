@@ -93,6 +93,47 @@ local function readback(
 	return selected, nil
 end
 Evidence.exactKeys = exactKeys
+
+export type PreparedPaths = { read buildOutput: string, read projectFile: string, read identityFile: string }
+export type PreparedBytes = { read artifact: string, read projectBytes: string, read identityBytes: string }
+
+function Evidence.prepared(paths: PreparedPaths, bytes: PreparedBytes, hash: (string) -> string)
+	return {
+		artifactPath = paths.buildOutput,
+		artifactSha256 = hash(bytes.artifact),
+		artifactBytes = #bytes.artifact,
+		projectPath = paths.projectFile,
+		projectSha256 = hash(bytes.projectBytes),
+		buildIdentityPath = paths.identityFile,
+		buildIdentitySha256 = hash(bytes.identityBytes),
+	}
+end
+
+function Evidence.matchesPrepared(raw: unknown, paths: PreparedPaths, isDigest: (unknown) -> boolean): boolean
+	if
+		not exactKeys(raw, {
+			artifactPath = true,
+			artifactSha256 = true,
+			artifactBytes = true,
+			projectPath = true,
+			projectSha256 = true,
+			buildIdentityPath = true,
+			buildIdentitySha256 = true,
+		})
+	then
+		return false
+	end
+	local value = fields(raw)
+	return value.artifactPath == paths.buildOutput
+		and value.projectPath == paths.projectFile
+		and value.buildIdentityPath == paths.identityFile
+		and isDigest(value.artifactSha256)
+		and isDigest(value.projectSha256)
+		and isDigest(value.buildIdentitySha256)
+		and type(value.artifactBytes) == "number"
+		and value.artifactBytes >= 1
+		and value.artifactBytes % 1 == 0
+end
 Evidence.version = positiveVersion
 Evidence.path = placePath
 Evidence.url = placeUrl
