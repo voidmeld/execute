@@ -24,6 +24,12 @@ local function snapshot(root: string): Snapshot
 			end
 		end
 	end
+	for line in (Files.readFile(root .. "/runs.tsv") or ""):gmatch("[^\n]+") do
+		local fields = line:split("\t")
+		if fields[9] == "continue" then
+			current["continue/" .. fields[1]] = "continuation queued"
+		end
+	end
 	observe("land-queue/results")
 	return current
 end
@@ -37,8 +43,6 @@ return function(root: string, pause: (number) -> (), emit: (string) -> ())
 		local decoded = json.deserialize(saved)
 		assert(type(decoded) == "table", "invalid wait snapshot")
 		for path, body in decoded do
-			assert(type(path) == "string" and type(body) == "string", "invalid wait snapshot entry")
-			previous[path] = body
 		end
 	end
 	while true do

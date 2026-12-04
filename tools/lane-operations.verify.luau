@@ -29,6 +29,7 @@ return function(suite: Verify.Harness)
 				waitForLane(root, unexpected, emit)
 				fs.writeStringToFile(root .. "/reports/a.txt", "two")
 				fs.writeStringToFile(root .. "/next/b.txt", "follow up")
+				fs.writeStringToFile(root .. "/runs.tsv", "a\tno\t60\t1\t-\t-\treported\tnative\tcontinue\n")
 				waitForLane(root, unexpected, emit)
 				local polls = 0
 				waitForLane(root, function()
@@ -36,8 +37,9 @@ return function(suite: Verify.Harness)
 					assert(polls == 1)
 					fs.writeStringToFile(root .. "/land-queue/results", "LANDED b")
 				end, emit)
-				test.expect(table.concat(lines, "\n"))
-					:toBe("reports/a.txt\tone\nnext/b.txt\tfollow up\nreports/a.txt\ttwo\nland-queue/results\tLANDED b")
+				test.expect(table.concat(lines, "\n")):toBe(
+					"reports/a.txt\tone\ncontinue/a\tcontinuation queued\nnext/b.txt\tfollow up\nreports/a.txt\ttwo\nland-queue/results\tLANDED b"
+				)
 				return true
 			end)
 		end)
