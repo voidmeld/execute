@@ -220,38 +220,45 @@ local function configure(policy: Policy)
 		return out
 	end
 
+	local function check(
+		paths: { string },
+		entries: { Entry },
+		read: (string) -> string,
+		report: (string) -> ()
+	): number
+		local missing = unreasoned(entries)
+		if #missing > 0 then
+			report(("check-attribute-writes: %d allowlist entry(s) carry no reason"):format(#missing))
+			for _, entry in missing do
+				report(("  %s %s"):format(entry.path, entry.snippet))
+			end
+			return 1
+		end
+		local hits, stale = lint(paths, entries, read)
+		if #stale > 0 then
+			report(("check-attribute-writes: %d allowlist entry(s) match nothing"):format(#stale))
+			for _, entry in stale do
+				report(("  %s %s"):format(entry.path, entry.snippet))
+			end
+			return 1
+		end
+		if #hits > 0 then
+			report(("check-attribute-writes: %d attribute write(s) outside the safe writer"):format(#hits))
+			for _, hit in hits do
+				report(("  %s:%d [%s] %s"):format(hit.path, hit.line, hit.rule, hit.snippet))
+			end
+			return 1
+		end
+		report(("check-attribute-writes: clean (%d file(s), %d allowlisted)"):format(#paths, #entries))
+		return 0
+	end
 	return {
 		lintFile = lintFile,
+		check = check,
 		lint = lint,
 		unreasoned = unreasoned,
 		isProvablyBounded = isProvablyBounded,
 		carriedConstants = carriedConstants,
 	}
 end
-local function check(paths: { string }, entries: { Entry }, read: (string) -> string, report: (string) -> ()): number
-	local missing = unreasoned(entries)
-	if #missing > 0 then
-		report(("check-attribute-writes: %d allowlist entry(s) carry no reason"):format(#missing))
-		for _, entry in missing do
-			report(("  %s %s"):format(entry.path, entry.snippet))
-		end
-		return 1
-	end
-	local hits, stale = lint(paths, entries, read)
-	if #stale > 0 then
-		report(("check-attribute-writes: %d allowlist entry(s) match nothing"):format(#stale))
-		for _, entry in stale do
-			report(("  %s %s"):format(entry.path, entry.snippet))
-		end
-		return 1
-	end
-	if #hits > 0 then
-		report(("check-attribute-writes: %d attribute write(s) outside the safe writer"):format(#hits))
-		for _, hit in hits do
-			report(("  %s:%d [%s] %s"):format(hit.path, hit.line, hit.rule, hit.snippet))
-		end
-		return 1
-	end
-	report(("check-attribute-writes: clean (%d file(s), %d allowlisted)"):format(#paths, #entries))
-	return 0
-end
+return { configure = configure }

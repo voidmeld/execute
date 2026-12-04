@@ -279,17 +279,14 @@ local function checkRoots(
 	if not selected then
 		roots = policy.roots
 	end
-	return check(
-		{
-			config = policy.config,
-			roots = roots,
-			selected = selected,
-			entries = policy.entries,
-			paths = SourceScan.collect(roots, host, "%.luau$"),
-			read = read,
-		},
-		report
-	)
+	return check({
+		config = policy.config,
+		roots = roots,
+		selected = selected,
+		entries = policy.entries,
+		paths = SourceScan.collect(roots, host, "%.luau$"),
+		read = read,
+	}, report)
 end
 return {
 	normalize = normalize,
