@@ -22,7 +22,7 @@ return function(suite: Verify.Harness)
 				local function emit(line: string)
 					table.insert(lines, line)
 				end
-				local function unexpected(_: number)
+				local function unexpected(_: number): ()
 					error("missed existing change")
 				end
 				fs.writeStringToFile(root .. "/reports/a.txt", "one")

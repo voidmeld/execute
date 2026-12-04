@@ -61,7 +61,11 @@ return function(root: string, pause: (number) -> (), emit: (string) -> ())
 			for _, line in changes do
 				emit(line)
 			end
-			Files.writeFile(cursor, json.serialize(current))
+			local document: json.Object = {}
+			for path, body in current do
+				document[path] = body
+			end
+			Files.writeFile(cursor, json.serialize(document))
 			return
 		end
 		pause(2)
