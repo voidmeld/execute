@@ -1067,3 +1067,18 @@ recordDisposition(status, reason, fields, version)
 ```
 
 Start a background check with `Check.start(worker)`. Supply a candidate reader, checkout fingerprint, scheduler, check command and record writer. The worker waits for a ready candidate and an idle host. Its handle exposes `failure()` for the log of a failed check and `settle()` to finish ownership of the worker.
+
+### Read files from a Git revision
+
+Publishers can share one reader across manifest, build and evidence checks. A batch warms the same cache that individual reads use, including missing blobs. Branch and tag names are read afresh. The host owns command execution, timeouts and LFS object access.
+
+```luau
+local Files = require("@execute/tools/lib/revision-files")
+local files = Files.new({
+	read = gitShow, -- accepts one revision:path and returns bytes or nil
+	batch = catFileBatch, -- accepts ordered keys and returns git cat-file --batch output
+	resolve = function(bytes) return bytes end,
+})
+files.prefetch(commit, paths)
+local manifest = files.read(commit, "manifest.json")
+```
