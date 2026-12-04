@@ -31,6 +31,7 @@ return {
 			"/tools/lib/ops*.luau",
 			"/tools/lib/release*.luau",
 			"/tools/lib/promotion.luau",
+			"/tools/lib/checkout-check.luau",
 			"/.agents/**",
 			"/.claude/**",
 			"/README.md",
