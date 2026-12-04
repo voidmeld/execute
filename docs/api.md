@@ -1043,3 +1043,15 @@ assert(Place.matchesResponse(receipt.publishResponse, version))
 local observed, reason = Place.readback(readPlace, key, universeId, placeId, expectedRoot)
 assert(observed, reason)
 ```
+
+### Join a background checkout check
+
+A release worker can reuse a finished check bound to the same source, tree and worktree. Supply the reader, process liveness probe, wait function, checkout fingerprint and expected success line. Failures retain their diagnostics even when the checkout later changes.
+
+```luau
+local Check = require("@execute/tools/lib/checkout-check")
+local record = Check.join(reader, resultPath, candidate)
+if record and Check.failed(record, reader.passLine) then
+	print(record.log)
+end
+```
