@@ -9,6 +9,7 @@ exported member and type.
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
 | Publish a Roblox place version, check an Open Cloud key's scopes first, or read a data store entry | [Open Cloud](#open-cloud) |
+| Reopen a Studio place already synced to its Rojo server, with no panel clicks | [Rojo endpoint](#rojo-endpoint) |
 | Choose which checks to run for changed files | [Scoped checks](#scoped-checks) |
 | Check that the modules you ship fit within the compiler's register limit | [Register limit](#register-limit) |
 | Compare silent fallbacks with a reviewed allowlist | [Silent fallbacks](#silent-fallbacks) |
@@ -23,6 +24,7 @@ The examples use the `execute` alias from the [package install instructions](../
 local CallScanner = require("@execute/extensions/luau/call-scanner")
 local Lanes = require("@execute/extensions/luau/lanes")
 local OpenCloud = require("@execute/extensions/roblox/open-cloud")
+local RojoEndpoint = require("@execute/extensions/roblox/rojo-endpoint")
 local ScopedChecks = require("@execute/extensions/luau/scoped-checks")
 local RegisterLimit = require("@execute/extensions/luau/register-limit")
 local SilentFallbacks = require("@execute/extensions/luau/silent-fallbacks")
@@ -357,6 +359,30 @@ access. It decodes an entry whose value is a JSON string. It returns `nil` and `
 In the Execute source checkout, see `extensions/roblox/open-cloud.verify.luau` for the executable specification.
 
 This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, and `OpenCloud.CredentialReceipt`.
+
+## Rojo endpoint
+
+Studio's Rojo plugin reconnects a place to the server it last used, and asks before the first sync. With several
+Studios open, typing a port into the right panel is slow and easy to get wrong. This module writes the plugin's
+saved endpoint for each place a Rojo project serves, so a Studio opened on that place syncs at once.
+
+```luau
+local pinned, reason = RojoEndpoint.pinFile(settingsPath, projectPath, io)
+```
+
+`settingsPath` is the plugin settings file Studio keeps for locally installed plugins, such as
+`~/Documents/Roblox/<user id>/InstalledPlugins/0/settings.json` on macOS. `projectPath` is a Rojo project
+with `name`, `servePort` and `servePlaceIds`. `io` supplies `read`, `write` and `now` in epoch seconds. Each listed
+place gets that port, auto-reconnect is turned on, and the first-sync prompt is limited to places the project does
+not list, unless the setting is already `Never`. Other settings and other places are kept. Pin before the Studio
+opens. `pinFile` returns `false` and `project_unreadable`,
+`project_invalid`, `project_name_missing`, `serve_port_missing`, `serve_place_ids_missing`,
+`serve_place_id_invalid` or `settings_invalid` without writing. `project` validates a decoded project and `pin`
+returns the updated settings without touching the filesystem.
+
+In the Execute source checkout, see `extensions/roblox/rojo-endpoint.verify.luau` for the executable specification.
+
+This module exports the types `RojoEndpoint.Project` and `RojoEndpoint.Io`.
 
 ### `OpenCloud.API_BASE`
 
