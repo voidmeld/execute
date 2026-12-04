@@ -43,5 +43,43 @@ return function(suite: Verify.Harness)
 			record.exitcode = 1
 			expect(Check.join(reader, "receipt", record)):toEqual(record)
 		end)
+		it("records running before invoking the check and returns a failed command's log", function()
+			local states: { string } = {}
+			local stopped: { boolean } = {}
+			local runner = Check.start({
+				owner = 12,
+				label = "check",
+				passLine = "passed",
+				ready = function()
+					return { source = "aa", tree = "bb", root = "/checkout" }
+				end,
+				busy = function()
+					return false
+				end,
+				spawn = function(work)
+					work()
+				end,
+				checkout = function()
+					return "cc"
+				end,
+				write = function(record)
+					table.insert(states, record.state)
+				end,
+				run = function()
+					return 1, "failed", "failure.log"
+				end,
+				wait = function()
+					error("unexpected wait")
+				end,
+				finish = function(stop)
+					table.insert(stopped, stop)
+				end,
+				log = function() end,
+			})
+			expect(states):toEqual({ "running", "done" })
+			expect(runner.failure()):toBe("failure.log")
+			runner.settle()
+			expect(stopped):toEqual({ false })
+		end)
 	end)
 end
