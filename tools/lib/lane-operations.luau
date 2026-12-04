@@ -6,6 +6,7 @@ local hygiene = require("./lane-hygiene-host")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
+local waitForLane = require("./lane-wait")
 local Lanes = require("../../extensions/luau/lanes")
 local Objectives = require("./lane-objectives")
 local task = require("@std/task")
@@ -964,7 +965,7 @@ local function requestContinuation(
 	end
 end
 
-local USAGE = "usage: lanes tick [--dry-run] | status | admit BRIEF | close PID | continue LANE NOTE"
+local USAGE = "usage: lanes tick [--dry-run] | status | wait | admit BRIEF | close PID | continue LANE NOTE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 4 and argv[2] == "continue" then
@@ -976,7 +977,7 @@ function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 3 and (argv[2] == "admit" or argv[2] == "close") then
 		return argv[2], argv[3], nil
 	end
-	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status"), USAGE)
+	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status" or argv[2] == "wait"), USAGE)
 	return argv[2], nil, nil
 end
 
@@ -1005,6 +1006,10 @@ function Queue.run(
 	)
 	assert(not caps.open or (caps.open >= caps.maximum and caps.open < math.huge), "expected a finite open cap")
 	local root = repo .. "/" .. policy.stateDir
+	if action == "wait" then
+		waitForLane(root, assert(deps.wait, "supply a wait function"), deps.print)
+		return
+	end
 	if action == "status" or action == "preview" then
 		cycle(policy, repo, trees, root, action, deps)
 		return

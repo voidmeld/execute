@@ -114,6 +114,10 @@ committed work.
 
 ## Velocity
 
+Run `lanes wait` between reviews. Its first call shows existing reports, follow-up requests and landing results. Later calls compare file contents with the last delivered snapshot in the lane root, print changed paths with short excerpts, and exit. With no changes the call waits. Use one foreground waiter per lane root.
+
+Without the tools, keep a copy of `reports/*.txt`, `next/*.txt` and `land-queue/results`, plus the lane names marked `continue` in column nine of `runs.tsv` under their relative names. Start with an empty copy. Scan into a second directory, diff against the saved copy, and show changed paths and a few lines. On change, keep the scanned directory as the next baseline and return. Otherwise sleep briefly and repeat.
+
 The loop is as fast as its slowest wait, so remove waits before adding work.
 
 Use `lanes continue <lane> "<note>"` when a reported lane needs another pass. It preserves
