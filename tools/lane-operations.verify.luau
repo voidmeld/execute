@@ -158,6 +158,23 @@ return function(suite: Verify.Harness)
 						"editor: yes\ncap: 1h\n" .. header .. "Work.\n"
 					)
 				end
+				policy.memory = { minimumBytes = 4, maximumSwap = 0.7 }
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(#starts):toBe(0)
+				test.expect(table.concat(printed, "\n")):toContain("host memory unknown")
+				local sample = { availableBytes = 8, swapFraction = 0.71 }
+				deps.memory = function()
+					return sample
+				end
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(#starts):toBe(0)
+				test.expect(table.concat(printed, "\n")):toContain("swap 71.0%")
+				sample.swapFraction = 0.7
+				sample.availableBytes = 3
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(#starts):toBe(0)
+				test.expect(table.concat(printed, "\n")):toContain("available memory 3 bytes below 4")
+				sample.availableBytes = 8
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")

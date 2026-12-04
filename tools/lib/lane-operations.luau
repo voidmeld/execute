@@ -21,10 +21,12 @@ export type Harness = {
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
+export type Memory = { availableBytes: number, swapFraction: number }
 export type Policy = {
 	stateDir: string,
 	resource: string,
 	slots: () -> number,
+	memory: { minimumBytes: number, maximumSwap: number, units: ((body: string) -> number)? }?,
 	lightSlots: (() -> number)?,
 	caps: Caps,
 	main: string,
@@ -96,6 +98,7 @@ export type Deps = {
 	executable: (string) -> string?,
 	run: ({ string }, string) -> string,
 	print: (string) -> (),
+	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
 	realpath: ((string) -> string?)?,
 	signal: ((number, string) -> boolean)?,
@@ -389,8 +392,8 @@ local function marked(markers: string?, name: string): boolean
 	return markers ~= nil and fs.exists(markers .. "/" .. name .. ".txt")
 end
 
-local function closeOrphans(policy: Policy, trees: string, live: (string) -> boolean, deps: Deps): { [string]: boolean }
-	local holding: { [string]: boolean } = {}
+local function closeOrphans(policy: Policy, trees: string, live: (string) -> boolean, deps: Deps): { [string]: number }
+	local holding: { [string]: number } = {}
 	local owners = policy.owners
 	if not owners or not deps.resources then
 		return holding
@@ -405,7 +408,7 @@ local function closeOrphans(policy: Policy, trees: string, live: (string) -> boo
 		end
 		local present = fs.exists(tree)
 		if present and live(name) then
-			holding[name] = true
+			holding[name] = (holding[name] or 0) + 1
 		elseif item.age >= owners.orphanAge then
 			local identity = deps.identity(item.pid)
 			if signal(item.pid, "TERM") then
@@ -765,8 +768,62 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		resource[name] = true
 	end
 	local selected: { [string]: boolean } = {}
-	for _, brief in Lanes.selectStarts(resourceBriefs, resource, policy.slots()) do
+	local slots = policy.slots()
+	local reserved = 0
+	local rule = policy.memory
+	local function units(file: string): number
+		return if rule and rule.units then rule.units(Files.readFile(file) or "") else 1
+	end
+	if rule then
+		for name, active in resource do
+			if active then
+				local opened = holding[name] or 0
+				local file = root .. "/queue/" .. name .. ".txt"
+				local promised =
+					units(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
+				slots -= math.max(opened, promised) - 1
+				reserved += math.max(0, promised - opened)
+			end
+		end
+	end
+	local candidates = if rule then resourceBriefs else Lanes.selectStarts(resourceBriefs, resource, slots)
+	local remaining = slots
+	for _, active in resource do
+		if active then
+			remaining -= 1
+		end
+	end
+	for _, brief in candidates do
+		if remaining <= 0 then
+			break
+		end
+		if resource[brief.name] ~= nil then
+			continue
+		end
+		local cost = units(brief.brief)
+		if rule then
+			local sample = if deps.memory then deps.memory() else nil
+			local refusal: string? = nil
+			if not sample then
+				refusal = "host memory unknown"
+			elseif sample.swapFraction > rule.maximumSwap then
+				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
+			elseif sample.availableBytes < (reserved + cost) * rule.minimumBytes then
+				refusal = ("available memory %.0f bytes below %.0f required"):format(
+					sample.availableBytes,
+					(reserved + cost) * rule.minimumBytes
+				)
+			elseif cost > remaining then
+				refusal = "insufficient resource slots"
+			end
+			if refusal then
+				deps.print("HELD " .. brief.name .. ": " .. refusal)
+				continue
+			end
+		end
 		selected[brief.name] = true
+		reserved += cost
+		remaining -= cost
 	end
 	local lightStarts = if policy.lightSlots
 		then Lanes.selectStarts(lightBriefs, light, policy.lightSlots())
@@ -1055,6 +1112,7 @@ end
 export type HostConfig = {
 	primary: NativeHarness,
 	secondary: Harness?,
+	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
 	peers: Peers.Policy,
 	landCommand: { string },
@@ -1070,6 +1128,7 @@ function Queue.host(config: HostConfig): Deps
 		secondary = config.secondary,
 		idle = config.idle,
 		executable = config.executable,
+		memory = config.memory,
 		resources = config.resources,
 		realpath = function(directory)
 			local result = capture({ "realpath", directory })
