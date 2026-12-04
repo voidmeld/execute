@@ -822,6 +822,7 @@ Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory
 the state directory, branch prefix, trunk, named resource, its slot limit and the cap bounds in seconds:
 `caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
 Set `lightSlots` to limit the lanes that do not reserve the resource; without it they are unlimited.
+Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
 ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the
