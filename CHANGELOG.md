@@ -176,16 +176,7 @@ Existing behavior and defaults are unchanged.
 
 ## 0.2.0
 
-**Migrating from 0.1.x.** Move current permissions, hard rules, and the commands for checking and releasing
-changes into your project's `AGENTS.md`. Move open requests into the [backlog](BACKLOG.template.md) in the
-owner's words. Before you retire the old operating documents, save any information you still need about an
-unresolved release, rollback, or rights question. Follow the [operating guide](docs/OPERATING.md) for new
-work and helper assignments.
-
-Before you update the commit your project uses, remove calls to `landing`, `retention`, `guarded-surface`,
-and `commit-policy`. Push the commit that passed the checks through the route your project allows.
-Keep any required policies for access, commits, and retention in your project. For instructions on taking
-captures, see the [platform operations guide](extensions/roblox/docs/ROBLOX.md#captures).
+- Operating rules moved into the adopter's `AGENTS.md` and backlog, and the landing, retention, guarded-surface and commit-policy modules were removed.
 
 ## 0.1.4
 
