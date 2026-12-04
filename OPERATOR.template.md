@@ -33,3 +33,5 @@ Then the latest release where users run it, grants, lanes, landings and user rep
 > wrong since the last heartbeat from evidence and close it today on the
 > [failure ladder](docs/quality-loop.md#failures), and land or delete one stale branch or held brief. Report to the owner only what is live, what is broken and what
 > only they can do.
+
+Between reviews run `lanes wait`. Without the tools, compare reports, follow-up requests and landing results against the copy retained from the previous review. Print the differences and retain the observed copy before returning. Repeat the comparison after a short sleep while unchanged. See [Velocity](docs/quality-loop.md#velocity) for the watched paths.

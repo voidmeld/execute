@@ -12,6 +12,36 @@ local verdict = require("./lib/release-verdict")
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("configured lane operations", function()
+		test.it("delivers changes between calls before polling again", function()
+			Temporary.run(Temporary.root(), "wait", function(root)
+				local waitForLane = require("./lib/lane-wait")
+				fs.createDirectory(root .. "/reports")
+				fs.createDirectory(root .. "/next")
+				fs.createDirectory(root .. "/land-queue")
+				local lines = {}
+				local function emit(line: string)
+					table.insert(lines, line)
+				end
+				local function unexpected(_: number)
+					error("missed existing change")
+				end
+				fs.writeStringToFile(root .. "/reports/a.txt", "one")
+				waitForLane(root, unexpected, emit)
+				fs.writeStringToFile(root .. "/reports/a.txt", "two")
+				fs.writeStringToFile(root .. "/next/b.txt", "follow up")
+				waitForLane(root, unexpected, emit)
+				local polls = 0
+				waitForLane(root, function()
+					polls += 1
+					assert(polls == 1)
+					fs.writeStringToFile(root .. "/land-queue/results", "LANDED b")
+				end, emit)
+				test.expect(table.concat(lines, "\n"))
+					:toBe("reports/a.txt\tone\nnext/b.txt\tfollow up\nreports/a.txt\ttwo\nland-queue/results\tLANDED b")
+				return true
+			end)
+		end)
+
 		test.it("starts the configured landing after its durable owner is recorded", function()
 			Temporary.run(Temporary.root(), "landing-host", function(dir)
 				local host = Queue.host({
