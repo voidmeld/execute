@@ -553,6 +553,16 @@ local function slotHolders(active: { [string]: boolean }): string
 	return if #names == 0 then "requested slots exceed pool capacity" else "slots held by " .. table.concat(names, ", ")
 end
 
+function Queue.dispatchMode(root: string): string
+	local value = Files.readFile(root .. "/dispatch-mode")
+	if not value then
+		return "delegated"
+	end
+	local mode = value:match("^%s*(%a+)%s*$")
+	assert(mode == "solo" or mode == "delegated", "invalid dispatch-mode: set mode solo or delegated")
+	return mode
+end
+
 local function cycle(
 	policy: Policy,
 	repo: string,
@@ -563,6 +573,7 @@ local function cycle(
 	claim: string?
 )
 	local tick = action == "tick"
+	local solo = Queue.dispatchMode(root) == "solo"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
 	local latest: { [string]: Run } = {}
 	local deadlines: { [string]: number } = {}
@@ -834,7 +845,9 @@ local function cycle(
 		reason = if binary then nil else secondary.engine .. " is not installed"
 	end
 	if not tick and not claim then
-		if reason and #pending > 0 then
+		if solo then
+			table.insert(listing, "SOLO: claim eligible briefs directly")
+		elseif reason and #pending > 0 then
 			table.insert(listing, waitingLine(deps.primary, reason, {}))
 		end
 		if fs.exists(root .. "/next") then
@@ -993,7 +1006,9 @@ local function cycle(
 		end
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
 		if eligible and selected[brief.name] then
-			if secondary and binary then
+			if solo then
+				deps.print("SOLO " .. brief.name .. ": claim directly")
+			elseif secondary and binary then
 				local run = launch(policy, repo, trees, root, brief, secondary, binary, deadline, deps)
 				table.insert(runs, run)
 				saveRuns(root, runs)
@@ -1189,9 +1204,12 @@ local function requestContinuation(
 end
 
 local USAGE =
-	"usage: lanes tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
+	"usage: lanes mode [solo|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
+	if argv[2] == "mode" and (#argv == 2 or #argv == 3) then
+		return "mode", argv[3], nil
+	end
 	if #argv == 4 and argv[2] == "continue" then
 		return "continue", argv[3], argv[4]
 	end
@@ -1231,6 +1249,10 @@ function Queue.run(
 	)
 	assert(not caps.open or (caps.open >= caps.maximum and caps.open < math.huge), "expected a finite open cap")
 	local root = repo .. "/" .. policy.stateDir
+	if action == "mode" and not target then
+		deps.print(Queue.dispatchMode(root))
+		return
+	end
 	if action == "wait" then
 		waitForLane(root, assert(deps.wait, "supply a wait function"), deps.print)
 		return
@@ -1248,12 +1270,22 @@ function Queue.run(
 		assert(not problem, problem)
 		return
 	end
-	assert(action == "tick" or action == "continue" or action == "claim", USAGE)
+	assert(action == "tick" or action == "continue" or action == "claim" or action == "mode", USAGE)
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
 	fs.createDirectory(lock)
 	local ok, problem = pcall(function()
+		if action == "mode" then
+			assert(target == "solo" or target == "delegated", USAGE)
+			assert(
+				target ~= "solo" or (policy.owners and policy.owners.nativeClaims and policy.owners.markers),
+				"solo requires direct claims"
+			)
+			Files.writeFile(root .. "/dispatch-mode", target .. "\n")
+			deps.print(target)
+			return
+		end
 		if action == "claim" then
 			assert(
 				policy.owners and policy.owners.nativeClaims and policy.owners.markers,
