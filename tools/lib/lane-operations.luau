@@ -528,7 +528,9 @@ local function reapReported(root: string, run: Run, limit: number, deps: Deps)
 				now - assert(tonumber(last))
 			)
 		)
-		terminate({ { pid = pid, identity = identity } }, deps)
+		if deps.identity(pid) == identity then
+			terminate({ { pid = pid, identity = identity } }, deps)
+		end
 	end
 end
 
@@ -540,7 +542,7 @@ local function slotHolders(active: { [string]: boolean }): string
 		end
 	end
 	table.sort(names)
-	return "slots held by " .. table.concat(names, ", ")
+	return if #names == 0 then "requested slots exceed pool capacity" else "slots held by " .. table.concat(names, ", ")
 end
 
 local function cycle(policy: Policy, repo: string, trees: string, root: string, action: string, deps: Deps)
@@ -608,15 +610,17 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		end
 		if
 			tick
-			and status == "reported"
 			and not alive
 			and fs.exists(root .. "/queue/" .. lane.name .. ".txt")
 			and not fs.exists(trees .. "/" .. lane.name)
 		then
+			local reason = if status == "reported" then "a report" else "a previous run"
 			deps.print(
 				"HELD "
 					.. lane.name
-					.. ": queued brief has a report but no worktree; review the saved report and queue a fresh lane name"
+					.. ": queued brief has "
+					.. reason
+					.. " but no worktree; review the lane and queue a fresh lane name"
 			)
 		end
 		if not alive and (lane.pid ~= nil or run.legacy) then
@@ -1142,6 +1146,7 @@ function Queue.run(
 	end
 	assert(policy.resource:match("^[%w_]+$"), "invalid brief resource header")
 	local caps = policy.caps
+	assert(not policy.reportedIdleSeconds or policy.reportedIdleSeconds > 0, "expected positive reported idle interval")
 	assert(
 		caps.minimum >= 60 and caps.minimum <= caps.maximum and caps.maximum < math.huge,
 		"expected lane cap bounds of at least one minute"
