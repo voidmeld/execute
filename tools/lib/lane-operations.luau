@@ -28,6 +28,7 @@ export type Policy = {
 	slots: () -> number,
 	memory: { minimumBytes: number, maximumSwap: number, units: ((body: string) -> number)? }?,
 	lightSlots: (() -> number)?,
+	reportedIdleSeconds: number?,
 	caps: Caps,
 	main: string,
 	branchPrefix: string,
@@ -92,6 +93,7 @@ export type Deps = {
 	now: () -> number,
 	hygiene: (Lanes.Hygiene, (string) -> boolean, (string) -> ()) -> (),
 	identity: (number) -> string?,
+	cpuTime: ((number) -> string?)?,
 	idle: (() -> { Idle })?,
 	helpers: (trees: string) -> { [string]: boolean },
 	primary: NativeHarness,
@@ -502,6 +504,47 @@ local function launch(
 	}
 end
 
+local function reapReported(root: string, run: Run, limit: number, deps: Deps)
+	local pid, identity = run.lane.pid, run.identity
+	if not pid or not identity or not deps.cpuTime or not deps.signal then
+		return
+	end
+	local file = root .. "/reports/" .. run.lane.name .. ".cpu"
+	local cpu = deps.cpuTime(pid)
+	local last, sample = (Files.readFile(file) or ""):match("^(%d+)\n(.*)$")
+	local now = deps.now()
+	local key = if cpu then table.concat({ tostring(pid), identity, tostring(run.lane.startedAt), cpu }, "\t") else nil
+	if not key then
+		if last then
+			fs.remove(file)
+		end
+	elseif key ~= sample or now < (tonumber(last) or now) then
+		Files.writeFile(file, tostring(now) .. "\n" .. key)
+	elseif now - assert(tonumber(last)) >= limit and deps.identity(pid) == identity and deps.signal(pid, "TERM") then
+		deps.print(
+			("ENDING %s: reported helper PID %d used no CPU for %ds"):format(
+				run.lane.name,
+				pid,
+				now - assert(tonumber(last))
+			)
+		)
+		if deps.identity(pid) == identity then
+			terminate({ { pid = pid, identity = identity } }, deps)
+		end
+	end
+end
+
+local function slotHolders(active: { [string]: boolean }): string
+	local names = {}
+	for name, holds in active do
+		if holds then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	return if #names == 0 then "requested slots exceed pool capacity" else "slots held by " .. table.concat(names, ", ")
+end
+
 local function cycle(policy: Policy, repo: string, trees: string, root: string, action: string, deps: Deps)
 	local tick = action == "tick"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
@@ -561,6 +604,25 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 				and LaneProcess.reported(lane.report)
 				and fs.metadata(lane.report).size > 0,
 		}, now, run.cap)
+		if tick and alive and lane.pid and status == "reported" and policy.reportedIdleSeconds then
+			reapReported(root, run, policy.reportedIdleSeconds, deps)
+			alive = deps.identity(lane.pid) == run.identity
+		end
+		if
+			tick
+			and not alive
+			and fs.exists(root .. "/queue/" .. lane.name .. ".txt")
+			and not fs.exists(trees .. "/" .. lane.name)
+		then
+			local reason = if status == "reported" then "a report" else "a previous run"
+			deps.print(
+				"HELD "
+					.. lane.name
+					.. ": queued brief has "
+					.. reason
+					.. " but no worktree; review the lane and queue a fresh lane name"
+			)
+		end
 		if not alive and (lane.pid ~= nil or run.legacy) then
 			if cli and status == "exited without a report" then
 				run.exhaustedUntil = exhaustion(root .. "/reports/" .. lane.name .. ".log", cli, now)
@@ -645,6 +707,9 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			dryRun = not tick,
 		}, function(name)
 			if known[name] == true or resumes[name] ~= nil or held[name] == true then
+				return true
+			elseif not name:find("/", 1, true) and fs.exists(root .. "/queue/" .. name .. ".txt") then
+				deps.print("HELD " .. name .. ": brief remains in queue")
 				return true
 			elseif not policy.grace or name:find("/", 1, true) then
 				return false
@@ -790,21 +855,22 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 	end
-	local candidates = if rule then resourceBriefs else Lanes.selectStarts(resourceBriefs, resource, slots)
+	local resourceHolders = table.clone(resource)
 	local remaining = slots
 	for _, active in resource do
 		if active then
 			remaining -= 1
 		end
 	end
-	for _, brief in candidates do
-		if remaining <= 0 then
-			break
-		end
+	for _, brief in resourceBriefs do
 		if resource[brief.name] ~= nil then
 			continue
 		end
 		local cost = units(brief.brief)
+		if cost > remaining then
+			deps.print("HELD " .. brief.name .. ": " .. slotHolders(resourceHolders))
+			continue
+		end
 		if rule then
 			local sample = if deps.memory then deps.memory() else nil
 			local refusal: string? = nil
@@ -817,8 +883,6 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 					sample.availableBytes,
 					(reserved + cost) * rule.minimumBytes
 				)
-			elseif cost > remaining then
-				refusal = "insufficient resource slots"
 			end
 			if refusal then
 				deps.print("HELD " .. brief.name .. ": " .. refusal)
@@ -826,14 +890,22 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 		selected[brief.name] = true
+		resourceHolders[brief.name] = true
 		reserved += cost
 		remaining -= cost
 	end
 	local lightStarts = if policy.lightSlots
 		then Lanes.selectStarts(lightBriefs, light, policy.lightSlots())
 		else lightBriefs
+	local lightHolders = table.clone(light)
 	for _, brief in lightStarts do
 		selected[brief.name] = true
+		lightHolders[brief.name] = true
+	end
+	for _, brief in lightBriefs do
+		if not selected[brief.name] and light[brief.name] == nil then
+			deps.print("HELD " .. brief.name .. ": " .. slotHolders(lightHolders))
+		end
 	end
 	local waiting: { string } = {}
 	local started: { [string]: boolean } = {}
@@ -1074,6 +1146,7 @@ function Queue.run(
 	end
 	assert(policy.resource:match("^[%w_]+$"), "invalid brief resource header")
 	local caps = policy.caps
+	assert(not policy.reportedIdleSeconds or policy.reportedIdleSeconds > 0, "expected positive reported idle interval")
 	assert(
 		caps.minimum >= 60 and caps.minimum <= caps.maximum and caps.maximum < math.huge,
 		"expected lane cap bounds of at least one minute"
@@ -1174,6 +1247,10 @@ function Queue.host(config: HostConfig): Deps
 		hygiene = hygiene,
 		now = function()
 			return os.time()
+		end,
+		cpuTime = function(pid)
+			local result = capture({ "ps", "-p", tostring(pid), "-o", "time=" })
+			return if result.ok then result.stdout:match("^%s*([%d:.%-]+)%s*$") else nil
 		end,
 		identity = function(pid)
 			return (Files.processState(pid))
