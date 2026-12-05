@@ -12,7 +12,7 @@ current directory, prints measured bytes and file:line findings, and exits nonze
 | Progressive disclosure | Root instructions identify the task and its owner. Put procedures in the linked owner and load them only for matching work. Read each directory instruction against its subtree and remove every rule that also applies to siblings. |
 | One rule, one place | Give each rule one owner. Link to it from other entry points. Implement a failing check wherever a rule can be decided from repository state. Across instruction files allow zero repeated prose sentences. Review paraphrases by checking who owns each imperative. |
 | Skills | Use four frontmatter lines: delimiter, lowercase hyphenated directory name in the name field, single-line description field, delimiter. The description names the triggering task using “when” in one or two sentences and fits in 240 bytes. Keep the entire file within 4,096 bytes. Start the procedure at step 1 and include a Never list of prohibited actions. Link to shared instructions. |
-| Timeless truth | Describe current behaviour in operating docs. Delete a stale instruction when the behaviour changes. Admit a calendar date only beside the owner's attributed direction. Keep release history in the changelog. |
+| Timeless truth | Describe current behaviour in operating docs. Delete a stale instruction when the behaviour changes. Admit a calendar date only beside the owner's attributed direction. Use repository tags for release history. |
 | Memory | If persistent agent memory is enabled, maintain one index of links to repository owners. Review each entry by following its link. Move any independent rule or procedure to its repository owner. |
 
 ## Policy

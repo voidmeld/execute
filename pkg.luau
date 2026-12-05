@@ -8,6 +8,7 @@ return {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
 			"/STATE.template.md",
+			"/STRATEGY.template.md",
 			"/OPERATOR.template.md",
 			"/REFERENCE-SHELF.template.md",
 			"/REVIEWERS-EYE.template.md",

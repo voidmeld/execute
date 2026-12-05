@@ -170,4 +170,102 @@ function Process.budget(ledger: string, now: number, budget: Budget): { Brief.It
 	return { { text = "over budget: " .. text, move = budget.over, broken = true } }
 end
 
+export type Unlanded = { lane: string, finishedAt: number }
+export type Layer = { name: string, rank: number, finding: string }
+export type Release = { day: string, reason: string? }
+
+function Process.finishFirst(
+	unread: { string },
+	unlanded: { Unlanded },
+	now: number,
+	maxAge: number,
+	review: (string) -> string,
+	finish: (string) -> string
+): { Brief.Item }
+	assert(maxAge >= 0, "expected a nonnegative age")
+	local items: { Brief.Item } = {}
+	for _, lane in unread do
+		table.insert(items, { text = "unread report: " .. lane, broken = true, move = review(lane) })
+	end
+	for _, work in unlanded do
+		if now - work.finishedAt > maxAge then
+			table.insert(
+				items,
+				{ text = "finished work awaits landing: " .. work.lane, broken = true, move = finish(work.lane) }
+			)
+		end
+	end
+	return items
+end
+
+function Process.requireFinished(blockers: { Brief.Item })
+	local first = blockers[1]
+	assert(not first, if first then "cannot start new work: " .. first.text else "")
+end
+
+local function share(count: number, total: number, target: number, label: string, move: string): Brief.Item
+	assert(target >= 0 and target <= 1, "expected a share between zero and one")
+	local short = total > 0 and count / total < target
+	return {
+		text = ("%d of %d %s (target %g%%)"):format(count, total, label, target * 100),
+		broken = short or nil,
+		move = if short then move else nil,
+	}
+end
+
+function Process.mission(rows: { { Layer } }, runningLayers: { string }, target: number, move: string): { Brief.Item }
+	local lowest: Layer? = nil
+	for _, layer in rows[#rows] or {} do
+		if not lowest or layer.rank < lowest.rank then
+			lowest = layer
+		end
+	end
+	if not lowest then
+		return { { text = "latest scoreboard row has no graded layer", broken = true, move = move } }
+	end
+	local count = 0
+	for _, name in runningLayers do
+		if name == lowest.name then
+			count += 1
+		end
+	end
+	return {
+		{ text = lowest.name .. ": " .. lowest.finding },
+		share(count, #runningLayers, target, "running lanes name " .. lowest.name, move),
+	}
+end
+
+function Process.releaseShare(
+	releases: { Release },
+	day: string,
+	visible: (string) -> boolean,
+	target: number,
+	move: string
+): { Brief.Item }
+	local count, total = 0, 0
+	for _, release in releases do
+		if release.day == day then
+			total += 1
+			if release.reason and release.reason ~= "" and visible(release.reason) then
+				count += 1
+			end
+		end
+	end
+	return { share(count, total, target, "releases were user-visible on " .. day, move) }
+end
+
+function Process.ownerWaits(checklist: string): { Brief.Item }
+	local items: { Brief.Item } = {}
+	for line in checklist:gmatch("[^\r\n]+") do
+		local open = line:match("^%- %[ %] (.+)$")
+		if open then
+			table.insert(items, { text = open })
+		end
+	end
+	if #items == 0 then
+		table.insert(items, { text = "nothing waits on the owner" })
+	end
+	return items
+end
+
 return Process

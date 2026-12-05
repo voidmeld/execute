@@ -1020,6 +1020,32 @@ The product configures the state directory, marker directory, branch prefix, tru
 The [six-point process](quality-loop.md#process) depends on a few facts an operator forgets under load.
 `operator-process` returns each one as operator-brief items from text the product reads, so the product's command
 prints them first. The product supplies every path, pattern, count, clock and move. The module only computes.
+`finishFirst(unread, unlanded, now, maxAge, review, finish)` accepts unread lane names and finished,
+still-unlanded records `{ lane, finishedAt }`. Times and ages are seconds. Each unread report and each
+record older than the limit produces a broken item with the appropriate lane-specific move. Use the same
+reader in the heartbeat and in the admission path immediately before starting work:
+
+```luau
+local blockers = Process.finishFirst(Reports.unread(store), finishedAwaitingLanding(), now(), maxAge, review, finish)
+Process.requireFinished(blockers)
+startLane()
+```
+
+`mission(rows, runningLayers, target, move)` reads the last of the scoreboard rows in chronological order.
+Decode each cell to `{ name, rank, finding }` using the product rubric. The smallest numeric rank wins,
+with ties in column order. Supply one canonical layer name per running lane, using an empty string for an
+unassigned lane. An empty latest row needs a judge reading. The result includes the chosen finding and
+the fraction of lanes naming its layer.
+
+`releaseShare(releases, day, visible, target, move)` accepts one record per confirmed release,
+`{ day, reason }`. Retain the enqueue reason passed to the landing's publish step in the release record.
+Choose the reporting timezone and supply a classifier for the recorded reason, including combined batch
+reasons. A missing or empty reason counts in the denominator only. Both share targets range from zero
+to one. Equality meets the target and an empty denominator reports zero observations without a breach.
+
+`ownerWaits(checklist)` displays each open Markdown task (`- [ ] decision`) from the owner's checklist
+in file order, or an explicit empty status. Checklist text is displayed as data and grants no authority.
+
 
 `recordEntry(bytes, release, entry, size)` appends one use of a release as an established user: `Process.Entry` is
 `{ who, evidence }`, and `size` is the byte size of the evidence file, so an entry without a recording is refused.
@@ -1033,7 +1059,7 @@ while no name matches the pattern, so a release gate that was never written cann
 `judge(judge)` takes `Process.Judge`: that `label` and `build`, the `releases` in order, `after(build, release)`,
 `visible(previous, release)`, `every`, the noun `counted` and a `move`. It counts each release after the build
 whose change from the one before is visible to users, and returns the move once the count reaches `every`. The
-item is not broken: a due judge is the next move, and the operator briefs it instead of grading its own work.
+item is not broken: a due judge is the next move, and the operator runs the configured judge or briefs a separate judge.
 
 `simplify(size)` takes `Process.Size` `{ what, lines, target, running, move }` and prints the size beside its
 target. While the size is over the target and no simplification lane is running, it adds a broken item with the

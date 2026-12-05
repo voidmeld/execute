@@ -2,7 +2,7 @@
 
 Execute helps a team of agents improve a software project one change at a time. The owner puts requests in priority order.
 An agent picks the first ready item in the backlog, makes the change, and checks that it works.
-Once the checks pass, someone with permission pushes that commit to `main`.
+Once the checks pass, the authorized landing process integrates the reviewed change.
 
 Each project supplies two commands. One runs a fast check before a push. The other releases a specific revision.
 
@@ -19,6 +19,7 @@ only the specified revision to the specified destination.
 | Task | Where to go |
 | --- | --- |
 | Keep an operation improving a product when the owner has nothing queued | [The six-point process](docs/quality-loop.md#process) |
+| Define who the product serves, its mission and the outcomes to judge | [Strategy template](STRATEGY.template.md) |
 | Keep the owner's direction and the process through context compaction, a new session or a handoff | [State](docs/quality-loop.md#state) and [its template](STATE.template.md) |
 | Seat an operator and keep an unattended operation checking itself | [Operator template](OPERATOR.template.md) |
 | Print the next move from live lane, branch and landing state | [Operator brief](docs/api.md#operator-brief) |
