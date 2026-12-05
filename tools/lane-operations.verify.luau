@@ -784,6 +784,12 @@ return function(suite: Verify.Harness)
 				caller = trees .. "/busy/nested"
 				Queue.run(policy, "close", repo, trees, deps, "5")
 				test.expect(signals):toEqual({ "TERM 6", "TERM 5" })
+				deps.withExternalClose = function(resource, close)
+					return if resource.pid == 7 then close() else "reserved"
+				end
+				test.expect(refused("close", "8")):toContain("reserved")
+				Queue.run(policy, "close", repo, trees, deps, "7")
+				test.expect(signals):toEqual({ "TERM 6", "TERM 5", "TERM 7" })
 				policy.premise = nil
 				Queue.run(policy, "admit", repo, trees, deps, missing)
 				return true
