@@ -21,10 +21,11 @@ export type Harness = {
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
-export type Memory = { availableBytes: number, swapFraction: number }
+export type Memory = { availableBytes: number, swapFraction: number, hold: string? }
 export type Policy = {
 	stateDir: string,
 	resource: string,
+	resourceKeys: ((body: string) -> { string })?,
 	slots: () -> number,
 	memory: { minimumBytes: number, maximumSwap: number, units: ((body: string) -> number)? }?,
 	lightSlots: (() -> number)?,
@@ -37,7 +38,7 @@ export type Policy = {
 	worktreeCommand: (({ string }) -> { string })?,
 	objectives: string?,
 	grace: number?,
-	owners: { roots: { string }, orphanAge: number, markers: string? }?,
+	owners: { roots: { string }, orphanAge: number, markers: string?, nativeClaims: boolean? }?,
 	premise: { behind: number }?,
 	stall: { waiting: number?, resource: number? }?,
 	checkBrief: ((body: string, repo: string) -> string?)?,
@@ -103,6 +104,7 @@ export type Deps = {
 	print: (string) -> (),
 	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
+	resourceInventory: (() -> ({ [string]: boolean }, { [string]: string }))?,
 	withExternalClose: ((ResourceProcess, () -> string?) -> string?)?,
 	realpath: ((string) -> string?)?,
 	signal: ((number, string) -> boolean)?,
@@ -396,7 +398,13 @@ local function marked(markers: string?, name: string): boolean
 	return markers ~= nil and fs.exists(markers .. "/" .. name .. ".txt")
 end
 
-local function closeOrphans(policy: Policy, trees: string, live: (string) -> boolean, deps: Deps): { [string]: number }
+local function closeOrphans(
+	policy: Policy,
+	trees: string,
+	live: (string) -> boolean,
+	deps: Deps,
+	inspectOnly: boolean?
+): { [string]: number }
 	local holding: { [string]: number } = {}
 	local owners = policy.owners
 	if not owners or not deps.resources then
@@ -413,7 +421,7 @@ local function closeOrphans(policy: Policy, trees: string, live: (string) -> boo
 		local present = fs.exists(tree)
 		if present and live(name) then
 			holding[name] = (holding[name] or 0) + 1
-		elseif item.age >= owners.orphanAge then
+		elseif not inspectOnly and item.age >= owners.orphanAge then
 			local identity = deps.identity(item.pid)
 			if signal(item.pid, "TERM") then
 				table.insert(closing, { pid = item.pid, identity = identity })
@@ -545,7 +553,15 @@ local function slotHolders(active: { [string]: boolean }): string
 	return if #names == 0 then "requested slots exceed pool capacity" else "slots held by " .. table.concat(names, ", ")
 end
 
-local function cycle(policy: Policy, repo: string, trees: string, root: string, action: string, deps: Deps)
+local function cycle(
+	policy: Policy,
+	repo: string,
+	trees: string,
+	root: string,
+	action: string,
+	deps: Deps,
+	claim: string?
+)
 	local tick = action == "tick"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
 	local latest: { [string]: Run } = {}
@@ -691,7 +707,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		live = live or deps.helpers(trees)
 		return assert(live)
 	end
-	if action ~= "status" then
+	if action ~= "status" and not claim then
 		local held = LandQueue.held(root .. "/land-queue")
 		deps.hygiene({
 			repo = repo,
@@ -730,8 +746,24 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end, deps.print)
 		end
 	end
-	local pending, invalid = briefs(policy, root .. "/queue", known, anchors, repo, deps)
 	local doing = markerDirectory(policy, root)
+	if policy.owners and policy.owners.nativeClaims and doing and fs.exists(doing) then
+		for _, entry in fs.listDirectory(doing) do
+			local name = entry.name:match("^(.+)%.txt$")
+			if entry.type == "file" and name and known[name] ~= true then
+				local body = fs.readFileToString(doing .. "/" .. entry.name)
+				local heavy = body:match("^" .. policy.resource .. ":%s*yes%s") ~= nil
+				known[name] = true
+				if heavy then
+					resource[name] = true
+				else
+					light[name] = true
+				end
+				table.insert(listing, name .. "\trunning natively\t" .. doing .. "/" .. entry.name)
+			end
+		end
+	end
+	local pending, invalid = briefs(policy, root .. "/queue", known, anchors, repo, deps)
 	if policy.premise and doing and fs.exists(doing) then
 		for _, entry in fs.listDirectory(doing) do
 			if entry.type == "file" and entry.name:match("%.txt$") then
@@ -784,7 +816,12 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		if not resumes[brief.name] then
 			table.insert(listing, brief.name .. "\tqueued\t" .. brief.brief)
 		end
-		table.insert(if brief.resource then resourceBriefs else lightBriefs, { name = brief.name, brief = brief.brief })
+		if not claim or brief.name == claim then
+			table.insert(
+				if brief.resource then resourceBriefs else lightBriefs,
+				{ name = brief.name, brief = brief.brief }
+			)
+		end
 	end
 	local binary: string? = nil
 	local reason: string? = nil
@@ -796,7 +833,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		binary = deps.executable(secondary.command or secondary.engine)
 		reason = if binary then nil else secondary.engine .. " is not installed"
 	end
-	if not tick then
+	if not tick and not claim then
 		if reason and #pending > 0 then
 			table.insert(listing, waitingLine(deps.primary, reason, {}))
 		end
@@ -832,7 +869,7 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local markers = markerDirectory(policy, root)
 	local holding = closeOrphans(policy, trees, function(name)
 		return known[name] == true or helpers()[name] ~= nil or marked(markers, name)
-	end, deps)
+	end, deps, claim ~= nil)
 	for name in holding do
 		resource[name] = true
 	end
@@ -840,18 +877,36 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local slots = policy.slots()
 	local reserved = 0
 	local rule = policy.memory
-	local function units(file: string): number
-		return if rule and rule.units then rule.units(Files.readFile(file) or "") else 1
+	local open: { [string]: boolean } = {}
+	local owners: { [string]: string } = {}
+	if deps.resourceInventory then
+		open, owners = deps.resourceInventory()
+		owners = table.clone(owners)
 	end
-	if rule then
+	local function demand(file: string): (number, number, { string })
+		local body = Files.readFile(file) or ""
+		local keys = if policy.resourceKeys then policy.resourceKeys(body) else {}
+		local units = if rule and rule.units then rule.units(body) else 1
+		local warm = 0
+		for _, key in keys do
+			if open[key] then
+				warm += 1
+			end
+		end
+		return math.max(units, #keys), warm, keys
+	end
+	do
 		for name, active in resource do
 			if active then
 				local opened = holding[name] or 0
 				local file = root .. "/queue/" .. name .. ".txt"
-				local promised =
-					units(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
+				local promised, warm, keys =
+					demand(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
+				for _, key in keys do
+					owners[key] = owners[key] or name
+				end
 				slots -= math.max(opened, promised) - 1
-				reserved += math.max(0, promised - opened)
+				reserved += math.max(0, promised - math.max(opened, warm))
 			end
 		end
 	end
@@ -866,23 +921,34 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		if resource[brief.name] ~= nil then
 			continue
 		end
-		local cost = units(brief.brief)
+		local cost, warm, keys = demand(brief.brief)
+		local blocked: string? = nil
+		for _, key in keys do
+			if owners[key] and owners[key] ~= brief.name then
+				blocked = key .. " held by " .. owners[key]
+				break
+			end
+		end
+		if blocked then
+			deps.print("HELD " .. brief.name .. ": " .. blocked)
+			continue
+		end
 		if cost > remaining then
 			deps.print("HELD " .. brief.name .. ": " .. slotHolders(resourceHolders))
 			continue
 		end
 		if rule then
 			local sample = if deps.memory then deps.memory() else nil
+			local required = math.max(1, reserved + cost - warm) * rule.minimumBytes
 			local refusal: string? = nil
 			if not sample then
 				refusal = "host memory unknown"
+			elseif sample.hold then
+				refusal = sample.hold
 			elseif sample.swapFraction > rule.maximumSwap then
 				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
-			elseif sample.availableBytes < (reserved + cost) * rule.minimumBytes then
-				refusal = ("available memory %.0f bytes below %.0f required"):format(
-					sample.availableBytes,
-					(reserved + cost) * rule.minimumBytes
-				)
+			elseif sample.availableBytes < required then
+				refusal = ("available memory %.0f bytes below %.0f required"):format(sample.availableBytes, required)
 			end
 			if refusal then
 				deps.print("HELD " .. brief.name .. ": " .. refusal)
@@ -890,8 +956,11 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 		selected[brief.name] = true
+		for _, key in keys do
+			owners[key] = brief.name
+		end
 		resourceHolders[brief.name] = true
-		reserved += cost
+		reserved += cost - warm
 		remaining -= cost
 	end
 	local lightStarts = if policy.lightSlots
@@ -906,6 +975,14 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		if not selected[brief.name] and light[brief.name] == nil then
 			deps.print("HELD " .. brief.name .. ": " .. slotHolders(lightHolders))
 		end
+	end
+	if claim then
+		assert(selected[claim] and known[claim] ~= true, "native claim unavailable: " .. claim)
+		local directory = assert(doing)
+		fs.createDirectory(directory, { makeParents = true })
+		fs.move(root .. "/queue/" .. claim .. ".txt", directory .. "/" .. claim .. ".txt")
+		deps.print("CLAIMED " .. claim)
+		return
 	end
 	local waiting: { string } = {}
 	local started: { [string]: boolean } = {}
@@ -1111,7 +1188,8 @@ local function requestContinuation(
 	end
 end
 
-local USAGE = "usage: lanes tick [--dry-run] | status | wait | admit BRIEF | close PID | continue LANE NOTE"
+local USAGE =
+	"usage: lanes tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 4 and argv[2] == "continue" then
@@ -1120,7 +1198,7 @@ function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
 		return "preview", nil, nil
 	end
-	if #argv == 3 and (argv[2] == "admit" or argv[2] == "close") then
+	if #argv == 3 and (argv[2] == "admit" or argv[2] == "claim" or argv[2] == "close") then
 		return argv[2], argv[3], nil
 	end
 	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status" or argv[2] == "wait"), USAGE)
@@ -1170,12 +1248,24 @@ function Queue.run(
 		assert(not problem, problem)
 		return
 	end
-	assert(action == "tick" or action == "continue", USAGE)
+	assert(action == "tick" or action == "continue" or action == "claim", USAGE)
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
 	fs.createDirectory(lock)
 	local ok, problem = pcall(function()
+		if action == "claim" then
+			assert(
+				policy.owners and policy.owners.nativeClaims and policy.owners.markers,
+				"native claims not configured"
+			)
+			local name = assert(target, USAGE)
+			assert(name:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+			local problem = admit(policy, repo, root .. "/queue/" .. name .. ".txt", deps)
+			assert(not problem, problem)
+			cycle(policy, repo, trees, root, action, deps, name)
+			return
+		end
 		if action == "continue" then
 			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
 			return
