@@ -101,6 +101,7 @@ export type Deps = {
 	print: (string) -> (),
 	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
+	withExternalClose: ((ResourceProcess, () -> string?) -> string?)?,
 	realpath: ((string) -> string?)?,
 	signal: ((number, string) -> boolean)?,
 	wait: ((number) -> ())?,
@@ -898,6 +899,7 @@ end
 local function close(policy: Policy, trees: string, root: string, pid: number, deps: Deps): string?
 	local resources = assert(deps.resources, "supply a resources function to close a resource")
 	local signal = assert(deps.signal, "supply a signal function to close a resource")
+	local identity = deps.identity(pid)
 	local held: ResourceProcess? = nil
 	for _, item in resources() do
 		if item.pid == pid then
@@ -908,7 +910,19 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 		return ("PID %d is not one of the %s processes"):format(pid, policy.resource)
 	end
 	local tree, name = laneOf(held.path or "", ownerRoots(policy, trees))
+	local document = held.path or ""
+	local function finish(): string?
+		if not identity or identity ~= deps.identity(pid) or not signal(pid, "TERM") then
+			return ("PID %d could not be closed"):format(pid)
+		end
+		deps.print(("CLOSED %s PID %d unsaved: %s"):format(policy.resource, pid, document))
+		terminate({ { pid = pid, identity = identity } }, deps)
+		return nil
+	end
 	if not tree or not name then
+		if deps.withExternalClose then
+			return deps.withExternalClose(held, finish)
+		end
 		return ("PID %d has no open document in a lane worktree"):format(pid)
 	end
 	local live = marked(markerDirectory(policy, root), name) or deps.helpers(trees)[name] ~= nil
@@ -924,13 +938,7 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 			return ("PID %d belongs to %s, which has not finished"):format(pid, name)
 		end
 	end
-	local identity = deps.identity(pid)
-	if not identity or not signal(pid, "TERM") then
-		return ("PID %d could not be closed"):format(pid)
-	end
-	deps.print(("CLOSED %s PID %d unsaved: %s"):format(policy.resource, pid, held.path or ""))
-	terminate({ { pid = pid, identity = identity } }, deps)
-	return nil
+	return finish()
 end
 
 local function requestContinuation(

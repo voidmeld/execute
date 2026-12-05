@@ -897,7 +897,9 @@ the orphan age whose lane worktree is gone or idle is sent `TERM`, then `KILL` a
 keeps the same start identity. A `<markers>/<lane>.txt` file marks a lane started outside the tick as live.
 
 The `close` action with a PID closes one resource process now. It refuses a process with no document in a lane
-worktree. A live worker or marker restricts closing to callers in the owning worktree or its subdirectories.
+worktree unless the host supplies `withExternalClose(resource, close)`. The host verifies ownership,
+holds the reservation while calling `close()`, and returns its result or a refusal reason.
+A live worker or marker restricts closing to callers in the owning worktree or its subdirectories.
 The host resolves both directories before comparing them. Pass the shared queue repository as `repo` from every worktree.
 Pass the target and optional note returned by `lane-operations.action(argv)` after the host in `run`.
 See [Velocity](quality-loop.md#velocity) for the operator's `continue` and `wait` commands.
