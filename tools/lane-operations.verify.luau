@@ -174,10 +174,21 @@ return function(suite: Verify.Harness)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(#starts):toBe(0)
 				test.expect(table.concat(printed, "\n")):toContain("available memory 3 bytes below 4")
-				sample.availableBytes = 8
+				policy.resourceKeys = function(body)
+					return { if body:find("rank: 2", 1, true) then "second" else "first" }
+				end
+				local owners: { [string]: string } = { first = "session", second = "session" }
+				deps.resourceInventory = function()
+					return { first = true, second = true }, owners
+				end
+				sample.availableBytes = 4
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(#starts):toBe(0)
+				test.expect(table.concat(printed, "\n")):toContain("HELD c: first held by session")
+				table.clear(owners)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
-				test.expect(table.concat(printed, "\n")):toContain("HELD a: slots held by b, c")
+				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
 				local light: { [string]: string } = { e = "", f = "rank: 1\n" }

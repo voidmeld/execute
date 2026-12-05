@@ -21,10 +21,11 @@ export type Harness = {
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
-export type Memory = { availableBytes: number, swapFraction: number }
+export type Memory = { availableBytes: number, swapFraction: number, hold: string? }
 export type Policy = {
 	stateDir: string,
 	resource: string,
+	resourceKeys: ((body: string) -> { string })?,
 	slots: () -> number,
 	memory: { minimumBytes: number, maximumSwap: number, units: ((body: string) -> number)? }?,
 	lightSlots: (() -> number)?,
@@ -103,6 +104,7 @@ export type Deps = {
 	print: (string) -> (),
 	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
+	resourceInventory: (() -> ({ [string]: boolean }, { [string]: string }))?,
 	withExternalClose: ((ResourceProcess, () -> string?) -> string?)?,
 	realpath: ((string) -> string?)?,
 	signal: ((number, string) -> boolean)?,
@@ -840,18 +842,36 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 	local slots = policy.slots()
 	local reserved = 0
 	local rule = policy.memory
-	local function units(file: string): number
-		return if rule and rule.units then rule.units(Files.readFile(file) or "") else 1
+	local open: { [string]: boolean } = {}
+	local owners: { [string]: string } = {}
+	if deps.resourceInventory then
+		open, owners = deps.resourceInventory()
+		owners = table.clone(owners)
 	end
-	if rule then
+	local function demand(file: string): (number, number, { string })
+		local body = Files.readFile(file) or ""
+		local keys = if policy.resourceKeys then policy.resourceKeys(body) else {}
+		local units = if rule and rule.units then rule.units(body) else 1
+		local warm = 0
+		for _, key in keys do
+			if open[key] then
+				warm += 1
+			end
+		end
+		return math.max(units, #keys), warm, keys
+	end
+	do
 		for name, active in resource do
 			if active then
 				local opened = holding[name] or 0
 				local file = root .. "/queue/" .. name .. ".txt"
-				local promised =
-					units(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
+				local promised, warm, keys =
+					demand(if markers and not fs.exists(file) then markers .. "/" .. name .. ".txt" else file)
+				for _, key in keys do
+					owners[key] = owners[key] or name
+				end
 				slots -= math.max(opened, promised) - 1
-				reserved += math.max(0, promised - opened)
+				reserved += math.max(0, promised - math.max(opened, warm))
 			end
 		end
 	end
@@ -866,23 +886,34 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 		if resource[brief.name] ~= nil then
 			continue
 		end
-		local cost = units(brief.brief)
+		local cost, warm, keys = demand(brief.brief)
+		local blocked: string? = nil
+		for _, key in keys do
+			if owners[key] and owners[key] ~= brief.name then
+				blocked = key .. " held by " .. owners[key]
+				break
+			end
+		end
+		if blocked then
+			deps.print("HELD " .. brief.name .. ": " .. blocked)
+			continue
+		end
 		if cost > remaining then
 			deps.print("HELD " .. brief.name .. ": " .. slotHolders(resourceHolders))
 			continue
 		end
 		if rule then
 			local sample = if deps.memory then deps.memory() else nil
+			local required = math.max(1, reserved + cost - warm) * rule.minimumBytes
 			local refusal: string? = nil
 			if not sample then
 				refusal = "host memory unknown"
+			elseif sample.hold then
+				refusal = sample.hold
 			elseif sample.swapFraction > rule.maximumSwap then
 				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
-			elseif sample.availableBytes < (reserved + cost) * rule.minimumBytes then
-				refusal = ("available memory %.0f bytes below %.0f required"):format(
-					sample.availableBytes,
-					(reserved + cost) * rule.minimumBytes
-				)
+			elseif sample.availableBytes < required then
+				refusal = ("available memory %.0f bytes below %.0f required"):format(sample.availableBytes, required)
 			end
 			if refusal then
 				deps.print("HELD " .. brief.name .. ": " .. refusal)
@@ -890,8 +921,11 @@ local function cycle(policy: Policy, repo: string, trees: string, root: string, 
 			end
 		end
 		selected[brief.name] = true
+		for _, key in keys do
+			owners[key] = brief.name
+		end
 		resourceHolders[brief.name] = true
-		reserved += cost
+		reserved += cost - warm
 		remaining -= cost
 	end
 	local lightStarts = if policy.lightSlots
