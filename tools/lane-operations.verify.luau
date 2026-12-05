@@ -177,6 +177,7 @@ return function(suite: Verify.Harness)
 				sample.availableBytes = 8
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
+				test.expect(table.concat(printed, "\n")):toContain("HELD a: slots held by b, c")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
 				local light: { [string]: string } = { e = "", f = "rank: 1\n" }
@@ -196,6 +197,38 @@ return function(suite: Verify.Harness)
 				policy.lightSlots = nil
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f", "e" })
+				fs.writeStringToFile(root .. "/reports/b.txt", "ready")
+				local live = true
+				local now = 100
+				deps.now = function()
+					return now
+				end
+				deps.identity = function(pid)
+					return if pid == 3 and not live then nil else "live"
+				end
+				deps.cpuTime = function()
+					return "0:01"
+				end
+				deps.signal = function(pid, signal)
+					assert(pid == 3 and signal == "TERM")
+					live = false
+					return true
+				end
+				policy.reportedIdleSeconds = 300
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				now += 299
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(live):toBe(true)
+				now += 1
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(live):toBe(false)
+				deps.hygiene = function(_, active)
+					test.expect(active("b")):toBe(true)
+				end
+				fs.removeDirectory(repo .. "/trees/b")
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(table.concat(printed, "\n")):toContain("HELD b: queued brief has a report but no worktree")
+				test.expect(table.concat(printed, "\n")):toContain("HELD b: brief remains in queue")
 				return true
 			end)
 		end)
