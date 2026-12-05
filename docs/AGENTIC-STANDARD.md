@@ -17,8 +17,10 @@ current directory, prints measured bytes and file:line findings, and exits nonze
 
 ## Policy
 
-Use one field and one value per line. Supply exactly one `root` path, a positive `budget`
-in bytes, and one `target` path per required navigation destination. List other auto-loaded
+Use one field and one value per line. Supply exactly one `root` path
+and one `target` path per required navigation destination. Set a positive `budget`
+in bytes to run the full audit. Set `checks routes` to check document presence, skill
+frontmatter, local link destinations and target reachability without an editorial audit. List other auto-loaded
 files as `cold`, task-scoped instruction files as `doc`, and every advertised SKILL.md as
 `skill`. Paths are repository-relative. Keep the policy with the adopter's gate.
 
