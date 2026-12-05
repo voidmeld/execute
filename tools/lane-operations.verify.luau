@@ -162,8 +162,8 @@ return function(suite: Verify.Harness)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(#starts):toBe(0)
 				test.expect(table.concat(printed, "\n")):toContain("host memory unknown")
-				local sample = { availableBytes = 8, swapFraction = 0.71 }
-				deps.memory = function()
+				local sample: Queue.Memory = { availableBytes = 8, swapFraction = 0.71 }
+				deps.memory = function(): Queue.Memory?
 					return sample
 				end
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
@@ -189,7 +189,7 @@ return function(suite: Verify.Harness)
 				table.clear(owners)
 				Queue.run(policy, "claim", repo, repo .. "/trees", deps, "a")
 				test.expect(fs.exists(root .. "/doing/a.txt")):toBe(true)
-				test.expect(pcall(Queue.run, policy, "claim", repo, repo .. "/trees", deps, "c")):toBe(false)
+				test.expect(pcall(Queue.run, policy, "claim", repo, repo .. "/trees", deps, "c", nil)):toBe(false)
 				test.expect(fs.exists(root .. "/queue/c.txt")):toBe(true)
 				fs.move(root .. "/doing/a.txt", root .. "/queue/a.txt")
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
