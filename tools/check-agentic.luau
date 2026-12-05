@@ -6,12 +6,16 @@ local Destination = require("./lib/markdown-destination")
 local policy = process.args[2] or "tools/agentic.policy"
 local root: string? = nil
 local budget: number? = nil
+local routesOnly = false
 local docs: { [string]: string } = {}
 local targets: { string } = {}
 for line in fs.readFileToString(policy):gmatch("[^\r\n]+") do
 	local key, value = line:match("^(%w+)%s+(.+)$")
 	assert(value, "invalid policy line " .. line)
-	if key == "budget" then
+	if key == "checks" then
+		assert(value == "routes" and not routesOnly, "expected checks routes")
+		routesOnly = true
+	elseif key == "budget" then
 		budget = assert(tonumber(value))
 	elseif key == "target" then
 		table.insert(targets, value)
@@ -25,7 +29,8 @@ for line in fs.readFileToString(policy):gmatch("[^\r\n]+") do
 		end
 	end
 end
-assert(root and budget and budget > 0 and #targets > 0, "policy needs root, positive budget and targets")
+assert(root and #targets > 0, "policy needs root and targets")
+assert(if routesOnly then budget == nil else budget ~= nil and budget > 0, "supply checks routes or a positive budget")
 local findings: { string } = {}
 local function flag(path: string, line: number, rule: string)
 	table.insert(findings, ("%s:%d: %s"):format(path, line, rule))
@@ -52,8 +57,17 @@ for _, path in paths do
 		local name = (body[2] or ""):match("^name: ([a-z0-9%-]+)$")
 		local desc = (body[3] or ""):match("^description: (%S.*)$") or ""
 		bytes += #desc
-		if body[1] ~= "---" or body[4] ~= "---" or not name or name ~= path:match("([^/]+)/SKILL%.md$") then
+		if
+			body[1] ~= "---"
+			or body[4] ~= "---"
+			or desc == ""
+			or not name
+			or name ~= path:match("([^/]+)/SKILL%.md$")
+		then
 			flag(path, 1, "skill-frontmatter")
+		end
+		if routesOnly then
+			continue
 		end
 		local _, sentences = desc:gsub("[.!?]+%s", "")
 		if #desc > 240 or not desc:lower():find("%f[%a]when%f[%A]") or sentences > 1 or not desc:match("[.!?]$") then
@@ -70,6 +84,9 @@ for _, path in paths do
 		first = 5
 	elseif docs[path] ~= "doc" then
 		bytes += #source
+	end
+	if routesOnly then
+		continue
 	end
 	local pending = ""
 	local start = first
@@ -148,9 +165,11 @@ for _, target in targets do
 		flag(root, 1, "missing-route " .. target)
 	end
 end
-print(("cold-context %d/%d bytes"):format(bytes, budget))
-if bytes > budget then
-	flag(root, 1, "cold-budget")
+if budget then
+	print(("cold-context %d/%d bytes"):format(bytes, budget))
+	if bytes > budget then
+		flag(root, 1, "cold-budget")
+	end
 end
 table.sort(findings)
 for _, finding in findings do
