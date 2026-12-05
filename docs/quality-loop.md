@@ -1,8 +1,8 @@
 # Continuous quality loop
 
 Use this loop to keep one operator improving a product around the clock, including when the owner has nothing
-queued. The owner sets direction and judges taste. The operator does the work itself: it decides, changes the
-product, proves the change with scenarios, lands, releases and uses the live product. The whole process is the six
+queued. The owner sets direction and judges taste. The product chooses who implements changes under [Helpers](#helpers).
+The operator sets priorities, reviews the proof, lands changes and judges the released product. The whole process is the six
 points below; the product writes its own values for them at the top of its [state file](../STATE.template.md).
 
 ## Process
@@ -29,9 +29,8 @@ points below; the product writes its own values for them at the top of its [stat
 ## Workbench
 
 The operator keeps one working tree that follows the trunk and one set of runtimes that stay open for the whole
-session: one per part of the product a scenario runs in, each connected to the working tree so an edit shows up
-without a rebuild. It edits, runs a scenario in the runtime that covers the change, and writes the next change
-while that scenario runs. It never closes a runtime to save effort; the heartbeat checks each is open and
+session: one per part of the product a scenario runs in. The implementer proves the candidate revision in its
+assigned runtime and returns the results for review. The heartbeat checks each runtime is open and
 connected, and the host's measured memory sets how many there are.
 
 Scenarios are the proof and the place rough edges show. When a scenario or its tooling fails the operator, the
@@ -64,7 +63,7 @@ The product configures its judge with a rubric, its proof rules and a count of u
    reopens it. Then it ranks the five weakest things it found, worst first, each with evidence paths.
 3. **Brief.** It writes one brief per finding, naming the problem, its evidence, what done looks like and the
    commit it was `verified:` against, and marks it `rank: <1-5>`.
-4. **Fix and prove.** The operator turns each brief into a number, then a change, under the product's proof rules.
+4. **Fix and prove.** The implementer turns each brief into a number, then a change, under the product's proof rules.
    Specs alone do not prove a user-visible change.
 
 An item the judge still finds broken after two runs is rethought instead of retried. If the scoreboard stalls
@@ -103,9 +102,10 @@ logged and gates nothing.
 
 ## Helpers
 
-Helpers are optional; the operator stays the one who decides, lands and judges. Start a helper when work is
-independent of what the operator is doing and would otherwise wait: a mechanical move, a deletion, a library
-change, a long headless check. Give it its own worktree, a [brief](helper-brief.md) with the model named and a cap,
+Record the implementation policy in the product's state file. An operator can implement changes directly, delegate
+independent jobs, or queue every change for helpers. With full delegation the operator writes briefs, reviews reports
+and evidence, lands and judges. Helpers make every product, tooling and documentation edit, including recording the
+operator's grades in tracked files. Give each helper its own worktree, a [brief](helper-brief.md) with the model named and a cap,
 and review its commits like any other change. A helper never drives the operator's workbench runtimes; it works
 headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api.md#lanes)
 start, cap, tick and clean up helper lanes; a command-line harness such as Codex takes queued lanes while it is
