@@ -860,6 +860,12 @@ user-visible work, use the heavy model. A live worker holds its slot through its
 A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
+Use `mode` or `lane-operations.dispatchMode(stateDirectory)` to read the persistent dispatch setting. A new queue defaults to `delegated`.
+With direct claims configured, `mode solo` keeps tick maintenance and landing active while
+reserving eligible work for the operator. Claim independent briefs, start bounded background
+operations, and return to each result before releasing its claim. Existing workers retain
+their assignments. `mode delegated` resumes automatic starts. Both switches use the tick lock.
+
 Declare the primary as a native harness: `{ engine, models = { heavy, light }, native = true }`. It is the
 orchestrator's own workers, always available, and the tick never launches it. Optionally declare a
 secondary command-line harness with its executable, heavy and light models, argument builder, report
