@@ -14,6 +14,14 @@ function Journal.attemptPath(canonical: string, commit: string, suffix: string):
 	return stem(canonical) .. "." .. commit .. "." .. suffix .. ".json"
 end
 
+function Journal.attemptParts(canonical: string, path: string): (string?, string?)
+	local prefix = stem(canonical) .. "."
+	if path:sub(1, #prefix) ~= prefix then
+		return nil, nil
+	end
+	return path:sub(#prefix + 1):match("^([^./\\]+)%.([^/\\]+)%.json$")
+end
+
 function Journal.payloadPath(canonical: string, commit: string, extension: string): string
 	return stem(canonical) .. "." .. commit .. "." .. extension
 end

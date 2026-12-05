@@ -953,6 +953,10 @@ version for a person; if not, the upload never landed and may be retried.
 Retain successful releases with [journal retention](#machine-wide-check-slots-and-journal-retention) and
 read automated release checks with [release verdicts](#release-verdicts).
 
+`Journal.attemptParts(canonical, path)` returns the source and disposition for a sibling attempt
+with a dot-free source identifier. It matches the target stem literally and returns nil for unrelated
+paths. Callers validate the returned source and disposition against their own journal policy.
+
 ## Machine-wide check slots and journal retention
 
 Point every checkout at one host directory and configure the same positive slot count.

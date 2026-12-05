@@ -32,6 +32,16 @@ return function(suite: Verify.Harness)
 	local describe, it, expect = test.describe, test.it, test.expect
 
 	describe("release journal", function()
+		it("reads source and disposition only from attempts beside the exact target", function()
+			local target = "root/a.b[1].json"
+			local path = Journal.attemptPath(target, COMMIT, "hold-0123")
+			local source, suffix = Journal.attemptParts(target, path)
+			expect(source):toBe(COMMIT)
+			expect(suffix):toBe("hold-0123")
+			for _, other in { CANONICAL, target, path .. ".bak", path:gsub("a%.b", "axb"), "root/a.b[1].a.b/c.json" } do
+				expect((Journal.attemptParts(target, other))):toBeNil()
+			end
+		end)
 		it("reads all roots, including copies created after listing, and creates only in the primary", function()
 			local files: { [string]: string } = { ["archive/log/a"] = "approved" }
 			local created = ""
