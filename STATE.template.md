@@ -34,4 +34,13 @@ document and delete it here.
 ## Limits
 
 - [a request the owner declined, or a grant with its scope; a grant recorded here is a reminder, not permission]
-- [what only the owner can do, and what it blocks]
+
+
+## Owner involvement
+
+Read the [strategy](STRATEGY.template.md) for the outcomes these decisions serve.
+
+- The owner personally decides [reserved decisions].
+- Send [events, evidence and cadence] through [channel]. Track open decisions in [repository checklist path], one unchecked Markdown task per request.
+- The operator handles [delegated decisions and routine work] within [limits] while an owner decision is pending.
+- Dispatch waits after [maximum finished-but-unlanded age] or any unread report. Target [share] of running lanes on the weakest layer and [share] of releases with a user-visible enqueue reason.

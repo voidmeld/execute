@@ -47,6 +47,64 @@ return function(suite: Verify.Harness)
 	local expect = test.expect
 
 	test.describe("operator process", function()
+		test.it("refuses dispatch until reports are read and overdue finished work is resolved", function()
+			local function action(lane: string): string
+				return "resolve " .. lane
+			end
+			local finished = { { lane = "a", finishedAt = 10 } }
+			local blockers = Process.finishFirst({ "b" }, finished, 21, 10, action, action)
+			expect(#blockers):toBe(2)
+			expect(pcall(Process.requireFinished, blockers)):toBe(false)
+			expect(pcall(Process.requireFinished, {})):toBe(true)
+			expect(blockers[1].broken):toBe(true)
+			expect(blockers[1].move):toBe("resolve b")
+			expect(blockers[2].broken):toBe(true)
+			expect(blockers[2].move):toBe("resolve a")
+			expect(#Process.finishFirst({}, finished, 20, 10, action, action)):toBe(0)
+		end)
+
+		test.it("uses the first weakest layer of the latest row and counts every running lane", function()
+			local rows = {
+				{ { name = "Import", rank = 0, finding = "old" } },
+				{
+					{ name = "Search", rank = 3, finding = "works" },
+					{ name = "Export", rank = 1, finding = "drops labels" },
+					{ name = "Print", rank = 1, finding = "slow" },
+				},
+			}
+			local items = Process.mission(rows, { "Export", "" }, 0.6, "review allocation")
+			expect(items[1].text):toBe("Export: drops labels")
+			expect(items[2].text):toBe("1 of 2 running lanes name Export (target 60%)")
+			expect(items[2].broken):toBe(true)
+			expect(Process.mission(rows, { "Export", "" }, 0.5, "review")[2].move):toBeNil()
+			expect(Process.mission(rows, {}, 1, "review")[2].broken):toBeNil()
+			expect(Process.mission({}, {}, 1, "grade")[1].broken):toBe(true)
+		end)
+
+		test.it("counts releases on the requested day by their retained enqueue reason", function()
+			local releases: { Process.Release } = {
+				{ day = "today", reason = "visible" },
+				{ day = "today" },
+				{ day = "yesterday", reason = "internal" },
+			}
+			local function visible(reason: string): boolean
+				return reason == "visible"
+			end
+			local item = Process.releaseShare(releases, "today", visible, 0.5, "review")[1]
+			expect(item.text):toBe("1 of 2 releases were user-visible on today (target 50%)")
+			expect(item.broken):toBeNil()
+			expect(Process.releaseShare(releases, "today", visible, 1, "review")[1].move):toBe("review")
+			expect(Process.releaseShare(releases, "tomorrow", visible, 1, "review")[1].broken):toBeNil()
+		end)
+
+		test.it("lists only outstanding owner actions as information", function()
+			local items = Process.ownerWaits("- [ ] Choose scope\r\n- [x] Pick name\n- [ ] Grant access")
+			expect(#items):toBe(2)
+			expect(items[1].text):toBe("Choose scope")
+			expect(items[2].text):toBe("Grant access")
+			expect(items[2].move):toBeNil()
+			expect(Process.ownerWaits("- [x] Done")[1].text):toBe("nothing waits on the owner")
+		end)
 		test.it("asks for an entry as an established user until the live release has one with evidence", function()
 			local missing = Process.entered(Process.entry(nil, "r2"), "r2", SEAT)[1]
 			expect(missing.text):toBe("nobody has entered r2 as an established user on a phone")

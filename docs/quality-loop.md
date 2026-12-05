@@ -45,7 +45,15 @@ saying what blocks.
 The operator's one command prints what the process depends on, each from live state with
 [`operator-process`](api.md#operator-process): whether the live release was entered as an established user, a
 missing gate, a due judge and whether the product is over its size target with no simplification under way. Every
-broken line it prints can be cleared by the next release or is deleted.
+broken line names work the operator can resolve.
+
+Before admitting another lane, read all outstanding reports and resolve finished work older than the
+age set in state. Print the blockers first and use the same check in dispatch. Read the latest scoreboard
+row and show its weakest layer, finding and current share of running lanes against the strategy target.
+At review, count the day's confirmed releases using their recorded enqueue reasons to measure the
+user-visible share. Keep one repository checklist of decisions waiting on the owner. Continue delegated
+work while those decisions are open. The [strategy](../STRATEGY.template.md) owns the outcomes and the
+[state file](../STATE.template.md) owns operating thresholds and escalation policy.
 
 Every change, to the product or to the process, prefers deleting, folding and moving generic parts into a shared
 library. Stop where further simplification would lose user-felt quality, a check that catches real breakage, or
