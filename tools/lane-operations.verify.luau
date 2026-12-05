@@ -174,11 +174,12 @@ return function(suite: Verify.Harness)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(#starts):toBe(0)
 				test.expect(table.concat(printed, "\n")):toContain("available memory 3 bytes below 4")
-				policy.resourceKeys = function(body)
+				policy.resourceKeys = function(body: string): { string }
 					return { if body:find("rank: 2", 1, true) then "second" else "first" }
 				end
 				local owners: { [string]: string } = { first = "session", second = "session" }
-				deps.resourceInventory = function()
+				policy.owners = { roots = {}, markers = "doing", nativeClaims = true, orphanAge = 3600 }
+				deps.resourceInventory = function(): ({ [string]: boolean }, { [string]: string })
 					return { first = true, second = true }, owners
 				end
 				sample.availableBytes = 4
@@ -186,6 +187,11 @@ return function(suite: Verify.Harness)
 				test.expect(#starts):toBe(0)
 				test.expect(table.concat(printed, "\n")):toContain("HELD c: first held by session")
 				table.clear(owners)
+				Queue.run(policy, "claim", repo, repo .. "/trees", deps, "a")
+				test.expect(fs.exists(root .. "/doing/a.txt")):toBe(true)
+				test.expect(pcall(Queue.run, policy, "claim", repo, repo .. "/trees", deps, "c")):toBe(false)
+				test.expect(fs.exists(root .. "/queue/c.txt")):toBe(true)
+				fs.move(root .. "/doing/a.txt", root .. "/queue/a.txt")
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
 				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
