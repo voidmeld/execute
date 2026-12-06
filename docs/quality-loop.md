@@ -122,7 +122,7 @@ committed work.
 
 ## Solo mode
 
-In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
+The owner chooses the dispatch mode. In delegated mode, [helpers](#helpers) take eligible briefs. In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
 background work: several lanes stay in flight at once, each on its own runtime, and the operator never waits on a
 command.
 
