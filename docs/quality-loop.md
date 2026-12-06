@@ -120,6 +120,33 @@ start, cap, tick and clean up helper lanes; a command-line harness such as Codex
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
 
+## Solo mode
+
+In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
+background work: several lanes stay in flight at once, each on its own runtime, and the operator never waits on a
+command.
+
+1. **Start from a checklist row.** Take the next row of the product's acceptance checklist in the one order. The
+   row names the bar, its source and the scenario that measures it.
+2. **Look before adding.** Search for an existing system that already does the job and tune or extend it. Read the
+   live value, not configuration nothing reads. A second system beside the first is a defect.
+3. **Brief, claim and set up.** Admit the brief, claim it, create its worktree from the trunk and run worker setup
+   before the first edit.
+4. **Scenario first.** Build the row's scenario if it does not exist: it asserts the behaviour, measures the row's
+   number and captures the frames or clip that prove it.
+5. **Measure the trunk, change, measure again.** Lock a free runtime, prove the trunk and then the candidate at
+   every required view, and run the checks the brief names.
+6. **Background every long step.** Runtime mounts, scenario runs, check groups, playthroughs, landings and releases
+   run in the background, chained in one command when they depend on each other. While they run, start the next
+   lane on another runtime, review a finished one, or merge a library pull request whose gate passed.
+7. **Judge, land and release the runtime.** Land when the number meets the bar or moves clearly toward it and the
+   recording is clearly better than the reference comparison; otherwise record the finding and hold the brief. Keep
+   the evidence with the lane, return the runtime to the trunk and release its lock.
+8. **Fix forward.** When a landed change duplicates or breaks something, the next lane repairs it.
+
+Keep durable operating rules in the product's operating document, not in its state file or an agent's memory.
+Memory points at the documents and holds no rules of its own.
+
 ## Velocity
 
 Run `lanes wait` between reviews. Its first call shows existing reports, follow-up requests and landing results. Later calls compare file contents with the last delivered snapshot in the lane root, print changed paths with short excerpts, and exit. With no changes the call waits. Use one foreground waiter per lane root.
