@@ -26,6 +26,15 @@ item open and record what happened so the next person knows what to fix.
 Continue with the next ready request. Once every item is done or blocked, resume when a new request
 arrives or a blocked item is ready to start again.
 
+<a name="grants"></a>
+
+## Grants are optional
+
+No required operating step depends on a computer-use or app-control grant. A grant may lapse at any time, so
+it only speeds optional work. Give every required step a path that needs none, such as an API, a command or
+a scheduled job. Record a step that needs a person, with no grant to stand in, on the owner's list and keep
+the queue moving. Never let it block other items.
+
 ## Stall check
 
 When you start an item, pick a time to check progress, such as 30 minutes from now.
