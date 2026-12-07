@@ -9,6 +9,8 @@ local Landing = require("./lib/landing")
 local Queue = require("./lib/land-queue")
 local Conflicts = require("./lib/land-conflicts")
 local Peers = require("./lib/lane-peers")
+local LandHost = require("./lib/land-host")
+local Lanes = require("../extensions/luau/lanes")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
@@ -156,6 +158,7 @@ return function(suite: Verify.Harness)
 					publish = function(tip, reason)
 						table.insert(events, "publish " .. tip)
 						table.insert(released, reason or "")
+						return nil
 					end,
 				}
 			end
@@ -175,12 +178,98 @@ return function(suite: Verify.Harness)
 			test.expect(conflicted.landed):toEqual({ "b" })
 			test.expect(events):toEqual({ "apply a", "apply b", "check main+b", "publish main+b" })
 			local broken = steps({}, {})
-			broken.publish = function(_tip: string, _reason: string?): ()
+			broken.publish = function(_tip: string, _reason: string?): string?
 				error("Pushed main+a. release failed", 0)
+				return nil
 			end
 			local failed = Batch("main", { { name = "a", reason = "Release" } }, broken)
 			test.expect(failed.landed):toEqual({})
 			test.expect(failed.failed.a):toContain("release failed")
+			local held = steps({}, {})
+			held.publish = function(_tip: string, _reason: string?): string?
+				return "release held: stage refused"
+			end
+			local pushed = Batch("main", { { name = "a", reason = "Release" }, { name = "b" } }, held)
+			test.expect(pushed.landed):toEqual({ "a", "b" })
+			test.expect(pushed.tip):toBe("main+a+b")
+			test.expect(pushed.held):toBe("release held: stage refused")
+			test.expect(next(pushed.failed)):toBe(nil)
+		end)
+		test.it("records a pushed landing whose release held as landed with its one-line note", function()
+			Temporary.run(Temporary.root(), "held-release", function(dir)
+				Queue.enqueue(dir, "pushed", "publish")
+				Queue.drain(dir, dir, function()
+					return "LANDED pushed abc123 release held: ship failed: stage refused (log /logs/ship.log)  \nnoise"
+				end, function() end)
+				test.expect(Queue.failed(dir).pushed):toBeFalsy()
+				test.expect(Queue.held(dir).pushed):toBeFalsy()
+				test.expect(fs.readFileToString(dir .. "/results"))
+					:toContain("\tLANDED pushed abc123 release held: ship failed: stage refused (log /logs/ship.log)\n")
+				return true
+			end)
+		end)
+		test.it("summarizes a failed release log through the host policy", function()
+			Temporary.run(Temporary.root(), "release-summary", function(dir)
+				local config: Lanes.Landing = {
+					repo = dir .. "/repo",
+					worktree = dir .. "/lane",
+					branch = "work/lane",
+					main = "main",
+					remote = "origin",
+					setup = { "true" },
+					check = { "true" },
+					release = { "publish", "reason" },
+					otherPids = {},
+				}
+				local function host(summary: string?): Peers.Commands
+					return LandHost.new(
+						{
+							conflicts = {},
+							timeout = function()
+								return 60
+							end,
+							summary = function(text)
+								return text
+							end,
+							releaseRunning = function()
+								return false
+							end,
+							releaseLog = function()
+								return dir .. "/logs/release.log"
+							end,
+							releaseHold = function(log)
+								test.expect(log):toBe(dir .. "/logs/release.log")
+								return summary
+							end,
+						},
+						config,
+						{
+							run = function(argv)
+								local out = if argv[2] == "branch"
+									then "main"
+									elseif argv[2] == "rev-parse" then "abc"
+									else ""
+								local code = if argv[1] == "/bin/sh" then 1 else 0
+								return { ok = code == 0, exitcode = code, stdout = out, stderr = "" }
+							end,
+							releaseRunning = function()
+								return false
+							end,
+							interrupted = function()
+								return false
+							end,
+						}
+					)
+				end
+				local ok, problem =
+					pcall(host("production check refused").run, { "publish", "reason", "abc" }, config.repo, nil)
+				test.expect(ok):toBeFalsy()
+				test.expect(tostring(problem))
+					:toBe("ship failed: production check refused (log " .. dir .. "/logs/release.log)")
+				local _, plain = pcall(host(nil).run, { "publish", "reason", "abc" }, config.repo, nil)
+				test.expect(tostring(plain)):toBe("ship failed (log " .. dir .. "/logs/release.log)")
+				return true
+			end)
 		end)
 		test.it("rebases reviewed worktrees onto one tip, pushes once and restores the failing lane", function()
 			Temporary.run(Temporary.root(), "batch-landing", function(home)
@@ -231,7 +320,7 @@ return function(suite: Verify.Harness)
 							setup = { "true" },
 							check = { "true" },
 							release = if reason
-								then { "/bin/sh", "-c", 'echo "$0" >>../released', reason }
+								then { "/bin/sh", "-c", 'test "$0" != Refused && echo "$0" >>../released', reason }
 								else { "git", "merge", "--ff-only" },
 							otherPids = {},
 						}
@@ -291,6 +380,24 @@ return function(suite: Verify.Harness)
 				test.expect(fs.exists(trees .. "/also")):toBeFalsy()
 				test.expect(git(trees .. "/bad", "rev-parse", "HEAD")):toBe(originals.bad)
 				test.expect(git(origin, "show", "main:also")):toBe("also")
+				git(repo, "worktree", "add", "-q", "-b", "work/late", trees .. "/late", outcome.tip)
+				fs.writeStringToFile(trees .. "/late/late", "late\n")
+				git(trees .. "/late", "add", ".")
+				git(trees .. "/late", "commit", "-qm", "late")
+				local held = Landing.run(policy, home, { { name = "late", reason = "Refused" } }, commands, {
+					processes = function()
+						return {}
+					end,
+					pause = function()
+						return nil
+					end,
+				})
+				test.expect(held.landed):toEqual({ "late" })
+				test.expect(held.held):toContain("release held: ")
+				test.expect(git(origin, "rev-parse", "main")):toBe(held.tip)
+				test.expect(fs.exists(trees .. "/late")):toBeFalsy()
+				test.expect(git(repo, "branch", "--list", "work/late")):toBe("")
+				test.expect(releases):toEqual({ "Clearer errors", "Refused" })
 				return true
 			end)
 		end)
