@@ -219,8 +219,11 @@ must be outside the landing queue and still unlanded.
   trunk tip, runs the checks once, splits a failing batch to isolate the failure, pushes once and runs one
   release with the reasons joined. The release walks its channels in order and pauses only where the product's
   `admit` holds one.
-- Make no direct pushes to the trunk while a landing runs; queue them behind it. Inspect every failure, including
-  an interrupted landing, before requeueing.
+- Make no direct pushes to the trunk while a landing runs; queue them behind it. The tick requeues an entry once
+  when its landing process ended, its branch is unchanged and it has no release reason. Inspect every other
+  failure, including a second interruption, before requeueing.
+- After a host restart, the tick resumes in place each claimed lane that has a worktree, no report and no live
+  worker. A queued brief whose worktree already exists continues when its branch has commits and is otherwise held.
 - Leave no litter: land or explicitly discard idle work, stray worktrees and unattached branches in the same
   watch cycle.
 - After every release, verify the change where users run it. A passing
