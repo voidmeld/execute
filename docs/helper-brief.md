@@ -36,5 +36,7 @@ Unproven: <claims no check covered, or none>
 Next: <the one move for the operator>
 ```
 
+`Verdict:` takes exactly one of the words ready, blocked or finding. Each of the other five lines appears exactly once.
+
 Detail follows after a blank line. The landing refuses to enqueue a lane whose report lacks the block, and the
 helper's final message repeats it.
