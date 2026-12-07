@@ -44,6 +44,7 @@ export type Policy = {
 	stall: { waiting: number?, resource: number? }?,
 	checkBrief: ((body: string, repo: string) -> string?)?,
 	prompt: { skill: string, never: string, headers: { string }? }?,
+	restack: { note: string }?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -123,6 +124,7 @@ export type Deps = {
 	behind: ((repo: string, revision: string, trunk: string) -> number?)?,
 	ahead: ((repo: string, branch: string, trunk: string) -> number?)?,
 	revision: ((repo: string, ref: string) -> string?)?,
+	stacked: ((repo: string, branch: string, trunk: string, prefix: string) -> { string })?,
 }
 
 local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
@@ -1219,6 +1221,20 @@ local function admit(policy: Policy, repo: string, file: string, deps: Deps): st
 	local _, problem = parseBrief(policy, name, file, function()
 		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
 	end, repo, deps)
+	local stacked = deps.stacked
+	if not problem and stacked then
+		local bases = stacked(repo, policy.branchPrefix .. name, policy.main, policy.branchPrefix)
+		if #bases > 0 then
+			deps.print(
+				("WARN %s is based on lane %s, not %s; it cannot land until they do, so restack it onto %s first"):format(
+					name,
+					table.concat(bases, ", "),
+					policy.main,
+					policy.main
+				)
+			)
+		end
+	end
 	return problem
 end
 
@@ -1365,6 +1381,23 @@ local function requestContinuation(
 	end
 end
 
+local function restackAfterConflict(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps)
+	local rule = assert(policy.restack)
+	local ok, problem = pcall(function()
+		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, trees .. "/" .. name)
+		assert(status == "", "its worktree has changes")
+		requestContinuation(policy, repo, trees, root, name, rule.note, deps)
+	end)
+	deps.print(
+		if ok
+			then ("RESTACK %s: landing hit a rebase conflict, so a continuation is queued"):format(name)
+			else ("HELD %s: landing hit a rebase conflict and %s; restack it by hand"):format(
+				name,
+				(tostring(problem):gsub("^%S+:%d+: ", ""))
+			)
+	)
+end
+
 local USAGE =
 	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE"
 
@@ -1479,6 +1512,11 @@ function Queue.run(
 				then function(lane: string): string?
 					return revision(repo, "refs/heads/" .. policy.branchPrefix .. lane)
 				end
+				else nil,
+			if policy.restack
+				then function(lane: string)
+					restackAfterConflict(policy, repo, trees, root, lane, deps)
+				end
 				else nil
 		)
 		cycle(policy, repo, trees, root, action, deps)
@@ -1554,6 +1592,27 @@ function Queue.host(config: HostConfig): Deps
 		revision = function(repo, ref)
 			local result = capture({ "git", "rev-parse", "--verify", "--quiet", ref .. "^{commit}" }, { cwd = repo })
 			return if result.ok then result.stdout:match("^(%x+)%s*$") else nil
+		end,
+		stacked = function(repo, branch, trunk, prefix)
+			local listed = capture(
+				{ "git", "for-each-ref", "--format=%(refname)", "refs/heads/" .. prefix },
+				{ cwd = repo }
+			)
+			local found: { string } = {}
+			if not listed.ok then
+				return found
+			end
+			local function contains(ancestor: string, descendant: string): boolean
+				return capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo }).ok
+			end
+			local own = "refs/heads/" .. branch
+			for ref in listed.stdout:gmatch("[^\n]+") do
+				if ref ~= own and contains(ref, own) and not contains(ref, trunk) and not contains(own, ref) then
+					table.insert(found, ref:sub(#prefix + 12))
+				end
+			end
+			table.sort(found)
+			return found
 		end,
 		hygiene = hygiene,
 		now = function()

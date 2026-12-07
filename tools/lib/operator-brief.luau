@@ -306,6 +306,9 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 			)
 		elseif branch.moved then
 			add(lane, ("%s, which has moved"):format(describe(lane)), config.moves.restack, true, "restack")
+		elseif branch.parent then
+			local text = ("%s: stacked on lane %s, not on %s"):format(lane, branch.parent, config.trunk)
+			add(lane, text, config.moves.restack, false, "stacked")
 		end
 		if running[lane] or held[lane] then
 			continue
