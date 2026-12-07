@@ -21,6 +21,7 @@ export type Policy = {
 	beforeRelease: ((({ string }) -> process.ProcessResult) -> ())?,
 	releaseLog: (Lanes.Landing) -> string,
 	releaseOutput: ((string) -> ())?,
+	releaseHold: ((string) -> string?)?,
 }
 
 local function begins(command: { string }, prefix: { string }): boolean
@@ -125,7 +126,10 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		if policy.releaseOutput then
 			policy.releaseOutput(log)
 		end
-		assert(ship.ok, "ship failed (log " .. log .. ")")
+		if not ship.ok then
+			local summary = if policy.releaseHold then policy.releaseHold(log) else nil
+			error(("ship failed%s (log %s)"):format(if summary and summary ~= "" then ": " .. summary else "", log), 0)
+		end
 		return ship
 	end
 	return {

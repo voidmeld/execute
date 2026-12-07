@@ -801,8 +801,11 @@ the trunk, rebases each lane in queue order onto the combined tip and fails only
 conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
 split in halves until the failing lanes are isolated; the rest still land. One push carries the batch.
 If any included entry has a reason, one release follows with the distinct reasons joined by `; `.
+Once the push succeeds the batch has landed, even when its release then fails: each lane's `LANDED`
+line ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
 Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
-`land-batch(base, entries, steps)` is the pure planning core for custom drivers.
+`land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` raises
+when nothing landed and returns the note when the push landed but the release held; the outcome carries it as `held`.
 
 The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
 and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
@@ -819,6 +822,8 @@ records the interrupted failure for review. The tick passes `tip` when the host 
 `revision(repo, ref)`; the standard host resolves it with `git rev-parse`.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
+When the release command fails, the optional `releaseHold(log)` policy function returns a one-line summary
+of the release log, such as the held step and the failing checks, for the landing note.
 Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
 confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
 Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.

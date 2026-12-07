@@ -137,7 +137,7 @@ local function landBatch(
 		assert(clean(lane) == tip, "check changed the batch commit")
 	end
 
-	local function publish(tip: string, reason: string?)
+	local function publish(tip: string, reason: string?): string?
 		run(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
 			lanes[holders[tip]].config.worktree
@@ -148,9 +148,7 @@ local function landBatch(
 			table.insert(command, tip)
 			invoke(if injected or not reason then host else policy.commands(config), command, first.repo)
 		end)
-		if not released then
-			error("Pushed " .. tip .. ". " .. tostring(problem), 0)
-		end
+		return if released then nil else "release held: " .. tostring(problem):gsub("%s+", " ")
 	end
 
 	local outcome = Batch(base, entries, { apply = apply, check = check, publish = publish })
@@ -273,7 +271,10 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if detail then
 				table.insert(lines, "FAIL " .. name .. ": " .. detail:gsub("%s+", " "))
 			elseif ok then
-				table.insert(lines, "LANDED " .. name .. " " .. result.tip)
+				table.insert(
+					lines,
+					"LANDED " .. name .. " " .. result.tip .. (if result.held then " " .. result.held else "")
+				)
 			end
 		end
 	end
