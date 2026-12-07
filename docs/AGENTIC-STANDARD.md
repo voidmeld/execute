@@ -7,7 +7,7 @@ then the rerun command, and exits nonzero on any finding or policy refusal.
 
 | Contract | Acceptance criterion | Checks |
 | --- | --- | --- |
-| Legibility | An agent reading any instruction or tool can tell what it is for and what to do next. Each document has one job and a plain name. Every refusal or check failure prints the failing fact and the next command. Keep every document as simple as possible but no simpler: use the plainest words and the fewest that keep every needed rule, step, exception and check. Delete what an agent does not need, and never drop a constraint to shorten. Before deleting a step, inspect its static and dynamic consumers, commands, examples and tests, and keep the caller contract unless the change explicitly replaces it. | `long-sentence` |
+| Legibility | An agent reading any instruction or tool can tell what it is for and what to do next. Each document has one job and a plain name. Every refusal or check failure prints the failing fact and the next command. Keep every document as simple as possible but no simpler: use the plainest words and the fewest that keep every needed rule, step, exception and check. Delete what an agent does not need, and never drop a constraint to shorten. Before deleting a step, inspect its static and dynamic consumers, commands, examples and tests, and keep the caller contract unless the change explicitly replaces it. | `long-sentence`, `unlisted-doc` |
 | Navigability | Every task routes from the root to its owning document, implementation and executable check in at most two local Markdown links each. Each row of the root's “Where things are” table gives a runnable search or exact symbol in backticks. Try the search from a fresh checkout. | `broken-link`, `missing-route`, `route-search` |
 | Progressive disclosure | The root names the task and its owner. Procedures live in the linked owner and load only for matching work. Each rule, paraphrased or not, has one owner that other entry points link to, and a failing check wherever repository state can decide it. A directory instruction holds no rule that also applies to its siblings. | `cold-procedure`, `duplicate-sentence` |
 | Cold context size | Count raw bytes of the root and every file loaded before task selection, plus each advertised skill description, once per path. Execute's budget is 4,096 bytes. The policy lists every enabled adapter's auto-loaded files and skills; review it whenever an adapter's loading behaviour changes. | `cold-budget`, `unlisted-skill` |
@@ -19,12 +19,14 @@ then the rerun command, and exits nonzero on any finding or policy refusal.
 
 Write one field and one value per line, with repository-relative paths. Give exactly one `root`, and one `target` per
 required route destination. List other auto-loaded files as `cold`, task-scoped instruction files as `doc`, and every
-advertised SKILL.md as `skill`. Set a positive `budget` in bytes for the full audit, or `checks routes` to check only
+advertised SKILL.md as `skill`. List every other Markdown file reachable from the root as `doc`, or name it
+with `exclude` (a path, or a directory ending in `/`) when it is not an instruction, such as research notes or generated
+reports. Set a positive `budget` in bytes for the full audit, or `checks routes` to check only
 document presence, skill frontmatter, local links and target reachability. Keep the policy with the adopter's gate.
 
 Links are single-line inline links and reference definitions. Routes follow them two deep from the root; the full audit
 also checks every listed file's links and heading fragments. Prose excludes headings, tables and fenced code. No prose
 sentence repeats across listed files, compared case-folded and whitespace-normalized, and none exceeds 40 words.
-A calendar date is an ISO date outside fenced code on a line that does not name the owner. A cold procedure is a
+A calendar date is an ISO date outside fenced or inline code on a line that does not name the owner. A cold procedure is a
 numbered step in the root or a `cold` file. Every SKILL.md beside a listed skill is listed, and its `references` files
 are linked from it. A passing run covers the configured inventory; the rest of each criterion needs the maintainer's review.
