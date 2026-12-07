@@ -1,6 +1,7 @@
 budget 4096
 root AGENTS.md
 cold CLAUDE.md
+doc docs/AGENTIC-STANDARD.md
 skill .agents/skills/execute-operate/SKILL.md
 skill .claude/skills/execute-operate/SKILL.md
 target docs/AGENTIC-STANDARD.md

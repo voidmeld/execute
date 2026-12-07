@@ -7,15 +7,16 @@ local Verify = require("@verify/src/core")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
+	local routes = "\n## Where things are\n\n| Task | Search |\n| --- | --- |\n| Review | `rg -n review` |\n"
 	test.describe("agent instruction policy", function()
 		test.it("checks navigation and skill identity independently of editorial checks", function()
 			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
 			Temporary.run(process.cwd() .. "/.lute/tmp", "routes", function(dir)
 				fs.createDirectory(dir .. "/review")
-				fs.writeStringToFile(dir .. "/root.md", "[guide](guide.md)\n\nKeep evidence.\n")
+				fs.writeStringToFile(dir .. "/root.md", "[guide](guide.md)\n\n1. Keep evidence from 2026-12-07.\n")
 				fs.writeStringToFile(dir .. "/guide.md", "[run](run.luau)\n")
 				fs.writeStringToFile(dir .. "/run.luau", "")
-				local skill = "---\nname: review\ndescription: Inspect evidence\n---\nKeep evidence.\n"
+				local skill = "---\nname: review\ndescription: Inspect evidence\n---\nKeep evidence from 2026-12-07.\n"
 				fs.writeStringToFile(dir .. "/review/SKILL.md", skill .. string.rep("detail ", 1000))
 				fs.writeStringToFile(
 					dir .. "/policy",
@@ -37,7 +38,7 @@ return function(suite: Verify.Harness)
 			function()
 				local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
 				Temporary.run(process.cwd() .. "/.lute/tmp", "agentic", function(dir)
-					local root = "[guide](guide.md)\n\nKeep evidence.\n"
+					local root = "[guide](guide.md)\n\nKeep evidence.\n" .. routes
 					local desc = "Load when reviewing evidence."
 					local size = #root + #desc
 					fs.createDirectory(dir .. "/review")
@@ -68,6 +69,61 @@ return function(suite: Verify.Harness)
 					do
 						test.expect(fail.stdout:find(rule, 1, true) ~= nil):toBe(true)
 					end
+					return true
+				end)
+			end
+		)
+		test.it(
+			"flags long sentences, unattributed dates, cold procedures, search-less routes, unlisted skills and unlinked references, then names the rerun",
+			function()
+				local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
+				Temporary.run(process.cwd() .. "/.lute/tmp", "legible", function(dir)
+					local root = "[guide](guide.md)\n\nOwner 2026-12-07: keep evidence.\n" .. routes
+					fs.createDirectory(dir .. "/skills")
+					fs.createDirectory(dir .. "/skills/review")
+					fs.createDirectory(dir .. "/skills/review/references")
+					fs.writeStringToFile(dir .. "/root.md", root)
+					fs.writeStringToFile(dir .. "/guide.md", "[check](check.txt)\n")
+					fs.writeStringToFile(dir .. "/check.txt", "")
+					fs.writeStringToFile(
+						dir .. "/skills/review/SKILL.md",
+						"---\nname: review\ndescription: Load when reviewing evidence.\n---\n"
+							.. "1. Read the [detail](references/detail.md).\n## Never\n- Guess.\n"
+					)
+					fs.writeStringToFile(dir .. "/skills/review/references/detail.md", "Detail.\n")
+					local policy = "root root.md\nbudget 4096\nskill skills/review/SKILL.md\ntarget check.txt\n"
+					fs.writeStringToFile(dir .. "/policy", policy)
+					local pass = process.run(command, { cwd = dir })
+					test.expect(pass.ok):toBe(true)
+					local long = string.rep("word ", 40) .. "end.\n"
+					fs.writeStringToFile(
+						dir .. "/root.md",
+						root:gsub("`rg %-n review`", "review") .. "1. Released 2026-12-07.\n\n" .. long
+					)
+					fs.createDirectory(dir .. "/skills/other")
+					fs.writeStringToFile(dir .. "/skills/other/SKILL.md", "")
+					fs.writeStringToFile(dir .. "/skills/review/references/extra.md", "Extra.\n")
+					local fail = process.run(command, { cwd = dir })
+					test.expect(fail.ok):toBe(false)
+					for _, finding in
+						{
+							"root.md:9: route-search",
+							"root.md:10: calendar-date 2026-12-07",
+							"root.md:10: cold-procedure",
+							"root.md:12: long-sentence 41/40 words",
+							"skills/other/SKILL.md:1: unlisted-skill",
+							"skills/review/references/extra.md:1: skill-reference not linked from skills/review/SKILL.md",
+							"6 findings.",
+							"then rerun: lute run " .. process.cwd() .. "/tools/check-agentic.luau policy",
+						}
+					do
+						test.expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
+					end
+					fs.writeStringToFile(dir .. "/policy", policy .. "colder root.md\n")
+					local refused = process.run(command, { cwd = dir })
+					test.expect(refused.ok):toBe(false)
+					test.expect(refused.stdout:find("policy:5: unknown field colder", 1, true) ~= nil):toBe(true)
+					test.expect(refused.stdout:find("then rerun:", 1, true) ~= nil):toBe(true)
 					return true
 				end)
 			end
