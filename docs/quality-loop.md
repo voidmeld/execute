@@ -43,8 +43,8 @@ theirs and the place they left it. When a wait passes an hour with nothing live,
 saying what blocks.
 
 The operator's one command prints what the process depends on, each from live state with
-[`operator-process`](api.md#operator-process): whether the live release was entered as an established user, a
-missing gate, a due judge and whether the product is over its size target with no simplification under way. Every
+[`operator-process`](api.md#operator-process). It shows whether the live release was entered as an established user,
+a missing gate, a due judge, and whether the product is over its size target with no simplification under way. Every
 broken line names work the operator can resolve.
 
 Before admitting another lane, read all outstanding reports and resolve finished work older than the
@@ -159,17 +159,17 @@ Memory points at the documents and holds no rules of its own.
 
 ## Hands mode
 
-In hands mode the operator owns every brief, claim and verdict and follows the [solo loop](#solo-mode), but gives
-long or noisy mechanical steps to hands: short-lived agents on the lightest model that carry out one task card and
-return a short structured result. Hands keep that output out of the operator's context and keep every runtime busy
+In hands mode the operator owns every brief, claim and verdict and follows the [solo loop](#solo-mode). It gives
+long or noisy mechanical steps to hands: short-lived agents on the [light tier](helper-brief.md#model-tier) that carry
+out one task card and return a short structured result. Hands keep that output out of the operator's context and keep every runtime busy
 while the operator judges.
 
 - **When to hand off.** Hand off a step that waits on a runtime or check group for minutes, or whose output runs past
   a screen. Do a one- or two-call check inline: writing a card costs more than running it.
 
-- **Hand tasks.** Prove a candidate on a locked runtime and return the failed checks, metrics and frame paths; sweep
-  or bisect a value against named checks; gate a branch and enqueue it; triage which checks fail and whether the trunk
-  fails them too; assemble frames or clip strips; apply an edit the operator wrote out exactly and run the named
+- **Hand tasks.** Prove a candidate on a locked runtime and return the failed checks, metrics and frame paths. Sweep
+  or bisect a value against named checks. Gate a branch and enqueue it. Triage which checks fail and whether the trunk
+  fails them too. Assemble frames or clip strips. Apply an edit the operator wrote out exactly and run the named
   checks.
 - **Never hand tasks.** Choosing what to build, art or taste verdicts, deciding a candidate is clearly better,
   uploads, editing a check so it passes, and anything the product's rules reserve for the operator.
@@ -194,7 +194,7 @@ eligible tick resumes the existing worktree with its commits and local edits, gi
 the original cap from relaunch. The worker must have exited, its tree must exist, and the lane
 must be outside the landing queue and still unlanded.
 
-- **Measure in parallel.** Keep one runtime per area open and target each by id; run a scenario in every runtime
+- **Measure in parallel.** Keep one runtime per area open and target each by id. Run a scenario in every runtime
   that has one to run, in the background, never inside a call that can time out and leave a runtime playing.
 - **Start where the fault is.** A fault late in a long route gets a scenario start point that seeds the earlier
   progress, so each rerun takes minutes, not the whole route.

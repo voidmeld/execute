@@ -23,6 +23,7 @@ local budget: number? = nil
 local routesOnly = false
 local docs: { [string]: string } = {}
 local targets: { string } = {}
+local excludes: { string } = {}
 for n, line in lines(policy) do
 	local key, value = line:match("^(%w+)%s+(.+)$")
 	if line:match("^%s*$") then
@@ -38,8 +39,10 @@ for n, line in lines(policy) do
 		budget = tonumber(value) or refuse(n, "budget must be a number of bytes")
 	elseif key == "target" then
 		table.insert(targets, value)
+	elseif key == "exclude" then
+		table.insert(excludes, value)
 	elseif key ~= "root" and key ~= "skill" and key ~= "cold" and key ~= "doc" then
-		refuse(n, "unknown field " .. key .. "; use root, cold, doc, skill, target, budget or checks")
+		refuse(n, "unknown field " .. key .. "; use root, cold, doc, skill, target, exclude, budget or checks")
 	elseif docs[value] then
 		refuse(n, "duplicate document " .. value)
 	else
@@ -139,7 +142,7 @@ for _, path in paths do
 		if not desc:lower():find("%f[%a]when%f[%A]") then
 			table.insert(faults, "no when")
 		end
-		local _, breaks = desc:gsub("[.!?]+%s", "")
+		local _, breaks = desc:gsub("`[^`]*`", "code"):gsub("[.!?]+%s", "")
 		if breaks > 1 then
 			table.insert(faults, "over two sentences")
 		end
@@ -183,7 +186,7 @@ for _, path in paths do
 			fenced = not fenced
 			pending = ""
 		elseif not fenced then
-			local date = line:match("%f[%d]%d%d%d%d%-%d%d%-%d%d%f[%D]")
+			local date = line:gsub("`[^`]*`", "code"):match("%f[%d]%d%d%d%d%-%d%d%-%d%d%f[%D]")
 			if date and not line:lower():find("%f[%a]owner") then
 				flag(path, n, "calendar-date " .. date .. " without the owner's attributed direction")
 			end
@@ -197,7 +200,9 @@ for _, path in paths do
 			if line:match("^[-*] ") or line:match("^%d+%. ") then
 				pending = ""
 			end
-			line = line:gsub("^[-*] ", ""):gsub("^%d+%. ", "")
+			line = line:gsub("^[-*] ", ""):gsub("^%d+%. ", ""):gsub("`[^`]*`", function(code: string): string
+				return (code:gsub("[.!?]", "_"))
+			end)
 			if pending == "" then
 				from = n
 			end
@@ -236,6 +241,24 @@ end
 for _, target in targets do
 	if not reached[target] then
 		flag(start, 1, "missing-route " .. target .. " is not linked from the root or a document it links")
+	end
+end
+if not routesOnly then
+	local unlisted: { string } = {}
+	for destination in reached do
+		local excluded = docs[destination] ~= nil or not destination:match("%.md$")
+		for _, prefix in excludes do
+			if destination == prefix or (prefix:sub(-1) == "/" and destination:sub(1, #prefix) == prefix) then
+				excluded = true
+			end
+		end
+		if not excluded then
+			table.insert(unlisted, destination)
+		end
+	end
+	table.sort(unlisted)
+	for _, destination in unlisted do
+		flag(destination, 1, "unlisted-doc reachable from the root; list it as doc or exclude it in " .. policy)
 	end
 end
 if not routesOnly then

@@ -9,16 +9,16 @@ when direction or the process changes, not on every tick. Keep it to about one s
 The [six points](docs/quality-loop.md#process) with this product's values. Change the process here and nowhere else.
 
 1. Loop: use the live product as [an established user: which prepared accounts, never the owner's own] on [the
-   device users hold], fix the worst thing a user meets, prove it with [a recording] beside a reference, release,
-   delete what the fix made unnecessary.
+   device users hold]. Fix the worst thing a user meets and prove it with [a recording] beside a reference.
+   Release, then delete what the fix made unnecessary.
 2. Order: the owner's reports, broken basics, the judge's ranking. One top item at a time.
 3. A number before a fix: [the scenario command that prints a measure] on the trunk, then one change that fits its cap.
 4. One gate before every release: [the established-user fixtures] reach [the point where a user can act]. A lane
    passes [the landing's check command] before it is queued.
 5. One scoreboard: the operator judges after every [N] user-visible releases from scenario numbers and recordings
    beside the references, recorded in [scoreboard path].
-6. Reflect: at each heartbeat name what went wrong since the last one from evidence, close it the same day with
-   a check or a deleted rule, log usage in [ledger path] and land or delete one stale lane or held brief.
+6. Reflect: at each heartbeat, name what went wrong since the last one from evidence and close it the same day
+   with a check or a deleted rule. Log usage in [ledger path], and land or delete one stale lane or held brief.
 
 Workbench: one working tree at [path] that follows the trunk, and [the runtimes that stay open, one per part of the
 product, and how each connects to the tree]. The judge runs on [model]. Simplification is counted by [size command]

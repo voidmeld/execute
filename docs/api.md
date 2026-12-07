@@ -898,7 +898,7 @@ A full pool reports the queued brief and its slot holders. A queued brief protec
 Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
 A host with individually assigned resources can set `resourceKeys(body)` to return distinct identifiers and supply `resourceInventory()` returning two maps, identifiers already open and identifiers reserved externally with their owners. Each identifier is assigned to one lane at a time, including multi-resource briefs and other starts in the same tick. Reusing open resources still requires one unit of memory headroom. A host memory sample may include a `hold` message to defer starts under operating-system pressure.
 With `owners.nativeClaims = true` and a configured marker directory, `claim LANE` checks the queued brief under the scheduler lock and moves it into that directory when capacity permits. Start the native worker after the claim succeeds. Remove the marker on release. Both native and scheduled workers consume the same resource and headless pools.
-A claim rewrites its marker, so the marker's modification time records when the lane was claimed. When the host supplies `bootTime()` and `modified(path)`, a tick resumes a claim made before the host last started if its worktree remains, it has no report, it is not in the landing queue, and no recorded run or helper in its worktree is live. The tick moves the marker back to the queue and records a continuation, which gets the brief's full cap and runs in place like `continue`. A claim made after the restart is left alone.
+A claim rewrites its marker, so the marker's modification time records when the lane was claimed. When the host supplies `bootTime()` and `modified(path)`, a tick resumes a claim made before the host last started. It does so only if the claim's worktree remains, it has no report, it is not in the landing queue, and no recorded run or helper in its worktree is live. The tick moves the marker back to the queue and records a continuation, which gets the brief's full cap and runs in place like `continue`. A claim made after the restart is left alone.
 A queued brief whose worktree or report already exists never stops the tick. When the host supplies `ahead(repo, branch, trunk)` and the lane branch has commits that are not on the trunk, the brief continues in place with its full cap. Otherwise the tick prints `HELD` with the reason each tick, and `status` lists the brief as `held`.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
@@ -932,7 +932,7 @@ a continuation. `lane-quota` builds a terminal diagnostic detector from configur
 interval. It accepts relative delays, epoch resets and local clock hints.
 
 While no secondary is configured, installed or within quota, the tick starts nothing and prints
-`WAITING for native <primary> (<reason>): <lane> (<model>), ...` listing each brief that would otherwise
+`WAITING for native <primary> (<reason>): <lane> (<model>), ...`. The line lists each brief that would otherwise
 start, with the primary model it asks for and `in place` for a continuation. `status` prints the same line
 without the briefs. The orchestrator starts those lanes natively and moves their briefs out of the queue,
 for example into the `owners` marker directory.
@@ -971,7 +971,7 @@ Set `premise = { behind }` to require a `verified: <commit>` line naming the tru
 against. A queued brief without one, with a commit that is not on the trunk, or more than `behind` commits old is
 `INVALID` and does not start. A marker brief is reported when its commit is missing or not on the trunk. The
 `admit` action applies every brief rule to one file and fails with the reason, before a lane starts outside the tick.
-Set `checkBrief(body, repo)` to add the product's own brief rules, such as naming only check groups that exist; a returned
+Set `checkBrief(body, repo)` to add the product's own brief rules, such as naming only check groups that exist. A returned
 reason makes the brief `INVALID` and fails `admit`, so a bad brief is refused before it starts instead of at landing.
 
 Set either limit of `stall = { waiting?, resource? }` in seconds. Each tick prints `STALLED` for a brief that has waited that long since
