@@ -70,7 +70,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "df26a386e0f40501dd030821542486537af9ac94",
+				rev = "049ace64ba0a002f0cdabdbcf1d8cd564967aa18",
 			},
 		},
 	},

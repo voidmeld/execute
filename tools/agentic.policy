@@ -2,6 +2,7 @@ budget 4096
 root AGENTS.md
 cold CLAUDE.md
 doc docs/AGENTIC-STANDARD.md
+doc .github/pull_request_template.md
 doc AGENTS.template.md
 doc BACKLOG.template.md
 doc FEATURES.template.md

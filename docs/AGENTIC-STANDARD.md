@@ -1,7 +1,7 @@
 # Agent-operated repository standard
 
 Apply these seven contracts when adding or changing a workflow. A reader can check each criterion from the files.
-The optional Luau checker decides the parts named in the Checks column. Run `lute run tools/check-agentic.luau tools/agentic.policy`
+The optional Luau checker, Verify's `Checks.agentic`, decides the parts named in the Checks column. Run `lute run tools/check-agentic.luau tools/agentic.policy`
 from the repository being audited. It prints the cold-context bytes, each finding as file:line, rule and failing fact,
 then the rerun command, and exits nonzero on any finding or policy refusal.
 

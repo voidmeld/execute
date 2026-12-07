@@ -61,3 +61,4 @@ A pipe or FIFO identifies a channel to investigate. Compare samples before attri
 - If the branch is stale, update it onto `main` instead of letting it wait.
 - Delete a merged or closed branch.
 - Adopters repin once for each batch of merged changes.
+- Every repository uses Execute's [pull request template](https://github.com/voidmeld/execute/blob/main/.github/pull_request_template.md) unchanged.
