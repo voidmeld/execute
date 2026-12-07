@@ -1406,7 +1406,8 @@ return function(suite: Verify.Harness)
 				test.expect(printed[1]):toContain("Shards: home")
 				test.expect(printed[1]):toContain("Never: push to trunk.")
 				test.expect(printed[1]):toContain("Write the report to " .. root .. "/reports/job.txt")
-				test.expect(printed[1]):toContain("Verdict: takes exactly one of the words ready, blocked or finding")
+				test.expect(printed[1])
+					:toContain("a Verdict: line holding exactly one of the words ready, blocked or finding")
 				test.expect(refusal("prompt", "unclaimed")):toContain("is not claimed")
 				return true
 			end)
@@ -1494,7 +1495,7 @@ return function(suite: Verify.Harness)
 					test.expect(fs.exists(root .. "/queue/again.txt")):toBe(true)
 					Queue.run(policy, "prompt", repo, trees, deps, "job")
 					test.expect(printed[#printed]):toContain("Never: push to trunk. Run no non-Luau scripts.")
-					test.expect(printed[#printed]):toContain("appears exactly once")
+					test.expect(printed[#printed]):toContain("exactly one each of the Commits:")
 					return true
 				end)
 			end
