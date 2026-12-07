@@ -51,7 +51,7 @@ return function(suite: Verify.Harness)
 					fs.writeStringToFile(dir .. "/review/SKILL.md", skill)
 					fs.writeStringToFile(
 						dir .. "/policy",
-						"root root.md\nbudget " .. size .. "\nskill review/SKILL.md\ntarget check.txt\n"
+						"root root.md\nbudget " .. size .. "\ndoc guide.md\nskill review/SKILL.md\ntarget check.txt\n"
 					)
 					local pass = process.run(command, { cwd = dir })
 					test.expect(pass.ok):toBe(true)
@@ -91,7 +91,8 @@ return function(suite: Verify.Harness)
 							.. "1. Read the [detail](references/detail.md).\n## Never\n- Guess.\n"
 					)
 					fs.writeStringToFile(dir .. "/skills/review/references/detail.md", "Detail.\n")
-					local policy = "root root.md\nbudget 4096\nskill skills/review/SKILL.md\ntarget check.txt\n"
+					local policy =
+						"root root.md\nbudget 4096\ndoc guide.md\nskill skills/review/SKILL.md\ntarget check.txt\n"
 					fs.writeStringToFile(dir .. "/policy", policy)
 					local pass = process.run(command, { cwd = dir })
 					test.expect(pass.ok):toBe(true)
@@ -122,11 +123,42 @@ return function(suite: Verify.Harness)
 					fs.writeStringToFile(dir .. "/policy", policy .. "colder root.md\n")
 					local refused = process.run(command, { cwd = dir })
 					test.expect(refused.ok):toBe(false)
-					test.expect(refused.stdout:find("policy:5: unknown field colder", 1, true) ~= nil):toBe(true)
+					test.expect(refused.stdout:find("policy:6: unknown field colder", 1, true) ~= nil):toBe(true)
 					test.expect(refused.stdout:find("then rerun:", 1, true) ~= nil):toBe(true)
 					return true
 				end)
 			end
 		)
+		test.it("audits every reachable document unless excluded and reads inline code as one word", function()
+			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
+			Temporary.run(process.cwd() .. "/.lute/tmp", "reachable", function(dir)
+				local root = "[guide](guide.md), [other](other.md) and [notes](notes/study.md)\n\nKeep evidence.\n"
+					.. routes
+				fs.createDirectory(dir .. "/notes")
+				fs.writeStringToFile(dir .. "/root.md", root)
+				fs.writeStringToFile(dir .. "/guide.md", "Use `x? y` here. [run](run.luau)\n")
+				fs.writeStringToFile(dir .. "/other.md", "Avoid `x? y` here.\n")
+				fs.writeStringToFile(dir .. "/notes/study.md", "Published 2026-12-07.\n")
+				fs.writeStringToFile(dir .. "/run.luau", "")
+				local policy = "root root.md\nbudget 4096\ntarget run.luau\n"
+				fs.writeStringToFile(dir .. "/policy", policy)
+				local fail = process.run(command, { cwd = dir })
+				test.expect(fail.ok):toBe(false)
+				for _, finding in
+					{
+						"guide.md:1: unlisted-doc",
+						"other.md:1: unlisted-doc",
+						"notes/study.md:1: unlisted-doc",
+						"3 findings.",
+					}
+				do
+					test.expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
+				end
+				fs.writeStringToFile(dir .. "/policy", policy .. "doc guide.md\ndoc other.md\nexclude notes/\n")
+				local pass = process.run(command, { cwd = dir })
+				test.expect(pass.ok):toBe(true)
+				return true
+			end)
+		end)
 	end)
 end
