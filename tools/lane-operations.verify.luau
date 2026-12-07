@@ -47,7 +47,11 @@ return function(suite: Verify.Harness)
 		test.it("starts the configured landing after its durable owner is recorded", function()
 			Temporary.run(Temporary.root(), "landing-host", function(dir)
 				local host = Queue.host({
-					primary = { engine = "native", models = { heavy = "default", light = "small" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "default", medium = "mid", light = "small" },
+						native = true,
+					},
 					peers = { helpers = {}, resources = {} },
 					executable = function()
 						return nil
@@ -92,7 +96,11 @@ return function(suite: Verify.Harness)
 				git("commit", "-q", "--allow-empty", "-m", "one")
 				git("commit", "-q", "--allow-empty", "-m", "two")
 				local host = Queue.host({
-					primary = { engine = "native", models = { heavy = "default", light = "small" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "default", medium = "mid", light = "small" },
+						native = true,
+					},
 					peers = { helpers = {}, resources = {} },
 					executable = function()
 						return nil
@@ -140,10 +148,14 @@ return function(suite: Verify.Harness)
 					helpers = function()
 						return {}
 					end,
-					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
 					secondary = {
 						engine = "extra",
-						models = { heavy = "m", light = "s" },
+						models = { heavy = "m", medium = "mid", light = "s" },
 						reportOnStdout = false,
 						args = function()
 							return {}
@@ -185,7 +197,7 @@ return function(suite: Verify.Harness)
 				for name, header in headers do
 					fs.writeStringToFile(
 						root .. "/queue/" .. name .. ".txt",
-						"editor: yes\ncap: 1h\n" .. header .. "Work.\n"
+						"editor: yes\ncap: 1h\nmodel: heavy\n" .. header .. "Work.\n"
 					)
 				end
 				policy.memory = { minimumBytes = 4, maximumSwap = 0.7 }
@@ -243,7 +255,7 @@ return function(suite: Verify.Harness)
 				for name, rank in light do
 					fs.writeStringToFile(
 						root .. "/queue/" .. name .. ".txt",
-						"editor: no\ncap: 1h\n" .. rank .. "Work.\n"
+						"editor: no\ncap: 1h\nmodel: heavy\n" .. rank .. "Work.\n"
 					)
 				end
 				policy.lightSlots = function()
@@ -353,12 +365,12 @@ return function(suite: Verify.Harness)
 						end,
 						primary = {
 							engine = "native",
-							models = { heavy = "native-model", light = "native-light" },
+							models = { heavy = "native-model", medium = "mid", light = "native-light" },
 							native = true,
 						},
 						secondary = {
 							engine = "extra",
-							models = { heavy = "extra-model", light = "extra-light" },
+							models = { heavy = "extra-model", medium = "mid", light = "extra-light" },
 							reportOnStdout = false,
 							args = function(_, _, model: string)
 								return { "--model", model }
@@ -398,7 +410,7 @@ return function(suite: Verify.Harness)
 					local function brief(name: string, heavy: string)
 						fs.writeStringToFile(
 							root .. "/queue/" .. name .. ".txt",
-							"editor: " .. heavy .. "\ncap: 10m\nWork.\n"
+							"editor: " .. heavy .. "\ncap: 10m\nmodel: heavy\nWork.\n"
 						)
 					end
 					brief("a", "yes")
@@ -473,7 +485,7 @@ return function(suite: Verify.Harness)
 					now += 3600
 					deps.secondary = {
 						engine = "extra",
-						models = { heavy = "h", light = "s" },
+						models = { heavy = "h", medium = "mid", light = "s" },
 						reportOnStdout = false,
 						args = function(_, _, model: string)
 							return { model }
@@ -520,12 +532,12 @@ return function(suite: Verify.Harness)
 					end,
 					primary = {
 						engine = "native",
-						models = { heavy = "native-model", light = "native-light" },
+						models = { heavy = "native-model", medium = "mid", light = "native-light" },
 						native = true,
 					},
 					secondary = {
 						engine = "extra",
-						models = { heavy = "extra-model", light = "extra-light" },
+						models = { heavy = "extra-model", medium = "mid", light = "extra-light" },
 						reportOnStdout = false,
 						args = function(_, _, model: string)
 							return { "--model", model }
@@ -560,7 +572,7 @@ return function(suite: Verify.Harness)
 				local function tick()
 					Queue.run(policy, "tick", repo, trees, deps)
 				end
-				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 10m\nWork.\n")
+				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
 				tick()
 				test.expect(starts):toEqual({ "a" })
 				live[11] = nil
@@ -612,10 +624,14 @@ return function(suite: Verify.Harness)
 					helpers = function()
 						return {}
 					end,
-					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
 					secondary = {
 						engine = "extra",
-						models = { heavy = "m", light = "s" },
+						models = { heavy = "m", medium = "mid", light = "s" },
 						reportOnStdout = true,
 						args = function()
 							return {}
@@ -654,14 +670,23 @@ return function(suite: Verify.Harness)
 				local function tick()
 					Queue.run(policy, "tick", repo, trees, deps)
 				end
-				fs.writeStringToFile(root .. "/queue/fast-1.txt", "editor: no\ncap: 10m\nobjective: speed\nWork.\n")
-				fs.writeStringToFile(root .. "/queue/odd.txt", "editor: no\ncap: 10m\nobjective: missing\nWork.\n")
+				fs.writeStringToFile(
+					root .. "/queue/fast-1.txt",
+					"editor: no\ncap: 10m\nmodel: heavy\nobjective: speed\nWork.\n"
+				)
+				fs.writeStringToFile(
+					root .. "/queue/odd.txt",
+					"editor: no\ncap: 10m\nmodel: heavy\nobjective: missing\nWork.\n"
+				)
 				tick()
 				test.expect(starts):toEqual({ "fast-1" })
 				test.expect(fs.readFileToString(inputs[1])):toContain(root .. "/next/fast-1.txt")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID odd.txt")
 				fs.createDirectory(root .. "/next")
-				fs.writeStringToFile(root .. "/next/fast-1.txt", "editor: no\ncap: 10m\nobjective: speed\nMore.\n")
+				fs.writeStringToFile(
+					root .. "/next/fast-1.txt",
+					"editor: no\ncap: 10m\nmodel: heavy\nobjective: speed\nMore.\n"
+				)
 				tick()
 				test.expect(fs.exists(root .. "/queue/fast-2.txt")):toBeFalsy()
 				fs.createDirectory(root .. "/land-queue")
@@ -711,7 +736,11 @@ return function(suite: Verify.Harness)
 					helpers = function()
 						return {}
 					end,
-					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
 					executable = function(name)
 						return name
 					end,
@@ -753,7 +782,7 @@ return function(suite: Verify.Harness)
 					owners = { roots = { others }, orphanAge = 1800, markers = "doing" },
 					grace = 3600,
 				}
-				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: 10m\nWork.\n")
+				fs.writeStringToFile(root .. "/queue/next.txt", "editor: yes\ncap: 10m\nmodel: heavy\nWork.\n")
 				Queue.run(policy, "tick", repo, trees, deps)
 				test.expect(signals):toEqual({ "TERM 5", "TERM 6", "KILL 6" })
 				test.expect(protected):toEqual({ "recent" })
@@ -786,7 +815,11 @@ return function(suite: Verify.Harness)
 					helpers = function(): { [string]: boolean }
 						return { helped = true }
 					end,
-					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
 					executable = function()
 						return nil
 					end,
@@ -832,7 +865,7 @@ return function(suite: Verify.Harness)
 				}
 				local function brief(name: string, premise: string): string
 					local file = root .. "/queue/" .. name .. ".txt"
-					fs.writeStringToFile(file, "editor: no\ncap: 10m\n" .. premise .. "Work.\n")
+					fs.writeStringToFile(file, "editor: no\ncap: 10m\nmodel: heavy\n" .. premise .. "Work.\n")
 					return file
 				end
 				local old = brief("old", "verified: abcdef1\n")
@@ -898,7 +931,10 @@ return function(suite: Verify.Harness)
 					fs.createDirectory(path, { makeParents = true })
 				end
 				for _, name in { "fresh", "kept", "stale", "done", "gone" } do
-					fs.writeStringToFile(root .. "/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nWork.\n")
+					fs.writeStringToFile(
+						root .. "/queue/" .. name .. ".txt",
+						"editor: no\ncap: 10m\nmodel: heavy\nWork.\n"
+					)
 				end
 				fs.writeStringToFile(root .. "/reports/done.txt", "Done.\n")
 				fs.writeStringToFile(root .. "/reports/gone.txt", "Done.\n")
@@ -921,10 +957,14 @@ return function(suite: Verify.Harness)
 					helpers = function()
 						return {}
 					end,
-					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
 					secondary = {
 						engine = "extra",
-						models = { heavy = "m", light = "s" },
+						models = { heavy = "m", medium = "mid", light = "s" },
 						reportOnStdout = false,
 						args = function()
 							return {}
@@ -1013,11 +1053,11 @@ return function(suite: Verify.Harness)
 						before(file)
 					end
 					claimed("dead", "model: light\n")
-					claimed("reported", "")
-					claimed("watched", "")
-					claimed("unplaced", "")
+					claimed("reported", "model: heavy\n")
+					claimed("watched", "model: heavy\n")
+					claimed("unplaced", "model: heavy\n")
 					fs.writeStringToFile(root .. "/reports/reported.txt", "Done.\n")
-					fs.writeStringToFile(root .. "/queue/late.txt", "editor: no\ncap: 20m\nWork.\n")
+					fs.writeStringToFile(root .. "/queue/late.txt", "editor: no\ncap: 20m\nmodel: heavy\nWork.\n")
 					before(root .. "/queue/late.txt")
 					local now = 1700000000
 					local live: { [number]: string } = {}
@@ -1045,10 +1085,14 @@ return function(suite: Verify.Harness)
 						helpers = function(): { [string]: boolean }
 							return { watched = false }
 						end,
-						primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+						primary = {
+							engine = "native",
+							models = { heavy = "m", medium = "mid", light = "s" },
+							native = true,
+						},
 						secondary = {
 							engine = "extra",
-							models = { heavy = "h", light = "s" },
+							models = { heavy = "h", medium = "mid", light = "s" },
 							reportOnStdout = false,
 							args = function(_, _, model: string)
 								return { model }
@@ -1104,5 +1148,84 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+
+		test.it("requires a model tier and prints the native helper prompt from the brief alone", function()
+			Temporary.run(Temporary.root(), "lane-prompt", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				for _, path in { root .. "/queue", root .. "/doing" } do
+					fs.createDirectory(path, { makeParents = true })
+				end
+				local printed: { string } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 5000
+					end,
+					hygiene = function() end,
+					identity = function()
+						return nil
+					end,
+					helpers = function(): { [string]: boolean }
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "h", medium = "mid", light = "s" },
+						native = true,
+					},
+					executable = function()
+						return nil
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function()
+						error("unexpected command")
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+					owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true },
+					prompt = { skill = "lane", never = "push to trunk.", headers = { "Shards" } },
+				}
+				local function refusal(action: string, file: string): string
+					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, file)
+					test.expect(ok):toBe(false)
+					return tostring(problem)
+				end
+				fs.writeStringToFile(root .. "/queue/bare.txt", "editor: no\ncap: 10m\nWork.\n")
+				test.expect(refusal("admit", root .. "/queue/bare.txt"))
+					:toContain("use one model: heavy, model: medium")
+				fs.writeStringToFile(root .. "/queue/odd.txt", "editor: no\ncap: 10m\nmodel: huge\nWork.\n")
+				test.expect(refusal("admit", root .. "/queue/odd.txt")):toContain("use one model")
+				fs.writeStringToFile(
+					root .. "/doing/job.txt",
+					"editor: no\ncap: 10m\nmodel: medium\nShards: home\nWork.\n"
+				)
+				Queue.run(policy, "prompt", repo, trees, deps, "job")
+				local lines = printed[1]:split("\n")
+				test.expect(lines[1]):toBe("model: mid")
+				test.expect(printed[1]):toContain("Load and follow the `lane` skill.")
+				test.expect(printed[1]):toContain("Brief: " .. root .. "/doing/job.txt (read all of it; cap 10m).")
+				test.expect(printed[1]):toContain("Work only in " .. trees .. "/job on branch work/job.")
+				test.expect(printed[1]):toContain("Headless: use no editor.")
+				test.expect(printed[1]):toContain("Shards: home")
+				test.expect(printed[1]):toContain("Never: push to trunk.")
+				test.expect(printed[1]):toContain("Write the report to " .. root .. "/reports/job.txt")
+				test.expect(printed[1]):toContain("Verdict: ready|blocked|finding")
+				test.expect(refusal("prompt", "unclaimed")):toContain("is not claimed")
+				return true
+			end)
+		end)
 	end)
 end

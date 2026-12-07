@@ -185,14 +185,23 @@ function Process.finishFirst(
 	assert(maxAge >= 0, "expected a nonnegative age")
 	local items: { Brief.Item } = {}
 	for _, lane in unread do
-		table.insert(items, { text = "unread report: " .. lane, broken = true, move = review(lane) })
+		table.insert(items, {
+			text = "unread report: " .. lane,
+			broken = true,
+			move = review(lane),
+			kind = "unread report",
+			lane = lane,
+		})
 	end
 	for _, work in unlanded do
 		if now - work.finishedAt > maxAge then
-			table.insert(
-				items,
-				{ text = "finished work awaits landing: " .. work.lane, broken = true, move = finish(work.lane) }
-			)
+			table.insert(items, {
+				text = "finished work awaits landing: " .. work.lane,
+				broken = true,
+				move = finish(work.lane),
+				kind = "finished work awaits landing",
+				lane = work.lane,
+			})
 		end
 	end
 	return items

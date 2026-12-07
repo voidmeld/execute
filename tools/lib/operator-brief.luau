@@ -4,7 +4,7 @@ local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
 local fs = require("@std/fs")
 
-export type Item = { text: string, move: string?, broken: boolean? }
+export type Item = { text: string, move: string?, broken: boolean?, kind: string?, lane: string? }
 export type Source = { name: string, read: () -> { Item } }
 export type Branch = { lane: string, ahead: number, behind: number, landed: number, parent: string?, moved: boolean }
 export type Host = {
@@ -55,6 +55,36 @@ local function fill(move: string, lane: string, worker: string?): string
 	end))
 end
 
+local function collapse(items: { Item }): { Item }
+	local groups: { [string]: { Item } } = {}
+	for _, item in items do
+		if item.kind and item.lane then
+			local key = (if item.broken then "!" else "") .. item.kind
+			groups[key] = groups[key] or {}
+			table.insert(groups[key], item)
+		end
+	end
+	local result: { Item } = {}
+	for _, item in items do
+		local key = if item.kind and item.lane then (if item.broken then "!" else "") .. item.kind else nil
+		local group = if key then groups[key] else nil
+		if not key or not group or #group == 1 then
+			table.insert(result, item)
+		elseif group[1] == item then
+			local lanes: { string } = {}
+			for _, member in group do
+				table.insert(lanes, assert(member.lane))
+			end
+			table.insert(result, {
+				text = ("%s (%d): %s"):format(assert(item.kind), #group, table.concat(lanes, ", ")),
+				move = if item.move then ("%s; likewise for the other %d"):format(item.move, #group - 1) else nil,
+				broken = item.broken,
+			})
+		end
+	end
+	return result
+end
+
 function Brief.compose(sources: { Source }, idle: string, limit: number): string
 	local broken: { string } = {}
 	local sections: { string } = {}
@@ -63,7 +93,7 @@ function Brief.compose(sources: { Source }, idle: string, limit: number): string
 	for _, source in sources do
 		local ok, result = pcall(source.read)
 		local items: { Item } = if ok
-			then result
+			then collapse(result)
 			else { { text = source.name .. " unknown: " .. tostring(result), broken = true } }
 		table.insert(sections, source.name)
 		local shown = 0
@@ -221,10 +251,16 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 			if branch.parent then ", on " .. branch.parent else ""
 		)
 	end
-	local function add(lane: string, text: string, move: string?, broken: boolean?)
+	local function add(lane: string, text: string, move: string?, broken: boolean?, kind: string?)
 		local body = Files.readFile(root .. "/" .. config.markers .. "/" .. lane .. ".txt") or ""
 		local worker = ("\n" .. body):match("\n[Hh]elper: *([^\r\n]+)")
-		table.insert(items, { text = text, move = if move then fill(move, lane, worker) else nil, broken = broken })
+		table.insert(items, {
+			text = text,
+			move = if move then fill(move, lane, worker) else nil,
+			broken = broken,
+			kind = kind,
+			lane = lane,
+		})
 	end
 	for _, lane in names(root .. "/" .. config.markers) do
 		running[lane] = true
@@ -241,14 +277,14 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 			local move = if byLane[lane] then config.moves.review else config.moves.finish
 			add(lane, describe(lane) .. state, if held[lane] then nil else move)
 		elseif not fs.exists(tree) then
-			add(lane, lane .. ": no worktree", config.moves.continue, true)
+			add(lane, lane .. ": no worktree", config.moves.continue, true, "no worktree")
 		else
 			local cap = config.capSeconds((Files.readFile(brief) or ""):match("\ncap: *(%S+)") or "")
 			local text = ("%s, %dm in, quiet %dm"):format(describe(lane), (now - started) // 60, quiet // 60)
 			if cap and now - started > cap then
-				add(lane, text .. ", over its cap", config.moves.stop, true)
+				add(lane, text .. ", over its cap", config.moves.stop, true, "over its cap")
 			elseif quiet > config.quietAfter then
-				add(lane, text, config.moves.continue, true)
+				add(lane, text, config.moves.continue, true, "quiet")
 			else
 				add(lane, text)
 			end
@@ -258,17 +294,18 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 		local lane = branch.lane
 		if branch.landed == branch.ahead and not running[lane] then
 			local text = ("%s: all %d commits are on %s"):format(lane, branch.ahead, config.trunk)
-			add(lane, text, config.moves.discard, true)
+			add(lane, text, config.moves.discard, true, "nothing left to land")
 			continue
 		elseif branch.landed > 0 then
 			add(
 				lane,
 				("%s, %d of them already on %s"):format(describe(lane), branch.landed, config.trunk),
 				config.moves.restack,
-				true
+				true,
+				"restack"
 			)
 		elseif branch.moved then
-			add(lane, ("%s, which has moved"):format(describe(lane)), config.moves.restack, true)
+			add(lane, ("%s, which has moved"):format(describe(lane)), config.moves.restack, true, "restack")
 		end
 		if running[lane] or held[lane] then
 			continue
@@ -277,7 +314,7 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 		elseif LaneProcess.reported(root .. "/reports/" .. lane .. ".txt") then
 			add(lane, describe(lane) .. ", reported", config.moves.review)
 		else
-			add(lane, describe(lane) .. ", no brief or report", config.moves.claim, true)
+			add(lane, describe(lane) .. ", no brief or report", config.moves.claim, true, "no brief or report")
 		end
 	end
 	return items
@@ -324,6 +361,8 @@ function Brief.landings(config: Lanes, host: Host, branches: { Branch }): { Item
 			table.insert(items, {
 				text = branch.lane .. ": landing failed: " .. problem,
 				move = fill(config.moves.retry, branch.lane),
+				kind = "landing failed",
+				lane = branch.lane,
 				broken = true,
 			})
 		end

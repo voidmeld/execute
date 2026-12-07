@@ -409,5 +409,56 @@ return function(suite: Verify.Harness)
 			test.expect(ok):toBeFalsy()
 			test.expect(order):toEqual({ 7, 8, -8, -7 })
 		end)
+
+		test.it("queues a lane only when its report starts with the summary block", function()
+			Temporary.run(Temporary.root(), "landing-report", function(dir)
+				local reports: { [string]: string } = {}
+				local policy: Landing.Policy = {
+					config = function()
+						return {
+							repo = dir,
+							worktree = dir,
+							branch = "work/x",
+							main = "main",
+							remote = "origin",
+							setup = {},
+							check = {},
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return dir .. "/lock"
+					end,
+					queue = function()
+						return dir .. "/queue"
+					end,
+					commands = function()
+						error("unexpected host")
+					end,
+					peers = function()
+						error("unexpected peers")
+					end,
+					report = function(_, lane)
+						return reports[lane]
+					end,
+				}
+				local function enqueue(lane: string): (boolean, string)
+					return Landing.command(policy, dir, { "land", "enqueue", lane })
+				end
+				local ok, message = enqueue("missing")
+				test.expect(ok):toBe(false)
+				test.expect(message):toContain("FAIL missing: no report")
+				reports.short = "Verdict: ready\nCommits: a1\nWork was done.\n"
+				ok, message = enqueue("short")
+				test.expect(ok):toBe(false)
+				test.expect(message):toContain("one Checks: line")
+				reports.good =
+					"Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n\nDetail.\n"
+				ok, message = enqueue("good")
+				test.expect(ok):toBe(true)
+				test.expect(message):toContain("QUEUED")
+				return true
+			end)
+		end)
 	end)
 end

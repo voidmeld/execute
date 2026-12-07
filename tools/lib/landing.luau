@@ -4,6 +4,7 @@ local LandQueue = require("./land-queue")
 local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
+local Reports = require("./lane-reports")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
@@ -18,6 +19,7 @@ export type Policy = {
 	queue: (string) -> string,
 	commands: (Lanes.Landing) -> Peers.Commands,
 	peers: (Lanes.Landing) -> Peers.Source,
+	report: ((repo: string, lane: string) -> string?)?,
 }
 
 type Lane = { config: Lanes.Landing, original: string, upstream: string, head: string }
@@ -247,7 +249,13 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if not lane:match("^[%w][%w_%.%-]*$") then
 				error("invalid lane name", 0)
 			end
-			return "QUEUED " .. LandQueue.enqueue(policy.queue(policy.config(home, lane, reason).repo), lane, reason)
+			local repo = policy.config(home, lane, reason).repo
+			local read = policy.report
+			local problem = if read then Reports.summaryProblem(read(repo, lane)) else nil
+			if problem then
+				error(problem, 0)
+			end
+			return "QUEUED " .. LandQueue.enqueue(policy.queue(repo), lane, reason)
 		end)
 		return ok, if ok then result else "FAIL " .. tostring(lane or action) .. ": " .. tostring(result)
 	end

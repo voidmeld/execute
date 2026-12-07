@@ -29,4 +29,38 @@ function Reports.acknowledge(store: Store, lane: string): string
 	return report
 end
 
+Reports.SUMMARY =
+	"a summary block of at most 8 lines: Verdict: ready|blocked|finding, then Commits:, Checks: (with exit codes), Frames:, Unproven: and Next: lines"
+
+local KEYS = { "Commits", "Checks", "Frames", "Unproven", "Next" }
+
+function Reports.summaryProblem(report: string?): string?
+	if not report or report == "" then
+		return "no report: write one starting with " .. Reports.SUMMARY
+	end
+	local block: { string } = {}
+	for line in (report .. "\n"):gmatch("([^\n]*)\n") do
+		if #block == 8 then
+			break
+		end
+		table.insert(block, line)
+	end
+	local verdict = (block[1] or ""):match("^Verdict: *(%a+)")
+	if verdict ~= "ready" and verdict ~= "blocked" and verdict ~= "finding" then
+		return "the report must start with Verdict: ready|blocked|finding; see " .. Reports.SUMMARY
+	end
+	for _, key in KEYS do
+		local count = 0
+		for _, line in block do
+			if line:match("^" .. key .. ": *%S") then
+				count += 1
+			end
+		end
+		if count ~= 1 then
+			return ("the first 8 lines of the report must hold one %s: line; see %s"):format(key, Reports.SUMMARY)
+		end
+	end
+	return nil
+end
+
 return Reports

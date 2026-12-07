@@ -3,7 +3,7 @@
 When you assign part of a backlog item to a helper, choose a part you can check on its own and send one brief.
 
 - **Outcome.** The owner asked for “[owner's request]”. Your part is complete when [result someone can observe]. For a fix, it starts from [the measured number] and ends at [its bar].
-- **Scope.** Start at [base commit] on [branch] in [worktree]. Edit [paths] and use [assigned runtime] on [model].
+- **Scope.** Start at [base commit] on [branch] in [worktree]. Edit [paths] and use [assigned runtime] on [model tier].
 - **Check.** Run [focused command] and try [action]. You should see [expected result]. Before you return, run [the landing's own check].
 - **Return.** Send the commit and describe what you checked and what you saw. If you're blocked, report the last result and what you need to continue. Check in by [time or event].
 
@@ -11,3 +11,30 @@ The project's `AGENTS.md` says who may push and who may release. Before running 
 reviews the helper's change together with the rest of the changes for that item.
 
 A helper never merges or approves a pull request in any repository and never grades its own art or visual candidate. The operator reviews the evidence, grades the candidate, and handles pull request approval and merge under the repository's grants.
+
+## Model tier
+
+Every brief names one tier: `model: heavy`, `model: medium` or `model: light`. The harness maps each tier to a model.
+
+| Tier | Work |
+| --- | --- |
+| heavy | Design, art or visual judgment, cross-cutting code, and any change that is costly if wrong. |
+| medium | Well-specified code, restacks with conflicts, and scenario runs that need modest judgment. |
+| light | One-step mechanical work. |
+
+## Report summary
+
+A helper's report starts with a summary block of at most eight lines, so the operator reads the verdict before
+the detail:
+
+```text
+Verdict: ready|blocked|finding
+Commits: <ids and subjects, or none>
+Checks: <each command with its exit code>
+Frames: <paths, or none>
+Unproven: <claims no check covered, or none>
+Next: <the one move for the operator>
+```
+
+Detail follows after a blank line. The landing refuses to enqueue a lane whose report lacks the block, and the
+helper's final message repeats it.
