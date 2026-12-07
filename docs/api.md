@@ -810,6 +810,13 @@ enqueued during a landing form the next batch. A launcher may instead return the
 Supply an optional fifth `identity(pid)` argument to `drain` for a custom process host. Failed or
 interrupted entries remain in the results ledger for review. `land-queue.held(dir)` identifies queued,
 running and failed lanes for hygiene.
+Supply an optional sixth `tip(lane)` argument returning the lane branch's commit, or nil, to recover
+from a landing process that ended without recording a result, for example after a host restart. The
+drain records each entry's tip when it first sees the entry. If the process is gone, the entry has no
+release reason, and its branch still points at the recorded tip, the entry is requeued once in its
+original position and logged as `REQUEUED`. A second interruption, a moved branch, or a release reason
+records the interrupted failure for review. The tick passes `tip` when the host supplies
+`revision(repo, ref)`; the standard host resolves it with `git rev-parse`.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
 Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
@@ -852,6 +859,8 @@ A full pool reports the queued brief and its slot holders. A queued brief protec
 Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
 A host with individually assigned resources can set `resourceKeys(body)` to return distinct identifiers and supply `resourceInventory()` returning two maps, identifiers already open and identifiers reserved externally with their owners. Each identifier is assigned to one lane at a time, including multi-resource briefs and other starts in the same tick. Reusing open resources still requires one unit of memory headroom. A host memory sample may include a `hold` message to defer starts under operating-system pressure.
 With `owners.nativeClaims = true` and a configured marker directory, `claim LANE` checks the queued brief under the scheduler lock and moves it into that directory when capacity permits. Start the native worker after the claim succeeds. Remove the marker on release. Both native and scheduled workers consume the same resource and headless pools.
+A claim rewrites its marker, so the marker's modification time records when the lane was claimed. When the host supplies `bootTime()` and `modified(path)`, a tick resumes a claim made before the host last started if its worktree remains, it has no report, it is not in the landing queue, and no recorded run or helper in its worktree is live. The tick moves the marker back to the queue and records a continuation, which gets the brief's full cap and runs in place like `continue`. A claim made after the restart is left alone.
+A queued brief whose worktree or report already exists never stops the tick. When the host supplies `ahead(repo, branch, trunk)` and the lane branch has commits that are not on the trunk, the brief continues in place with its full cap. Otherwise the tick prints `HELD` with the reason each tick, and `status` lists the brief as `held`.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
 ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the

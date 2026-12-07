@@ -52,6 +52,55 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it(
+			"requeues an unchanged lane once after its landing process dies and fails a second interruption",
+			function()
+				Temporary.run(Temporary.root(), "restarted-landing", function(dir)
+					Queue.enqueue(dir, "steady")
+					Queue.enqueue(dir, "moved")
+					Queue.enqueue(dir, "release", "publish")
+					local tips: { [string]: string } = { steady = "aaa", moved = "bbb", release = "ccc" }
+					local calls: { string } = {}
+					local lines: { string } = {}
+					local owner: string? = nil
+					local function tick()
+						Queue.drain(dir, dir, function(_, entries)
+							local names: { string } = {}
+							for _, entry in entries do
+								table.insert(names, entry.name)
+							end
+							table.insert(calls, table.concat(names, " "))
+							owner = "running"
+							return 77
+						end, function(line)
+							table.insert(lines, line)
+						end, function()
+							return owner
+						end, function(lane)
+							return tips[lane]
+						end)
+					end
+					tick()
+					test.expect(calls):toEqual({ "steady moved release" })
+					owner = nil
+					tips.moved = "ddd"
+					tick()
+					test.expect(calls):toEqual({ "steady moved release", "steady" })
+					test.expect(Queue.failed(dir).steady):toBeFalsy()
+					test.expect(Queue.held(dir).steady):toBeTruthy()
+					test.expect(Queue.failed(dir).moved):toBeTruthy()
+					test.expect(Queue.failed(dir).release):toBeTruthy()
+					test.expect(table.concat(lines, "\n")):toContain("REQUEUED steady")
+					owner = nil
+					tick()
+					test.expect(calls):toEqual({ "steady moved release", "steady" })
+					test.expect(Queue.failed(dir).steady):toBeTruthy()
+					test.expect(lines[#lines]):toContain("FAIL steady interrupted landing twice")
+					test.expect(Queue.held(dir).steady):toBeTruthy()
+					return true
+				end)
+			end
+		)
 		test.it("keeps one detached batch active while later entries wait for the next batch", function()
 			Temporary.run(Temporary.root(), "detached-landing", function(dir)
 				local first = Queue.enqueue(dir, "first", "approved")

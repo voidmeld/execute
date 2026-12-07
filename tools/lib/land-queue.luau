@@ -44,6 +44,15 @@ type Entry = { id: string, lane: string, sequence: number, running: boolean }
 export type Request = { name: string, reason: string? }
 export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
 type Identity = (number) -> string?
+export type Tip = (lane: string) -> string?
+
+local function clear(path: string)
+	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued" } do
+		if fs.exists(path .. ext) then
+			fs.remove(path .. ext)
+		end
+	end
+end
 
 local function snapshot(dir: string): { Entry }
 	return Lock.with(dir .. "/enqueue.lock", "tick", function()
@@ -80,7 +89,7 @@ local function outcomes(message: string): { [string]: string }
 	return results
 end
 
-local function drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity)
+local function drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity, tip: Tip?)
 	local entries = snapshot(dir)
 	if #entries == 0 then
 		return
@@ -93,27 +102,33 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 	end
 	local function finish(batch: { Entry }, found: { [string]: string })
 		for _, entry in batch do
+			local path = dir .. "/" .. entry.id
 			if not recorded[entry.id] then
 				recorded[entry.id] = true
+				local interrupted = if fs.exists(path .. ".requeued")
+					then "interrupted landing twice"
+					else "interrupted landing"
 				local result = (
 					found[entry.lane]
-					or ("FAIL " .. entry.lane .. " interrupted landing. Review before enqueuing again.")
+					or ("FAIL " .. entry.lane .. " " .. interrupted .. ". Review before enqueuing again.")
 				):gsub("%s+", " ")
 				history ..= entry.id .. "\t" .. result .. "\n"
 				Files.writeFile(results, history)
 				log(result .. " [" .. entry.id .. "]")
 			end
-			local path = dir .. "/" .. entry.id
-			for _, ext in { ".pid", ".log", ".running", ".txt" } do
-				if fs.exists(path .. ext) then
-					fs.remove(path .. ext)
-				end
-			end
+			clear(path)
 		end
 	end
 	local running: { Entry } = {}
 	local pending: { Entry } = {}
 	for _, entry in entries do
+		local path = dir .. "/" .. entry.id
+		if tip and not entry.running and not recorded[entry.id] and not fs.exists(path .. ".tip") then
+			local commit = tip(entry.lane)
+			if commit then
+				Files.writeFile(path .. ".tip", commit)
+			end
+		end
 		table.insert(if entry.running then running else pending, entry)
 	end
 	if #running > 0 then
@@ -122,14 +137,42 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 		if pid and identity(assert(tonumber(pid))) == started then
 			return
 		end
-		finish(running, outcomes(Files.readFile(leader .. ".log") or ""))
+		local found = outcomes(Files.readFile(leader .. ".log") or "")
+		local interrupted: { Entry } = {}
+		local requeued: { Entry } = {}
+		for _, entry in running do
+			local path = dir .. "/" .. entry.id
+			local baseline = Files.readFile(path .. ".tip")
+			local unchanged = tip ~= nil
+				and baseline ~= nil
+				and not found[entry.lane]
+				and not recorded[entry.id]
+				and not fs.exists(path .. ".requeued")
+				and fs.readFileToString(path .. ".running") == ""
+				and tip(entry.lane) == baseline
+			table.insert(if unchanged then requeued else interrupted, entry)
+		end
+		finish(interrupted, found)
+		for _, entry in requeued do
+			local path = dir .. "/" .. entry.id
+			for _, ext in { ".pid", ".log" } do
+				if fs.exists(path .. ext) then
+					fs.remove(path .. ext)
+				end
+			end
+			Files.writeFile(path .. ".requeued", "")
+			fs.move(path .. ".running", path .. ".txt")
+			log(("REQUEUED %s: its landing process ended with the lane unchanged [%s]"):format(entry.lane, entry.id))
+		end
+		table.move(pending, 1, #pending, #requeued + 1, requeued)
+		pending = requeued
 	end
 	local batch: { Entry } = {}
 	local requests: { Request } = {}
 	for _, entry in pending do
 		local path = dir .. "/" .. entry.id
 		if recorded[entry.id] then
-			fs.remove(path .. ".txt")
+			clear(path)
 		else
 			fs.move(path .. ".txt", path .. ".running")
 			local reason = fs.readFileToString(path .. ".running")
@@ -156,12 +199,12 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 	finish(batch, found)
 end
 
-function LandQueue.drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity?)
+function LandQueue.drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity?, tip: Tip?)
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end)
+			end, tip)
 			return true
 		end)
 	end

@@ -112,6 +112,8 @@ export type Deps = {
 	created: ((string) -> number?)?,
 	modified: ((string) -> number?)?,
 	behind: ((repo: string, revision: string, trunk: string) -> number?)?,
+	ahead: ((repo: string, branch: string, trunk: string) -> number?)?,
+	revision: ((repo: string, ref: string) -> string?)?,
 }
 
 local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
@@ -542,6 +544,78 @@ local function reapReported(root: string, run: Run, limit: number, deps: Deps)
 	end
 end
 
+local function resumeClaims(
+	policy: Policy,
+	repo: string,
+	trees: string,
+	root: string,
+	runs: { Run },
+	anchors: () -> { [string]: boolean },
+	deps: Deps
+)
+	local markers = markerDirectory(policy, root)
+	local boot = if deps.bootTime then deps.bootTime() else nil
+	local modified = deps.modified
+	if not policy.owners or not policy.owners.nativeClaims or not markers or not boot or not modified then
+		return
+	end
+	if not fs.exists(markers) then
+		return
+	end
+	local held = LandQueue.held(root .. "/land-queue")
+	local live: { [string]: boolean }? = nil
+	for _, entry in fs.listDirectory(markers) do
+		local name = entry.name:match("^([%w][%w_%.%-]*)%.txt$")
+		local marker = markers .. "/" .. entry.name
+		local claimed = if name and entry.type == "file" then modified(marker) else nil
+		if not name or not claimed or claimed >= boot then
+			continue
+		end
+		local report = root .. "/reports/" .. name .. ".txt"
+		local brief = root .. "/queue/" .. name .. ".txt"
+		if fs.exists(brief) or fs.exists(report) or held[name] ~= nil or not fs.exists(trees .. "/" .. name) then
+			continue
+		end
+		local running = false
+		for _, run in runs do
+			local pid = run.lane.pid
+			if run.lane.name == name and pid and run.identity and deps.identity(pid) == run.identity then
+				running = true
+			end
+		end
+		live = live or deps.helpers(trees)
+		if running or assert(live)[name] ~= nil then
+			continue
+		end
+		local parsed, problem = parseBrief(policy, name, marker, anchors, repo, deps, true)
+		if not parsed then
+			deps.print(
+				("HELD %s: claimed before the host restarted, but its brief cannot resume: %s"):format(
+					name,
+					tostring(problem)
+				)
+			)
+			continue
+		end
+		fs.move(marker, brief)
+		local resumed: Run = {
+			lane = { name = name, startedAt = deps.now(), report = report, status = "exited without a report" },
+			resource = parsed.resource,
+			cap = parsed.cap,
+			engine = deps.primary.engine,
+			requested = true,
+		}
+		table.insert(runs, resumed)
+		saveRuns(root, runs)
+		deps.print(
+			("RESUMING %s: claimed before the host restarted and has no live worker or report; continuing in place with its %s cap"):format(
+				name,
+				span(parsed.cap)
+			)
+		)
+	end
+end
+
 local function slotHolders(active: { [string]: boolean }): string
 	local names = {}
 	for name, holds in active do
@@ -579,6 +653,14 @@ local function cycle(
 	local mode = Queue.dispatchMode(root)
 	local solo = mode == "solo" or mode == "hands"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
+	local backlog: { [string]: boolean }? = nil
+	local function anchors(): { [string]: boolean }
+		backlog = backlog or Objectives.anchors(Files.readFile(repo .. "/" .. assert(policy.objectives)) or "")
+		return assert(backlog)
+	end
+	if tick then
+		resumeClaims(policy, repo, trees, root, runs, anchors, deps)
+	end
 	local latest: { [string]: Run } = {}
 	local deadlines: { [string]: number } = {}
 	for _, run in runs do
@@ -588,11 +670,6 @@ local function cycle(
 		end
 		latest[name] = run
 		deadlines[name] = deadlines[name] or run.lane.startedAt + run.cap
-	end
-	local backlog: { [string]: boolean }? = nil
-	local function anchors(): { [string]: boolean }
-		backlog = backlog or Objectives.anchors(Files.readFile(repo .. "/" .. assert(policy.objectives)) or "")
-		return assert(backlog)
 	end
 	local known: { [string]: boolean } = {}
 	local resource: { [string]: boolean } = {}
@@ -778,7 +855,33 @@ local function cycle(
 			end
 		end
 	end
-	local pending, invalid = briefs(policy, root .. "/queue", known, anchors, repo, deps)
+	local queued, invalid = briefs(policy, root .. "/queue", known, anchors, repo, deps)
+	local pending: { Brief } = {}
+	local continuing: { [string]: boolean } = {}
+	for _, brief in queued do
+		local name = brief.name
+		local tree = trees .. "/" .. name
+		local report = root .. "/reports/" .. name .. ".txt"
+		local reason: string? = nil
+		if fs.exists(report) and (not fs.exists(tree) or fs.metadata(report).size > 0) then
+			reason = "queued brief already has a report; review the lane and queue a fresh lane name"
+		elseif fs.exists(tree) then
+			local commits = if deps.ahead then deps.ahead(repo, policy.branchPrefix .. name, policy.main) else nil
+			if commits and commits > 0 then
+				continuing[name] = true
+			else
+				reason =
+					"worktree already exists with no lane commits; review it, then remove it or queue a fresh lane name"
+			end
+		end
+		if not reason then
+			table.insert(pending, brief)
+		elseif tick or claim then
+			deps.print("HELD " .. name .. ": " .. reason)
+		else
+			table.insert(listing, name .. "\theld\t" .. brief.brief)
+		end
+	end
 	if policy.premise and doing and fs.exists(doing) then
 		for _, entry in fs.listDirectory(doing) do
 			if entry.type == "file" and entry.name:match("%.txt$") then
@@ -797,8 +900,9 @@ local function cycle(
 		table.insert(pending, brief)
 	end
 	table.sort(pending, function(a: Brief, b: Brief)
-		if (resumes[a.name] ~= nil) ~= (resumes[b.name] ~= nil) then
-			return resumes[a.name] ~= nil
+		local first = resumes[a.name] ~= nil or continuing[a.name] == true
+		if first ~= (resumes[b.name] ~= nil or continuing[b.name] == true) then
+			return first
 		end
 		local left, right = a.rank or math.huge, b.rank or math.huge
 		if left ~= right then
@@ -828,7 +932,9 @@ local function cycle(
 	local resourceBriefs: { Lanes.Pending } = {}
 	local lightBriefs: { Lanes.Pending } = {}
 	for _, brief in pending do
-		if not resumes[brief.name] then
+		if continuing[brief.name] then
+			table.insert(listing, brief.name .. "\tcontinuation queued\t" .. brief.brief)
+		elseif not resumes[brief.name] then
 			table.insert(listing, brief.name .. "\tqueued\t" .. brief.brief)
 		end
 		if not claim or brief.name == claim then
@@ -997,7 +1103,9 @@ local function cycle(
 		assert(selected[claim] and known[claim] ~= true, "native claim unavailable: " .. claim)
 		local directory = assert(doing)
 		fs.createDirectory(directory, { makeParents = true })
-		fs.move(root .. "/queue/" .. claim .. ".txt", directory .. "/" .. claim .. ".txt")
+		local claimed = directory .. "/" .. claim .. ".txt"
+		fs.move(root .. "/queue/" .. claim .. ".txt", claimed)
+		Files.writeFile(claimed, fs.readFileToString(claimed))
 		deps.print("CLAIMED " .. claim)
 		return
 	end
@@ -1005,7 +1113,7 @@ local function cycle(
 	local started: { [string]: boolean } = {}
 	for _, brief in pending do
 		local deadline = if resumes[brief.name] then deadlines[brief.name] else nil
-		if deadline and latest[brief.name].requested then
+		if continuing[brief.name] or (deadline and latest[brief.name].requested) then
 			deadline = deps.now() + brief.cap
 		end
 		local eligible = known[brief.name] ~= true and (not deadline or deps.now() < deadline)
@@ -1306,7 +1414,19 @@ function Queue.run(
 			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
 			return
 		end
-		LandQueue.drain(root .. "/land-queue", repo, deps.land, deps.print, deps.identity)
+		local revision = deps.revision
+		LandQueue.drain(
+			root .. "/land-queue",
+			repo,
+			deps.land,
+			deps.print,
+			deps.identity,
+			if revision
+				then function(lane: string): string?
+					return revision(repo, "refs/heads/" .. policy.branchPrefix .. lane)
+				end
+				else nil
+		)
 		cycle(policy, repo, trees, root, action, deps)
 	end)
 	local starting = Files.readFile(lock .. "/starting")
@@ -1369,6 +1489,17 @@ function Queue.host(config: HostConfig): Deps
 			end
 			local count = capture({ "git", "rev-list", "--count", revision .. ".." .. trunk }, { cwd = repo })
 			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+		end,
+		ahead = function(repo, branch, trunk)
+			local count = capture(
+				{ "git", "rev-list", "--count", trunk .. "..refs/heads/" .. branch, "--" },
+				{ cwd = repo }
+			)
+			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+		end,
+		revision = function(repo, ref)
+			local result = capture({ "git", "rev-parse", "--verify", "--quiet", ref .. "^{commit}" }, { cwd = repo })
+			return if result.ok then result.stdout:match("^(%x+)%s*$") else nil
 		end,
 		hygiene = hygiene,
 		now = function()

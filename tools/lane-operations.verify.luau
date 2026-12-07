@@ -77,6 +77,36 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		test.it("reads a lane branch's tip and its commits ahead of the trunk through the standard host", function()
+			Temporary.run(Temporary.root(), "lane-branch-host", function(repo)
+				local function git(...: string): string
+					local result = process.run({ "git", ... }, { cwd = repo })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				git("init", "-q", "-b", "trunk")
+				git("config", "user.name", "Fixture")
+				git("config", "user.email", "fixture@example.invalid")
+				git("commit", "-q", "--allow-empty", "-m", "base")
+				git("switch", "-q", "-c", "work/lane")
+				git("commit", "-q", "--allow-empty", "-m", "one")
+				git("commit", "-q", "--allow-empty", "-m", "two")
+				local host = Queue.host({
+					primary = { engine = "native", models = { heavy = "default", light = "small" }, native = true },
+					peers = { helpers = {}, resources = {} },
+					executable = function()
+						return nil
+					end,
+					landCommand = { "true" },
+				})
+				test.expect(assert(host.ahead)(repo, "work/lane", "trunk")):toBe(2)
+				test.expect(assert(host.ahead)(repo, "work/missing", "trunk")):toBeNil()
+				test.expect(assert(host.revision)(repo, "refs/heads/work/lane")):toBe(git("rev-parse", "HEAD"))
+				test.expect(assert(host.revision)(repo, "refs/heads/work/missing")):toBeNil()
+				return true
+			end)
+		end)
+
 		test.it("sizes lane caps in minutes or hours within the configured bounds", function()
 			local caps: Queue.Caps = { minimum = 900, maximum = 172800, open = 1209600 }
 			test.expect(Queue.capSeconds(caps, "15m")):toBe(900)
@@ -857,5 +887,222 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+
+		test.it("holds or resumes a queued brief whose worktree already exists without stopping the tick", function()
+			Temporary.run(Temporary.root(), "lane-retained", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				for _, path in
+					{ root .. "/queue", root .. "/reports", trees .. "/kept", trees .. "/stale", trees .. "/done" }
+				do
+					fs.createDirectory(path, { makeParents = true })
+				end
+				for _, name in { "fresh", "kept", "stale", "done", "gone" } do
+					fs.writeStringToFile(root .. "/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nWork.\n")
+				end
+				fs.writeStringToFile(root .. "/reports/done.txt", "Done.\n")
+				fs.writeStringToFile(root .. "/reports/gone.txt", "Done.\n")
+				local live: { [number]: string } = {}
+				local pid = 10
+				local starts: { string } = {}
+				local inputs: { [string]: string } = {}
+				local printed: { string } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 1000
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return live[id]
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+					secondary = {
+						engine = "extra",
+						models = { heavy = "m", light = "s" },
+						reportOnStdout = false,
+						args = function()
+							return {}
+						end,
+						exhaustedUntil = function()
+							return nil
+						end,
+					},
+					executable = function(name)
+						return name
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function(argv, cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						local name = assert(cwd:match("([^/]+)$"))
+						table.insert(starts, name)
+						inputs[name] = argv[5]
+						pid += 1
+						live[pid] = tostring(pid)
+						return tostring(pid)
+					end,
+					ahead = function(_, branch, trunk)
+						assert(trunk == "trunk")
+						return if branch == "work/kept" then 2 else 0
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				local ok, problem = pcall(Queue.run, policy, "tick", repo, trees, deps, nil, nil)
+				test.expect(problem):toBeNil()
+				test.expect(ok):toBe(true)
+				test.expect(starts):toEqual({ "kept", "fresh" })
+				local input = fs.readFileToString(inputs.kept)
+				test.expect(input):toContain("Continue from the commits")
+				test.expect(input):toContain(os.date("!%Y-%m-%d %H:%M:%S UTC", 1600))
+				local output = table.concat(printed, "\n")
+				test.expect(output):toContain("HELD stale: worktree already exists with no lane commits")
+				test.expect(output):toContain("HELD done: queued brief already has a report")
+				test.expect(output):toContain("HELD gone: queued brief already has a report")
+				Queue.run(policy, "tick", repo, trees, deps)
+				test.expect(starts):toEqual({ "kept", "fresh" })
+				printed = {}
+				Queue.run(policy, "status", repo, trees, deps)
+				test.expect(table.concat(printed, "\n")):toContain("stale\theld\t")
+				return true
+			end)
+		end)
+
+		test.it(
+			"resumes a claimed lane without a report after a host restart in place with its original cap",
+			function()
+				Temporary.run(Temporary.root(), "lane-restart", function(repo)
+					local root = repo .. "/ops"
+					local trees = repo .. "/trees"
+					for _, path in
+						{
+							root .. "/queue",
+							root .. "/doing",
+							root .. "/reports",
+							trees .. "/dead",
+							trees .. "/reported",
+							trees .. "/watched",
+						}
+					do
+						fs.createDirectory(path, { makeParents = true })
+					end
+					local function before(file: string)
+						assert(process.run({ "touch", "-t", "202001010000", file }).ok)
+					end
+					local function claimed(name: string, header: string)
+						local file = root .. "/doing/" .. name .. ".txt"
+						fs.writeStringToFile(file, "editor: no\ncap: 20m\n" .. header .. "Work.\n")
+						before(file)
+					end
+					claimed("dead", "model: light\n")
+					claimed("reported", "")
+					claimed("watched", "")
+					claimed("unplaced", "")
+					fs.writeStringToFile(root .. "/reports/reported.txt", "Done.\n")
+					fs.writeStringToFile(root .. "/queue/late.txt", "editor: no\ncap: 20m\nWork.\n")
+					before(root .. "/queue/late.txt")
+					local now = 1700000000
+					local live: { [number]: string } = {}
+					local pid = 10
+					local starts: { string } = {}
+					local printed: { string } = {}
+					local deps: Queue.Deps = {
+						bootTime = function()
+							return 1600000000
+						end,
+						modified = function(path)
+							local ok, metadata = pcall(fs.metadata, path)
+							return if ok then math.floor(metadata.modified:toSeconds()) else nil
+						end,
+						land = function()
+							error("unexpected landing")
+						end,
+						now = function()
+							return now
+						end,
+						hygiene = function() end,
+						identity = function(id)
+							return live[id]
+						end,
+						helpers = function(): { [string]: boolean }
+							return { watched = false }
+						end,
+						primary = { engine = "native", models = { heavy = "m", light = "s" }, native = true },
+						secondary = {
+							engine = "extra",
+							models = { heavy = "h", light = "s" },
+							reportOnStdout = false,
+							args = function(_, _, model: string)
+								return { model }
+							end,
+							exhaustedUntil = function()
+								return nil
+							end,
+						},
+						executable = function(name)
+							return name
+						end,
+						print = function(line)
+							table.insert(printed, line)
+						end,
+						run = function(argv, cwd)
+							if argv[1] == "git" then
+								fs.createDirectory(argv[#argv - 1], { makeParents = true })
+								return ""
+							end
+							table.insert(starts, assert(cwd:match("([^/]+)$")) .. "/" .. argv[#argv])
+							pid += 1
+							live[pid] = tostring(pid)
+							return tostring(pid)
+						end,
+					}
+					local policy: Queue.Policy = {
+						stateDir = "ops",
+						resource = "editor",
+						slots = function()
+							return 2
+						end,
+						caps = { minimum = 60, maximum = 3600 },
+						main = "trunk",
+						branchPrefix = "work/",
+						owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true },
+					}
+					Queue.run(policy, "claim", repo, trees, deps, "late")
+					fs.createDirectory(trees .. "/late")
+					Queue.run(policy, "tick", repo, trees, deps)
+					test.expect(starts):toEqual({ "dead/s" })
+					test.expect(table.concat(printed, "\n")):toContain("RESUMING dead")
+					test.expect(fs.exists(root .. "/doing/dead.txt")):toBe(false)
+					for _, name in { "reported", "watched", "unplaced", "late" } do
+						test.expect(fs.exists(root .. "/doing/" .. name .. ".txt")):toBe(true)
+					end
+					local input = fs.readFileToString(root .. "/reports/dead.resume")
+					test.expect(input):toContain("Continue from the commits")
+					test.expect(input):toContain(os.date("!%Y-%m-%d %H:%M:%S UTC", now + 1200))
+					now += 60
+					Queue.run(policy, "tick", repo, trees, deps)
+					test.expect(starts):toEqual({ "dead/s" })
+					return true
+				end)
+			end
+		)
 	end)
 end
