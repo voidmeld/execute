@@ -120,9 +120,19 @@ start, cap, tick and clean up helper lanes; a command-line harness such as Codex
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
 
+## Dispatch modes
+
+The owner sets one of three modes with `lanes mode`:
+
+| Mode | Who works the briefs | Use it when |
+| --- | --- | --- |
+| Solo | The operator, alone. | The work is short or judgement-heavy and the operator can keep every runtime busy. |
+| [Hands](#hands-mode) | The operator, with light-model hands for long or noisy mechanical steps. | Runtimes or checks run for minutes and their output would flood the operator's context. |
+| Delegated | [Helpers](#helpers) own whole briefs. | Independent workstreams that need no shared judgement. |
+
 ## Solo mode
 
-The owner chooses the dispatch mode: solo, [hands](#hands-mode) or delegated. In delegated mode, [helpers](#helpers) take eligible briefs. In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
+In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
 background work: several lanes stay in flight at once, each on its own runtime, and the operator never waits on a
 command.
 
@@ -149,9 +159,13 @@ Memory points at the documents and holds no rules of its own.
 
 ## Hands mode
 
-Hands mode is solo mode with hands: the operator runs the [solo loop](#solo-mode) and gives each mechanical task to a
-short-lived agent on the lightest model, which carries it out and returns a short structured result. The operator keeps every judgement; hands keep the noisy work out of the
-operator's context and keep every runtime busy while the operator reviews.
+In hands mode the operator owns every brief, claim and verdict and follows the [solo loop](#solo-mode), but gives
+long or noisy mechanical steps to hands: short-lived agents on the lightest model that carry out one task card and
+return a short structured result. Hands keep that output out of the operator's context and keep every runtime busy
+while the operator judges.
+
+- **When to hand off.** Hand off a step that waits on a runtime or check group for minutes, or whose output runs past
+  a screen. Do a one- or two-call check inline: writing a card costs more than running it.
 
 - **Hand tasks.** Prove a candidate on a locked runtime and return the failed checks, metrics and frame paths; sweep
   or bisect a value against named checks; gate a branch and enqueue it; triage which checks fail and whether the trunk
