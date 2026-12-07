@@ -29,6 +29,7 @@ return table.freeze({
 	"tools/release-journal.verify.luau",
 	"tools/release-outcome.verify.luau",
 	"tools/revision-files.verify.luau",
+	"tools/row-merge.verify.luau",
 	"tools/stall-state.verify.luau",
 	"tools/tick-lanes.verify.luau",
 	"tools/type-policy.verify.luau",

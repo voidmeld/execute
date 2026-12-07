@@ -15,6 +15,7 @@ exported member and type.
 | Compare silent fallbacks with a reviewed allowlist | [Silent fallbacks](#silent-fallbacks) |
 | List source files and match findings against an allowlist | [Source scan](#source-scan) |
 | Prepare an isolated checkout | [Worker setup](#worker-setup) |
+| Merge Markdown tables row by row when branches change different rows | [Row merge driver](#row-merge-driver) |
 
 ## Shared setup
 
@@ -1253,3 +1254,28 @@ to resolve constants across a selection and report stale exemptions.
 silent-fallback check on selected roots. An empty selection checks the full
 configured roots and their exemptions. `AttributeAccess.configure(policy)`
 returns file, corpus and reporting entry points for the same source host.
+
+## Row merge driver
+
+`tools/merge-rows.luau` is a Git merge driver for Markdown tables whose rows are keyed by the first cell,
+such as the checklist tables that `checklist-burndown` counts. Without it, Git conflicts whenever two branches
+change neighbouring rows. With it, each side's edit to a different row merges, and the table keeps one row per key.
+
+Register it where Git runs the merge, and mark the table files. Run it from a directory where `lute` resolves.
+
+```sh
+git config merge.rows.driver "lute run <path>/tools/merge-rows.luau %O %A %B %P"
+echo 'docs/checklists/*.md merge=rows' >> .gitattributes
+```
+
+The driver reads the base, ours and theirs files, writes the result over ours, and exits 0 when nothing conflicts.
+It merges as `git merge-file` does, then looks at each conflicting hunk. A hunk made only of table rows is resolved by key.
+
+- A row changed on one side takes that side's version. A row both sides changed identically is kept once.
+- A row added on one side is kept. A row removed on one side is dropped when the other side left it unchanged.
+- A row changed on both sides differently, or removed on one side and changed on the other, stays a conflict.
+- A hunk with text outside a table, or with an empty or repeated first cell, stays a conflict.
+
+A conflict leaves the usual markers in the file, prints the path, and exits 1. Resolve it, `git add` the file and continue.
+`RowMerge.merge(base, ours, theirs, threeWay)` in `tools/lib/row-merge.luau` does the merge. `threeWay` returns
+`git merge-file --diff3` output for the three texts at the marker width it is given. It returns `{ text, conflicts }`.
