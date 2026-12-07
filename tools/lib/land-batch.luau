@@ -3,9 +3,9 @@ export type Entry = { name: string, reason: string? }
 export type Steps = {
 	apply: (name: string, tip: string) -> string,
 	check: (tip: string, lanes: { string }) -> (),
-	publish: (tip: string, reason: string?) -> (),
+	publish: (tip: string, reason: string?) -> string?,
 }
-export type Outcome = { tip: string, landed: { string }, failed: { [string]: string } }
+export type Outcome = { tip: string, landed: { string }, failed: { [string]: string }, held: string? }
 
 return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	local failed: { [string]: string } = {}
@@ -69,12 +69,12 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			table.insert(reasons, reason)
 		end
 	end
-	local ok, problem = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
+	local ok, held = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
 	if not ok then
 		for _, name in landed do
-			failed[name] = tostring(problem)
+			failed[name] = tostring(held)
 		end
 		return { tip = base, landed = {}, failed = failed }
 	end
-	return { tip = tip, landed = landed, failed = failed }
+	return { tip = tip, landed = landed, failed = failed, held = held }
 end

@@ -78,10 +78,10 @@ end
 local function outcomes(message: string): { [string]: string }
 	local results: { [string]: string } = {}
 	for line in message:gmatch("[^\r\n]+") do
-		local landed, commit = line:match("^LANDED (%S+) (%x+)%s*$")
+		local landed, commit, note = line:match("^LANDED (%S+) (%x+)%s*(.-)%s*$")
 		local failed, detail = line:match("^FAIL ([^:%s]+): (.*)$")
-		if landed and commit then
-			results[landed] = "LANDED " .. landed .. " " .. commit
+		if landed and commit and note then
+			results[landed] = "LANDED " .. landed .. " " .. commit .. (if note ~= "" then " " .. note else "")
 		elseif failed and detail then
 			results[failed] = "FAIL " .. failed .. " " .. detail:gsub("%s+$", "")
 		end
