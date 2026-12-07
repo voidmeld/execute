@@ -35,6 +35,8 @@ return {
 			"/tools/lib/checkout-check.luau",
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
+			"/tools/checklist-burndown.luau",
+			"/tools/lib/checklist.luau",
 			"/.agents/**",
 			"/.claude/**",
 			"/README.md",
@@ -61,6 +63,7 @@ return {
 				CheckAgentic = "tools/check-agentic.luau",
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
+				ChecklistBurndown = "tools/checklist-burndown.luau",
 			},
 		},
 		dependencies = {
