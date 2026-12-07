@@ -559,7 +559,10 @@ function Queue.dispatchMode(root: string): string
 		return "delegated"
 	end
 	local mode = value:match("^%s*(%a+)%s*$")
-	assert(mode == "solo" or mode == "delegated", "invalid dispatch-mode: set mode solo or delegated")
+	assert(
+		mode == "solo" or mode == "hands" or mode == "delegated",
+		"invalid dispatch-mode: set mode solo, hands or delegated"
+	)
 	return mode
 end
 
@@ -573,7 +576,8 @@ local function cycle(
 	claim: string?
 )
 	local tick = action == "tick"
-	local solo = Queue.dispatchMode(root) == "solo"
+	local mode = Queue.dispatchMode(root)
+	local solo = mode == "solo" or mode == "hands"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
 	local latest: { [string]: Run } = {}
 	local deadlines: { [string]: number } = {}
@@ -1204,7 +1208,7 @@ local function requestContinuation(
 end
 
 local USAGE =
-	"usage: lanes mode [solo|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
+	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
 	if argv[2] == "mode" and (#argv == 2 or #argv == 3) then
@@ -1277,10 +1281,10 @@ function Queue.run(
 	fs.createDirectory(lock)
 	local ok, problem = pcall(function()
 		if action == "mode" then
-			assert(target == "solo" or target == "delegated", USAGE)
+			assert(target == "solo" or target == "hands" or target == "delegated", USAGE)
 			assert(
-				target ~= "solo" or (policy.owners and policy.owners.nativeClaims and policy.owners.markers),
-				"solo requires direct claims"
+				target == "delegated" or (policy.owners and policy.owners.nativeClaims and policy.owners.markers),
+				"solo and hands require direct claims"
 			)
 			Files.writeFile(root .. "/dispatch-mode", target .. "\n")
 			deps.print(target)

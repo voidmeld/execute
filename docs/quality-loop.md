@@ -122,7 +122,7 @@ committed work.
 
 ## Solo mode
 
-The owner chooses the dispatch mode. In delegated mode, [helpers](#helpers) take eligible briefs. In solo mode the operator executes every brief itself and starts no lane-owning helper agents; it may use [hands](#hands) for mechanical tasks. Its parallelism comes from
+The owner chooses the dispatch mode: solo, [hands](#hands-mode) or delegated. In delegated mode, [helpers](#helpers) take eligible briefs. In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
 background work: several lanes stay in flight at once, each on its own runtime, and the operator never waits on a
 command.
 
@@ -144,10 +144,13 @@ command.
    the evidence with the lane, return the runtime to the trunk and release its lock.
 8. **Fix forward.** When a landed change duplicates or breaks something, the next lane repairs it.
 
-### Hands
+Keep durable operating rules in the product's operating document, not in its state file or an agent's memory.
+Memory points at the documents and holds no rules of its own.
 
-In solo mode the operator may use hands: short-lived agents on the lightest model that carry out one mechanical task
-and return a short structured result. The operator keeps every judgement; hands keep the noisy work out of the
+## Hands mode
+
+Hands mode is solo mode with hands: the operator runs the [solo loop](#solo-mode) and gives each mechanical task to a
+short-lived agent on the lightest model, which carries it out and returns a short structured result. The operator keeps every judgement; hands keep the noisy work out of the
 operator's context and keep every runtime busy while the operator reviews.
 
 - **Hand tasks.** Prove a candidate on a locked runtime and return the failed checks, metrics and frame paths; sweep
@@ -162,9 +165,6 @@ operator's context and keep every runtime busy while the operator reviews.
   the trunk when the card says so, and never stops a runtime mid-mount. One writer per worktree.
 - **Review.** The operator looks at every frame or clip it grades, never only a hand's description of it, and checks
   any surprising result before acting on it.
-
-Keep durable operating rules in the product's operating document, not in its state file or an agent's memory.
-Memory points at the documents and holds no rules of its own.
 
 ## Velocity
 
