@@ -53,3 +53,11 @@ git status --short --branch
 For a stalled macOS job you own, inspect its descriptors with `lsof -nP -p PID` and sample its state with
 `ps -o pid=,ppid=,stat=,wchan=,etime=,rss=,%cpu= -p PID`. Record both outputs with the checkpoint.
 A pipe or FIFO identifies a channel to investigate. Compare samples before attributing the stall to that channel.
+
+## Library pull requests
+
+- Open one pull request for each change.
+- The operator reviews it once its Gate passes, then merges or closes it in the same tick.
+- If the branch is stale, update it onto `main` instead of letting it wait.
+- Delete a merged or closed branch.
+- Adopters repin once for each batch of merged changes.
