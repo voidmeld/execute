@@ -792,7 +792,9 @@ date, or generated manifests are undeclared.
 Use the packaged host modules under `tools/lib` from an authorized operator entry point.
 Supply repository and worktree paths, branch conventions, commands, timeouts and a queue under an
 ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
-a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`.
+a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`. Set `report(repo, lane)` to return the lane's
+report text; `enqueue` then refuses a lane whose report lacks the [summary block](helper-brief.md#report-summary), as
+checked by `lane-reports.summaryProblem`.
 `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
@@ -801,8 +803,11 @@ the trunk, rebases each lane in queue order onto the combined tip and fails only
 conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
 split in halves until the failing lanes are isolated; the rest still land. One push carries the batch.
 If any included entry has a reason, one release follows with the distinct reasons joined by `; `.
+Once the push succeeds the batch has landed, even when its release then fails: each lane's `LANDED`
+line ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
 Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
-`land-batch(base, entries, steps)` is the pure planning core for custom drivers.
+`land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` raises
+when nothing landed and returns the note when the push landed but the release held; the outcome carries it as `held`.
 
 The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
 and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
@@ -819,6 +824,8 @@ records the interrupted failure for review. The tick passes `tip` when the host 
 `revision(repo, ref)`; the standard host resolves it with `git rev-parse`.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
+When the release command fails, the optional `releaseHold(log)` policy function returns a one-line summary
+of the release log, such as the held step and the failing checks, for the landing note.
 Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
 confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
 Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.
@@ -863,11 +870,15 @@ A claim rewrites its marker, so the marker's modification time records when the 
 A queued brief whose worktree or report already exists never stops the tick. When the host supplies `ahead(repo, branch, trunk)` and the lane branch has commits that are not on the trunk, the brief continues in place with its full cap. Otherwise the tick prints `HELD` with the reason each tick, and `status` lists the brief as `held`.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
 an assignment are required. The run ledger records each lane's cap in seconds. An optional `rank: <n>` line starts the brief
-ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A `model: light` line runs the
-lane on the harness's light model, for mechanical work; other lanes, such as judge, design and
-user-visible work, use the heavy model. A live worker holds its slot through its report or cap overrun until it exits.
+ahead of unranked briefs, lowest rank first; judges use it for their ranked findings. A required `model: heavy`, `model: medium` or `model: light` line runs the
+lane on that [tier's](helper-brief.md#model-tier) model, and `admit` refuses a brief without one. A live worker holds its slot through its report or cap overrun until it exits.
 A `preview` only inventories hygiene and `status` only lists lanes. The `tick` action drains reviewed
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
+
+With `owners.nativeClaims` and `prompt = { skill, never, headers? }` configured, `prompt LANE` prints the native helper's
+prompt from the claimed brief alone. Its first line is `model: <the tier's model on the primary harness>`. The rest names
+the skill, brief, worktree and branch, the assigned resource or headless, each brief line whose name is in `headers`,
+`never`, the report path and the report summary.
 
 Use `mode` or `lane-operations.dispatchMode(stateDirectory)` to read the persistent dispatch setting. A new queue defaults to `delegated`.
 With direct claims configured, `mode solo` keeps tick maintenance and landing active while
@@ -877,9 +888,9 @@ their assignments. `mode hands` behaves like `mode solo` for the queue: the oper
 dispatches [hands](quality-loop.md#hands-mode) for mechanical tasks, so the tick still starts no helper. `mode delegated`
 resumes automatic starts. Every switch uses the tick lock.
 
-Declare the primary as a native harness: `{ engine, models = { heavy, light }, native = true }`. It is the
+Declare the primary as a native harness: `{ engine, models = { heavy, medium, light }, native = true }`. It is the
 orchestrator's own workers, always available, and the tick never launches it. Optionally declare a
-secondary command-line harness with its executable, heavy and light models, argument builder, report
+secondary command-line harness with its executable, heavy, medium and light models, argument builder, report
 destination and exhaustion detector. The tick launches lanes only on the secondary, while its executable is
 available and its quota permits. A confirmed exhaustion on exit records the reset time in
 `<stateDir>/<secondary>-exhausted-until`; delete it to retry sooner. New starts are held until the reset,
@@ -1026,7 +1037,8 @@ derives the next move from live state instead, so the product's one command repl
 `compose(sources, idle, limit)` returns the text. Each source has a name and a `read` function that returns items
 `{ text, move?, broken? }`. `Next` is the first broken item's move in source order, then the first other move, then
 `idle`. Order sources by urgency. `Broken` lists every broken item before the sections, and each section shows at
-most `limit` items. A source that fails becomes a broken item, so a missing fact never reads as a healthy one.
+most `limit` items. An item with `kind` and `lane` collapses with the others of its kind and broken state into one line
+naming their lanes, so a long run of alike rows costs one line. A source that fails becomes a broken item, so a missing fact never reads as a healthy one.
 
 `branches(lanes, host)` finds lane branches ahead of the trunk, the branch each one is stacked on, whether that
 parent has `moved`, and how many of its commits already `landed` under another id. `lanes(lanes, host, branches)`

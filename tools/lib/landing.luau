@@ -4,6 +4,7 @@ local LandQueue = require("./land-queue")
 local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
+local Reports = require("./lane-reports")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
@@ -18,6 +19,7 @@ export type Policy = {
 	queue: (string) -> string,
 	commands: (Lanes.Landing) -> Peers.Commands,
 	peers: (Lanes.Landing) -> Peers.Source,
+	report: ((repo: string, lane: string) -> string?)?,
 }
 
 type Lane = { config: Lanes.Landing, original: string, upstream: string, head: string }
@@ -137,7 +139,7 @@ local function landBatch(
 		assert(clean(lane) == tip, "check changed the batch commit")
 	end
 
-	local function publish(tip: string, reason: string?)
+	local function publish(tip: string, reason: string?): string?
 		run(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
 			lanes[holders[tip]].config.worktree
@@ -148,9 +150,7 @@ local function landBatch(
 			table.insert(command, tip)
 			invoke(if injected or not reason then host else policy.commands(config), command, first.repo)
 		end)
-		if not released then
-			error("Pushed " .. tip .. ". " .. tostring(problem), 0)
-		end
+		return if released then nil else "release held: " .. tostring(problem):gsub("%s+", " ")
 	end
 
 	local outcome = Batch(base, entries, { apply = apply, check = check, publish = publish })
@@ -247,7 +247,13 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if not lane:match("^[%w][%w_%.%-]*$") then
 				error("invalid lane name", 0)
 			end
-			return "QUEUED " .. LandQueue.enqueue(policy.queue(policy.config(home, lane, reason).repo), lane, reason)
+			local repo = policy.config(home, lane, reason).repo
+			local read = policy.report
+			local problem = if read then Reports.summaryProblem(read(repo, lane)) else nil
+			if problem then
+				error(problem, 0)
+			end
+			return "QUEUED " .. LandQueue.enqueue(policy.queue(repo), lane, reason)
 		end)
 		return ok, if ok then result else "FAIL " .. tostring(lane or action) .. ": " .. tostring(result)
 	end
@@ -273,7 +279,10 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if detail then
 				table.insert(lines, "FAIL " .. name .. ": " .. detail:gsub("%s+", " "))
 			elseif ok then
-				table.insert(lines, "LANDED " .. name .. " " .. result.tip)
+				table.insert(
+					lines,
+					"LANDED " .. name .. " " .. result.tip .. (if result.held then " " .. result.held else "")
+				)
 			end
 		end
 	end

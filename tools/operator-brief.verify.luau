@@ -155,6 +155,49 @@ return function(suite: Verify.Harness)
 			expect(Brief.compose({}, "pick the worst", 2)):toBe("Next\n  pick the worst\nBroken\n  none")
 		end)
 
+		test.it("collapses repeated rows of one kind into one line naming their lanes", function()
+			local items: { Brief.Item } = {}
+			for _, lane in { "a", "b", "c" } do
+				table.insert(items, {
+					text = lane .. ": landing failed: long detail",
+					broken = true,
+					move = "retry " .. lane,
+					kind = "landing failed",
+					lane = lane,
+				})
+			end
+			table.insert(
+				items,
+				{ text = "d: restack", broken = true, move = "restack d", kind = "restack", lane = "d" }
+			)
+			local brief = Brief.compose(
+				{ {
+					name = "Landings",
+					read = function()
+						return items
+					end,
+				} },
+				"idle",
+				5
+			)
+			expect(brief):toContain("  landing failed (3): a, b, c\n    -> retry a; likewise for the other 2")
+			expect(brief):toContain("  d: restack\n    -> restack d")
+			expect(brief):toContain(
+				"Next\n  landing failed (3): a, b, c -> retry a; likewise for the other 2\nBroken\n"
+			)
+			expect(#brief:split("\n")):toBeLessThan(12)
+		end)
+
+		test.it("accepts a report only when its first eight lines hold the summary block", function()
+			local block = "Verdict: finding\nCommits: none\nChecks: spec 0\nFrames: none\nUnproven: x\nNext: y\n"
+			expect(Reports.summaryProblem(block .. "\nDetail.\n")):toBeNil()
+			expect(Reports.summaryProblem(nil)):toContain("no report")
+			expect(Reports.summaryProblem("Detail.\n" .. block)):toContain("Verdict: ready|blocked|finding")
+			expect(Reports.summaryProblem("Verdict: great\n")):toContain("Verdict: ready|blocked|finding")
+			expect(Reports.summaryProblem(block:gsub("Next: y\n", "") .. "\n\n\n\nNext: late\n")):toContain("one Next:")
+			expect(Reports.summaryProblem(block .. "Next: again\n")):toContain("one Next:")
+		end)
+
 		test.it("finds the branch another is stacked on, a moved parent and commits that already landed", function()
 			Temporary.run(Temporary.root(), "operator-branches", function(dir)
 				local f = fixture(dir)
