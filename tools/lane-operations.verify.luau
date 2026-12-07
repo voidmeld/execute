@@ -115,6 +115,181 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		test.it("warns at admit when a lane's branch is based on another lane's branch instead of the trunk", function()
+			Temporary.run(Temporary.root(), "lane-stacked", function(repo)
+				local function git(...: string): string
+					local result = process.run({ "git", ... }, { cwd = repo })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				git("init", "-q", "-b", "trunk")
+				git("config", "user.name", "Fixture")
+				git("config", "user.email", "fixture@example.invalid")
+				git("commit", "-q", "--allow-empty", "-m", "base")
+				git("switch", "-q", "-c", "work/first")
+				git("commit", "-q", "--allow-empty", "-m", "first")
+				git("switch", "-q", "-c", "work/second")
+				git("commit", "-q", "--allow-empty", "-m", "second")
+				git("branch", "work/twin")
+				git("switch", "-q", "trunk")
+				git("switch", "-q", "-c", "work/solo")
+				git("commit", "-q", "--allow-empty", "-m", "solo")
+				git("branch", "work/empty", "trunk")
+				local host = Queue.host({
+					primary = {
+						engine = "native",
+						models = { heavy = "default", medium = "mid", light = "small" },
+						native = true,
+					},
+					peers = { helpers = {}, resources = {} },
+					executable = function()
+						return nil
+					end,
+					landCommand = { "true" },
+				})
+				local stacked = assert(host.stacked)
+				test.expect(stacked(repo, "work/second", "trunk", "work/")):toEqual({ "first" })
+				test.expect(stacked(repo, "work/first", "trunk", "work/")):toEqual({})
+				test.expect(stacked(repo, "work/solo", "trunk", "work/")):toEqual({})
+				test.expect(stacked(repo, "work/empty", "trunk", "work/")):toEqual({})
+				test.expect(stacked(repo, "work/missing", "trunk", "work/")):toEqual({})
+				local printed: { string } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 5000
+					end,
+					hygiene = function() end,
+					identity = function()
+						return nil
+					end,
+					helpers = function(): { [string]: boolean }
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "h", medium = "mid", light = "s" },
+						native = true,
+					},
+					executable = function()
+						return nil
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function()
+						error("unexpected command")
+					end,
+					stacked = host.stacked,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				fs.createDirectory(repo .. "/ops/queue", { makeParents = true })
+				for _, name in { "second", "solo" } do
+					fs.writeStringToFile(repo .. "/ops/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
+					Queue.run(policy, "admit", repo, repo .. "/trees", deps, repo .. "/ops/queue/" .. name .. ".txt")
+				end
+				test.expect(printed):toEqual({
+					"WARN second is based on lane first, not trunk; it cannot land until they do, so restack it onto trunk first",
+				})
+				return true
+			end)
+		end)
+
+		test.it("queues a continuation once when a landing fails on a rebase conflict and the lane is clean", function()
+			Temporary.run(Temporary.root(), "lane-restack", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				local conflict = "FAIL %s: git rebase --onto abc def: error: could not apply 123abc... change"
+				local failure = ""
+				local dirty = false
+				local printed: { string } = {}
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				fs.createDirectory(root .. "/reports", { makeParents = true })
+				for _, name in { "clean", "dirty", "plain" } do
+					fs.createDirectory(trees .. "/" .. name, { makeParents = true })
+					fs.writeStringToFile(root .. "/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nmodel: light\nWork.\n")
+					fs.writeStringToFile(root .. "/reports/" .. name .. ".txt", "Verdict: ready\n")
+				end
+				local deps: Queue.Deps = {
+					land = function(_, entries)
+						return failure:format(entries[1].name)
+					end,
+					now = function()
+						return 5000
+					end,
+					hygiene = function() end,
+					identity = function()
+						return nil
+					end,
+					helpers = function(): { [string]: boolean }
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "h", medium = "mid", light = "s" },
+						native = true,
+					},
+					executable = function()
+						return nil
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function(argv, cwd)
+						test.expect(argv[2]):toBe("status")
+						return if dirty and cwd:find("/dirty", 1, true) then " M file\n" else ""
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 0
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+					restack = { note = "Rebase onto trunk, keep both sides' intent, rerun your checks and enqueue again." },
+				}
+				local function land(name: string, text: string)
+					failure = text
+					LandQueue.enqueue(root .. "/land-queue", name)
+					Queue.run(policy, "tick", repo, trees, deps)
+				end
+				fs.createDirectory(root .. "/land-queue", { makeParents = true })
+				land("plain", "FAIL %s: check failed")
+				test.expect(table.concat(printed, "\n")).never:toContain("RESTACK")
+				test.expect(fs.exists(root .. "/reports/plain.txt")):toBe(true)
+				dirty = true
+				land("dirty", conflict)
+				test.expect(table.concat(printed, "\n")):toContain("HELD dirty: landing hit a rebase conflict and its worktree has changes")
+				test.expect(fs.exists(root .. "/reports/dirty.txt")):toBe(true)
+				land("clean", conflict)
+				test.expect(table.concat(printed, "\n")):toContain("RESTACK clean: landing hit a rebase conflict")
+				test.expect(fs.exists(root .. "/reports/clean.txt")):toBe(false)
+				test.expect(fs.readFileToString(root .. "/reports/clean.1.txt")):toBe("Verdict: ready\n")
+				test.expect(fs.readFileToString(root .. "/queue/clean.txt")):toContain("Operator note: Rebase onto trunk")
+				printed = {}
+				fs.writeStringToFile(root .. "/reports/clean.txt", "Verdict: ready\n")
+				land("clean", conflict)
+				test.expect(table.concat(printed, "\n")):toContain("FAIL clean git rebase")
+				test.expect(table.concat(printed, "\n")).never:toContain("RESTACK")
+				test.expect(fs.exists(root .. "/reports/clean.txt")):toBe(true)
+				return true
+			end)
+		end)
+
 		test.it("sizes lane caps in minutes or hours within the configured bounds", function()
 			local caps: Queue.Caps = { minimum = 900, maximum = 172800, open = 1209600 }
 			test.expect(Queue.capSeconds(caps, "15m")):toBe(900)

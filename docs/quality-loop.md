@@ -222,6 +222,9 @@ must be outside the landing queue and still unlanded.
 - Make no direct pushes to the trunk while a landing runs; queue them behind it. The tick requeues an entry once
   when its landing process ended, its branch is unchanged and it has no release reason. Inspect every other
   failure, including a second interruption, before requeueing.
+- When a landing fails on a rebase conflict and the lane's worktree is clean, a product that sets `restack` has the
+  tick continue the lane with a note to rebase onto the trunk, keep both sides' intent, rerun its checks and enqueue
+  again. It does this once per lane. Admit warns, and the operator brief lists, a lane based on another lane's branch.
 - After a host restart, the tick resumes in place each claimed lane that has a worktree, no report and no live
   worker. A queued brief whose worktree already exists continues when its branch has commits and is otherwise held.
 - Leave no litter: land or explicitly discard idle work, stray worktrees and unattached branches in the same

@@ -972,8 +972,16 @@ Set `premise = { behind }` to require a `verified: <commit>` line naming the tru
 against. A queued brief without one, with a commit that is not on the trunk, or more than `behind` commits old is
 `INVALID` and does not start. A marker brief is reported when its commit is missing or not on the trunk. The
 `admit` action applies every brief rule to one file and fails with the reason, before a lane starts outside the tick.
+Supply `stacked(repo, branch, trunk, prefix)` to make `admit` print a `WARN` when the lane's branch holds another lane's
+commits that are not on the trunk. It returns those lanes' names. The standard host supplies it.
 Set `checkBrief(body, repo)` to add the product's own brief rules, such as naming only check groups that exist. A returned
 reason makes the brief `INVALID` and fails `admit`, so a bad brief is refused before it starts instead of at landing.
+
+Set `restack = { note }` to restack a lane automatically. When a landing fails on a rebase conflict, the lane's
+worktree is clean and it has not failed that way before, the tick runs `continue` for it with `note`. Write the note
+to tell the worker to rebase its commits onto the trunk, resolve each conflict keeping both sides' intent, rerun its
+brief's checks and enqueue again. Otherwise the tick prints `HELD <lane>` with the reason, and the operator restacks it.
+The tick passes the matching `restack(lane)` function as the seventh argument of `land-queue.drain`.
 
 Set either limit of `stall = { waiting?, resource? }` in seconds. Each tick prints `STALLED` for a brief that has waited that long since
 it was last written, and for a resource process that old with no open document. Supply `resources` for the second.
@@ -1080,6 +1088,7 @@ parent has `moved`, and how many of its commits already `landed` under another i
 lists working, quiet, capped, reported and unowned lanes. A lane has reported when its report is newer than its work, and is quiet when its worktree, commits and optional
 `evidence` path have not changed for `quietAfter` seconds. `landings(lanes, host, branches)` lists pending and running
 landings, a running one whose process is gone, and the latest failure of each remaining branch.
+It lists a lane stacked on another lane's branch, even when that parent has not moved, with the restack move.
 
 The product configures the state directory, marker directory, branch prefix, trunk and the text of each move, where
 `{lane}` and `{worker}` are replaced; a brief names its worker with a `helper: <name>` line. The host supplies `run`, `now`, `modified`, `created` and `identity`. The module only reads.

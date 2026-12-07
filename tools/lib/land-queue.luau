@@ -14,6 +14,21 @@ function LandQueue.failed(dir: string): { [string]: boolean }
 	return failed
 end
 
+local function rebaseConflict(result: string): boolean
+	local lower = result:lower()
+	return lower:find("git rebase", 1, true) ~= nil and lower:find("could not apply", 1, true) ~= nil
+end
+
+function LandQueue.conflicted(history: string, lane: string): boolean
+	for line in history:gmatch("[^\n]+") do
+		local name = line:match("\tFAIL ([^ ]+) ")
+		if name == lane and rebaseConflict(line) then
+			return true
+		end
+	end
+	return false
+end
+
 function LandQueue.held(dir: string): { [string]: boolean }
 	local held = LandQueue.failed(dir)
 	if fs.exists(dir) then
@@ -45,6 +60,7 @@ export type Request = { name: string, reason: string? }
 export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
 type Identity = (number) -> string?
 export type Tip = (lane: string) -> string?
+export type Restack = (lane: string) -> ()
 
 local function clear(path: string)
 	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued" } do
@@ -89,7 +105,15 @@ local function outcomes(message: string): { [string]: string }
 	return results
 end
 
-local function drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity, tip: Tip?)
+local function drain(
+	dir: string,
+	repo: string,
+	land: Land,
+	log: (string) -> (),
+	identity: Identity,
+	tip: Tip?,
+	restack: Restack?
+)
 	local entries = snapshot(dir)
 	if #entries == 0 then
 		return
@@ -101,6 +125,7 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 		recorded[id] = true
 	end
 	local function finish(batch: { Entry }, found: { [string]: string })
+		local conflicted: { string } = {}
 		for _, entry in batch do
 			local path = dir .. "/" .. entry.id
 			if not recorded[entry.id] then
@@ -112,11 +137,20 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 					found[entry.lane]
 					or ("FAIL " .. entry.lane .. " " .. interrupted .. ". Review before enqueuing again.")
 				):gsub("%s+", " ")
+				local first = not LandQueue.conflicted(history, entry.lane)
 				history ..= entry.id .. "\t" .. result .. "\n"
 				Files.writeFile(results, history)
 				log(result .. " [" .. entry.id .. "]")
+				if first and found[entry.lane] and rebaseConflict(result) then
+					table.insert(conflicted, entry.lane)
+				end
 			end
 			clear(path)
+		end
+		if restack then
+			for _, lane in conflicted do
+				restack(lane)
+			end
 		end
 	end
 	local running: { Entry } = {}
@@ -199,12 +233,20 @@ local function drain(dir: string, repo: string, land: Land, log: (string) -> (),
 	finish(batch, found)
 end
 
-function LandQueue.drain(dir: string, repo: string, land: Land, log: (string) -> (), identity: Identity?, tip: Tip?)
+function LandQueue.drain(
+	dir: string,
+	repo: string,
+	land: Land,
+	log: (string) -> (),
+	identity: Identity?,
+	tip: Tip?,
+	restack: Restack?
+)
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end, tip)
+			end, tip, restack)
 			return true
 		end)
 	end
