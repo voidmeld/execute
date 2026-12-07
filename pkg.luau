@@ -37,6 +37,8 @@ return {
 			"/tools/lib/stall-state.luau",
 			"/tools/checklist-burndown.luau",
 			"/tools/lib/checklist.luau",
+			"/tools/merge-rows.luau",
+			"/tools/lib/row-merge.luau",
 			"/.agents/**",
 			"/.claude/**",
 			"/README.md",
@@ -64,6 +66,7 @@ return {
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",
+				MergeRows = "tools/merge-rows.luau",
 			},
 		},
 		dependencies = {
