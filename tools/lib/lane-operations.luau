@@ -9,9 +9,10 @@ local LaneProcess = require("./lane-process")
 local waitForLane = require("./lane-wait")
 local Lanes = require("../../extensions/luau/lanes")
 local Objectives = require("./lane-objectives")
+local Reports = require("./lane-reports")
 local task = require("@std/task")
 
-export type Models = { heavy: string, light: string }
+export type Models = { heavy: string, medium: string, light: string }
 export type NativeHarness = { engine: string, models: Models, native: true }
 export type Harness = {
 	engine: string,
@@ -42,6 +43,7 @@ export type Policy = {
 	premise: { behind: number }?,
 	stall: { waiting: number?, resource: number? }?,
 	checkBrief: ((body: string, repo: string) -> string?)?,
+	prompt: { skill: string, never: string, headers: { string }? }?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -50,6 +52,13 @@ local Queue = {}
 
 local function span(seconds: number): string
 	return if seconds % 3600 == 0 then ("%dh"):format(seconds // 3600) else ("%dm"):format(seconds // 60)
+end
+
+function Queue.model(models: Models, tier: string): string
+	if tier == "light" then
+		return models.light
+	end
+	return if tier == "medium" then models.medium else models.heavy
 end
 
 function Queue.capRule(caps: Caps): string
@@ -75,7 +84,7 @@ type Brief = {
 	cap: number,
 	objective: string?,
 	rank: number?,
-	light: boolean?,
+	model: string,
 }
 type Run = {
 	lane: Lanes.Run,
@@ -147,6 +156,8 @@ local function premise(policy: Policy, repo: string, body: string, started: bool
 	return nil
 end
 
+local MODEL_RULE = "use one model: heavy, model: medium or model: light"
+
 local function parseBrief(
 	policy: Policy,
 	name: string,
@@ -179,8 +190,8 @@ local function parseBrief(
 		local position = line:match("^rank: *(%d+) *$")
 		local model = line:match("^model: *(.-) *$")
 		if model then
-			if weight or (model ~= "heavy" and model ~= "light") then
-				return nil, "use one model: heavy or model: light"
+			if weight or (model ~= "heavy" and model ~= "medium" and model ~= "light") then
+				return nil, MODEL_RULE
 			end
 			weight = model
 		elseif position then
@@ -203,6 +214,9 @@ local function parseBrief(
 			assignment = true
 		end
 	end
+	if not weight then
+		return nil, MODEL_RULE
+	end
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
 	end
@@ -221,7 +235,7 @@ local function parseBrief(
 		cap = cap,
 		objective = objective,
 		rank = rank,
-		light = weight == "light",
+		model = weight,
 	},
 		nil
 end
@@ -501,7 +515,7 @@ local function launch(
 		base .. ".log",
 		report,
 		executable,
-		table.unpack(harness.args(tree, report, if brief.light then harness.models.light else harness.models.heavy)),
+		table.unpack(harness.args(tree, report, Queue.model(harness.models, brief.model))),
 	}, tree)
 	local pid = LaneProcess.parsePid(pidText:match("^%s*(%d+)%s*$") or "")
 	local identity = deps.identity(pid)
@@ -776,7 +790,7 @@ local function cycle(
 					resource = run.resource,
 					cap = run.cap,
 					objective = if parsed then parsed.objective else nil,
-					light = if parsed then parsed.light else nil,
+					model = if parsed then parsed.model else "heavy",
 				}
 			end
 		end
@@ -1128,7 +1142,7 @@ local function cycle(
 				started[brief.name] = true
 				deps.print(brief.name .. "\tstarted\t" .. run.lane.report)
 			else
-				local model = if brief.light then deps.primary.models.light else deps.primary.models.heavy
+				local model = Queue.model(deps.primary.models, brief.model)
 				table.insert(waiting, ("%s (%s%s)"):format(brief.name, model, if deadline then ", in place" else ""))
 			end
 		end
@@ -1159,6 +1173,42 @@ local function cycle(
 		end
 	end
 	observeIdle(root, deps)
+end
+
+local function helperPrompt(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps): string
+	local setup = assert(policy.prompt, "prompt not configured")
+	assert(name:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	local markers = assert(markerDirectory(policy, root), "native claims not configured")
+	local file = markers .. "/" .. name .. ".txt"
+	assert(fs.exists(file), name .. " is not claimed: claim it first")
+	local brief, problem = parseBrief(policy, name, file, function()
+		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
+	end, repo, deps, true)
+	assert(brief, problem)
+	local lines = {
+		"model: " .. Queue.model(deps.primary.models, brief.model),
+		("Load and follow the `%s` skill."):format(setup.skill),
+		("Brief: %s (read all of it; cap %s)."):format(file, span(brief.cap)),
+		("Work only in %s/%s on branch %s%s."):format(trees, name, policy.branchPrefix, name),
+		if brief.resource
+			then ("Assigned %s: the one the brief names."):format(policy.resource)
+			else "Headless: use no " .. policy.resource .. ".",
+	}
+	local body = fs.readFileToString(file)
+	local headers: { string } = setup.headers or {}
+	for _, header in headers do
+		local value = ("\n" .. body):match("\n" .. header .. ": *([^\n]*)")
+		if value then
+			table.insert(lines, ("%s: %s"):format(header, value))
+		end
+	end
+	table.insert(lines, "Never: " .. setup.never)
+	table.insert(
+		lines,
+		"Write the report to " .. root .. "/reports/" .. name .. ".txt, starting with " .. Reports.SUMMARY .. "."
+	)
+	table.insert(lines, "End with that summary block as your final message.")
+	return table.concat(lines, "\n")
 end
 
 local function admit(policy: Policy, repo: string, file: string, deps: Deps): string?
@@ -1316,7 +1366,7 @@ local function requestContinuation(
 end
 
 local USAGE =
-	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | close PID | continue LANE NOTE"
+	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
 	if argv[2] == "mode" and (#argv == 2 or #argv == 3) then
@@ -1328,7 +1378,7 @@ function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
 		return "preview", nil, nil
 	end
-	if #argv == 3 and (argv[2] == "admit" or argv[2] == "claim" or argv[2] == "close") then
+	if #argv == 3 and (argv[2] == "admit" or argv[2] == "claim" or argv[2] == "close" or argv[2] == "prompt") then
 		return argv[2], argv[3], nil
 	end
 	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status" or argv[2] == "wait"), USAGE)
@@ -1371,6 +1421,10 @@ function Queue.run(
 	end
 	if action == "status" or action == "preview" then
 		cycle(policy, repo, trees, root, action, deps)
+		return
+	end
+	if action == "prompt" then
+		deps.print(helperPrompt(policy, repo, trees, root, assert(target, USAGE), deps))
 		return
 	end
 	if action == "admit" then
