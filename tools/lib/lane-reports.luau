@@ -30,7 +30,7 @@ function Reports.acknowledge(store: Store, lane: string): string
 end
 
 Reports.SUMMARY =
-	"a summary block of at most 8 lines: Verdict: ready|blocked|finding, then Commits:, Checks: (with exit codes), Frames:, Unproven: and Next: lines"
+	"a summary block of at most 8 lines: a Verdict: line holding exactly one of the words ready, blocked or finding, then exactly one each of the Commits:, Checks: (with exit codes), Frames:, Unproven: and Next: lines"
 
 local KEYS = { "Commits", "Checks", "Frames", "Unproven", "Next" }
 

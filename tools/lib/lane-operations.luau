@@ -43,7 +43,8 @@ export type Policy = {
 	premise: { behind: number }?,
 	stall: { waiting: number?, resource: number? }?,
 	checkBrief: ((body: string, repo: string) -> string?)?,
-	prompt: { skill: string, never: string, headers: { string }? }?,
+	prompt: { skill: string, never: string, neverAddition: string?, headers: { string }? }?,
+	setup: { string }?,
 	restack: { note: string }?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
@@ -1118,6 +1119,13 @@ local function cycle(
 	if claim then
 		assert(selected[claim] and known[claim] ~= true, "native claim unavailable: " .. claim)
 		local directory = assert(doing)
+		local tree = trees .. "/" .. claim
+		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
+		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. claim, "--", tree, policy.main }
+		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
+		if policy.setup then
+			deps.run(policy.setup, tree)
+		end
 		fs.createDirectory(directory, { makeParents = true })
 		local claimed = directory .. "/" .. claim .. ".txt"
 		fs.move(root .. "/queue/" .. claim .. ".txt", claimed)
@@ -1204,7 +1212,7 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 			table.insert(lines, ("%s: %s"):format(header, value))
 		end
 	end
-	table.insert(lines, "Never: " .. setup.never)
+	table.insert(lines, "Never: " .. setup.never .. (if setup.neverAddition then " " .. setup.neverAddition else ""))
 	table.insert(
 		lines,
 		"Write the report to " .. root .. "/reports/" .. name .. ".txt, starting with " .. Reports.SUMMARY .. "."

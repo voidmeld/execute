@@ -1315,7 +1315,6 @@ return function(suite: Verify.Harness)
 						owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true },
 					}
 					Queue.run(policy, "claim", repo, trees, deps, "late")
-					fs.createDirectory(trees .. "/late")
 					Queue.run(policy, "tick", repo, trees, deps)
 					test.expect(starts):toEqual({ "dead/s" })
 					test.expect(table.concat(printed, "\n")):toContain("RESUMING dead")
@@ -1407,10 +1406,109 @@ return function(suite: Verify.Harness)
 				test.expect(printed[1]):toContain("Shards: home")
 				test.expect(printed[1]):toContain("Never: push to trunk.")
 				test.expect(printed[1]):toContain("Write the report to " .. root .. "/reports/job.txt")
-				test.expect(printed[1]):toContain("Verdict: ready|blocked|finding")
+				test.expect(printed[1])
+					:toContain("a Verdict: line holding exactly one of the words ready, blocked or finding")
 				test.expect(refusal("prompt", "unclaimed")):toContain("is not claimed")
 				return true
 			end)
+		end)
+
+		test.it(
+			"claims a lane by creating its worktree, running the setup command and refusing an existing path",
+			function()
+				Temporary.run(Temporary.root(), "lane-claim", function(repo)
+					local root = repo .. "/ops"
+					local trees = repo .. "/trees"
+					fs.createDirectory(root .. "/queue", { makeParents = true })
+					fs.createDirectory(root .. "/doing", { makeParents = true })
+					fs.writeStringToFile(root .. "/queue/job.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
+					local commands: { string } = {}
+					local printed: { string } = {}
+					local deps: Queue.Deps = {
+						land = function()
+							error("unexpected landing")
+						end,
+						now = function()
+							return 5000
+						end,
+						hygiene = function() end,
+						identity = function()
+							return nil
+						end,
+						helpers = function(): { [string]: boolean }
+							return {}
+						end,
+						primary = {
+							engine = "native",
+							models = { heavy = "h", medium = "mid", light = "s" },
+							native = true,
+						},
+						executable = function()
+							return nil
+						end,
+						print = function(line)
+							table.insert(printed, line)
+						end,
+						run = function(argv: { string }, cwd: string): string
+							table.insert(commands, table.concat(argv, " ") .. " @ " .. cwd)
+							if argv[1] == "git" then
+								fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							end
+							return ""
+						end,
+					}
+					local policy: Queue.Policy = {
+						stateDir = "ops",
+						resource = "editor",
+						slots = function()
+							return 1
+						end,
+						caps = { minimum = 60, maximum = 3600 },
+						main = "trunk",
+						branchPrefix = "work/",
+						owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true },
+						worktreeCommand = function(argv: { string }): { string }
+							return { argv[1], "-c", "lfs.fetchexclude=helper-notes/**", table.unpack(argv, 2) }
+						end,
+						setup = { "lute", "lute/tools/worker-setup.luau" },
+						prompt = {
+							skill = "lane",
+							never = "push to trunk.",
+							neverAddition = "Run no non-Luau scripts.",
+						},
+					}
+					Queue.run(policy, "claim", repo, trees, deps, "job")
+					test.expect(commands[1]):toBe(
+						"git -c lfs.fetchexclude=helper-notes/** worktree add -b work/job -- "
+							.. trees
+							.. "/job trunk @ "
+							.. repo
+					)
+					test.expect(commands[2]):toBe("lute lute/tools/worker-setup.luau @ " .. trees .. "/job")
+					test.expect(fs.exists(root .. "/doing/job.txt")):toBe(true)
+					test.expect(fs.exists(root .. "/queue/job.txt")):toBe(false)
+					fs.writeStringToFile(root .. "/queue/again.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
+					fs.createDirectory(trees .. "/again", { makeParents = true })
+					local ok, problem = pcall(Queue.run, policy, "claim", repo, trees, deps, "again", nil)
+					test.expect(ok):toBe(false)
+					test.expect(tostring(problem)):toContain("native claim unavailable: again")
+					test.expect(fs.exists(root .. "/queue/again.txt")):toBe(true)
+					Queue.run(policy, "prompt", repo, trees, deps, "job")
+					test.expect(printed[#printed]):toContain("Never: push to trunk. Run no non-Luau scripts.")
+					test.expect(printed[#printed]):toContain("exactly one each of the Commits:")
+					return true
+				end)
+			end
+		)
+
+		test.it("accepts a report summary only with a verdict word and exactly one line of each other kind", function()
+			local Reports = require("./lib/lane-reports")
+			local good = "Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n"
+			test.expect(Reports.summaryProblem(good)):toBeNil()
+			local wrongVerdict = string.gsub(good, "ready", "great")
+			test.expect(Reports.summaryProblem(wrongVerdict)):toContain("ready|blocked|finding")
+			local repeated = good .. "Checks: again\n"
+			test.expect(Reports.summaryProblem(repeated)):toContain("one Checks: line")
 		end)
 	end)
 end
