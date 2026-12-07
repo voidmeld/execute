@@ -142,7 +142,11 @@ function Slots.withRun<T>(
 		local function take(): string
 			local poll = 0.1
 			while true do
-				local turn = not place or not waitingAhead(queue, place, priority, identity)
+				local turn = true
+				local ticket = place
+				if ticket then
+					turn = not waitingAhead(queue, ticket, priority, identity)
+				end
 				if turn and (priority or not Lock.occupied(priorities, identity)) then
 					for slot = onlySlot or 1, onlySlot or limit do
 						local name = "slot-" .. slot

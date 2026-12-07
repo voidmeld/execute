@@ -34,7 +34,9 @@ end
 local function requires(text: string): { string }
 	local found: { string } = {}
 	for _, spec in text:gmatch("require%s*%(?%s*([\"'])(.-)%1") do
-		table.insert(found, spec)
+		if spec then
+			table.insert(found, spec)
+		end
 	end
 	return found
 end
@@ -54,9 +56,10 @@ local function resolve(
 	exists: (string) -> boolean
 ): { string }
 	local target: string?
-	local alias, rest = spec:match("^@([^/]+)/?(.*)$")
+	local alias, tail = spec:match("^@([^/]+)/?(.*)$")
 	if alias then
 		local name = alias:lower()
+		local rest = tail or ""
 		if name == "self" then
 			target = join(if isInit(from) then parent(from) else (from:gsub("%.luau?$", "")), rest)
 		elseif folded[name] then
@@ -81,14 +84,22 @@ local Impacted = {}
 
 function Impacted.select(paths: { string }, groups: { Group }, source: Source): ({ string }, { [string]: string })
 	local folded = aliases(source)
-	local texts: { [string]: string | false } = {}
+	local texts: { [string]: string } = {}
+	local missing: { [string]: boolean } = {}
 	local function read(path: string): string?
+		if missing[path] then
+			return nil
+		end
 		local cached = texts[path]
 		if cached == nil then
-			cached = source.read(path) or false
-			texts[path] = cached
+			cached = source.read(path)
+			if cached then
+				texts[path] = cached
+			else
+				missing[path] = true
+			end
 		end
-		return if cached then cached else nil
+		return cached
 	end
 	local function exists(path: string): boolean
 		return read(path) ~= nil
