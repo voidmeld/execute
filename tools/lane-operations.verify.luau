@@ -196,7 +196,10 @@ return function(suite: Verify.Harness)
 				}
 				fs.createDirectory(repo .. "/ops/queue", { makeParents = true })
 				for _, name in { "second", "solo" } do
-					fs.writeStringToFile(repo .. "/ops/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
+					fs.writeStringToFile(
+						repo .. "/ops/queue/" .. name .. ".txt",
+						"editor: no\ncap: 10m\nmodel: heavy\nWork.\n"
+					)
 					Queue.run(policy, "admit", repo, repo .. "/trees", deps, repo .. "/ops/queue/" .. name .. ".txt")
 				end
 				test.expect(printed):toEqual({
@@ -218,7 +221,10 @@ return function(suite: Verify.Harness)
 				fs.createDirectory(root .. "/reports", { makeParents = true })
 				for _, name in { "clean", "dirty", "plain" } do
 					fs.createDirectory(trees .. "/" .. name, { makeParents = true })
-					fs.writeStringToFile(root .. "/queue/" .. name .. ".txt", "editor: no\ncap: 10m\nmodel: light\nWork.\n")
+					fs.writeStringToFile(
+						root .. "/queue/" .. name .. ".txt",
+						"editor: no\ncap: 10m\nmodel: light\nWork.\n"
+					)
 					fs.writeStringToFile(root .. "/reports/" .. name .. ".txt", "Verdict: ready\n")
 				end
 				local deps: Queue.Deps = {
@@ -260,7 +266,9 @@ return function(suite: Verify.Harness)
 					caps = { minimum = 60, maximum = 3600 },
 					main = "trunk",
 					branchPrefix = "work/",
-					restack = { note = "Rebase onto trunk, keep both sides' intent, rerun your checks and enqueue again." },
+					restack = {
+						note = "Rebase onto trunk, keep both sides' intent, rerun your checks and enqueue again.",
+					},
 				}
 				local function land(name: string, text: string)
 					failure = text
@@ -273,13 +281,15 @@ return function(suite: Verify.Harness)
 				test.expect(fs.exists(root .. "/reports/plain.txt")):toBe(true)
 				dirty = true
 				land("dirty", conflict)
-				test.expect(table.concat(printed, "\n")):toContain("HELD dirty: landing hit a rebase conflict and its worktree has changes")
+				test.expect(table.concat(printed, "\n"))
+					:toContain("HELD dirty: landing hit a rebase conflict and its worktree has changes")
 				test.expect(fs.exists(root .. "/reports/dirty.txt")):toBe(true)
 				land("clean", conflict)
 				test.expect(table.concat(printed, "\n")):toContain("RESTACK clean: landing hit a rebase conflict")
 				test.expect(fs.exists(root .. "/reports/clean.txt")):toBe(false)
 				test.expect(fs.readFileToString(root .. "/reports/clean.1.txt")):toBe("Verdict: ready\n")
-				test.expect(fs.readFileToString(root .. "/queue/clean.txt")):toContain("Operator note: Rebase onto trunk")
+				test.expect(fs.readFileToString(root .. "/queue/clean.txt"))
+					:toContain("Operator note: Rebase onto trunk")
 				printed = {}
 				fs.writeStringToFile(root .. "/reports/clean.txt", "Verdict: ready\n")
 				land("clean", conflict)

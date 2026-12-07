@@ -1381,14 +1381,7 @@ local function requestContinuation(
 	end
 end
 
-local function restackAfterConflict(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	name: string,
-	deps: Deps
-)
+local function restackAfterConflict(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps)
 	local rule = assert(policy.restack)
 	local ok, problem = pcall(function()
 		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, trees .. "/" .. name)
@@ -1601,7 +1594,10 @@ function Queue.host(config: HostConfig): Deps
 			return if result.ok then result.stdout:match("^(%x+)%s*$") else nil
 		end,
 		stacked = function(repo, branch, trunk, prefix)
-			local listed = capture({ "git", "for-each-ref", "--format=%(refname)", "refs/heads/" .. prefix }, { cwd = repo })
+			local listed = capture(
+				{ "git", "for-each-ref", "--format=%(refname)", "refs/heads/" .. prefix },
+				{ cwd = repo }
+			)
 			local found: { string } = {}
 			if not listed.ok then
 				return found
