@@ -1199,7 +1199,7 @@ return function(suite: Verify.Harness)
 					prompt = { skill = "lane", never = "push to trunk.", headers = { "Shards" } },
 				}
 				local function refusal(action: string, file: string): string
-					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, file)
+					local ok, problem = pcall(Queue.run, policy, action, repo, trees, deps, file, nil)
 					test.expect(ok):toBe(false)
 					return tostring(problem)
 				end

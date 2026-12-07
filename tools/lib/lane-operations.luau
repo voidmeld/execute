@@ -1195,7 +1195,8 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 			else "Headless: use no " .. policy.resource .. ".",
 	}
 	local body = fs.readFileToString(file)
-	for _, header in setup.headers or {} do
+	local headers: { string } = setup.headers or {}
+	for _, header in headers do
 		local value = ("\n" .. body):match("\n" .. header .. ": *([^\n]*)")
 		if value then
 			table.insert(lines, ("%s: %s"):format(header, value))
