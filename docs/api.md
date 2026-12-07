@@ -554,6 +554,34 @@ This module exports the types `ScopedChecks.Group` and `ScopedChecks.Selection`.
 `select` returns the groups that match the changed paths, their matching specifications, and their distinct
 commands. If you supply `keep`, it filters the specifications.
 
+## Impacted groups
+
+Use `impacted-groups` when a check group runs Luau specifications and you want to run it only when a change can reach them.
+Each `Group` has a `name`, `entries` and optional `reads`. Entries are repository-relative files the group runs, such as
+its specifications and the files that list them. `reads` holds Luau patterns for files the group reads at run time.
+
+A `Source` supplies `read(path)`, which returns a file's text or nil, and `aliases`, which maps each require alias to
+a repository-relative directory. Leave out aliases that point outside the repository.
+
+### `ImpactedGroups.select`
+
+`select(paths: { string }, groups: { Group }, source: Source) -> ({ string }, { [string]: string })`
+
+`select` returns the names of the groups that a changed path can affect, in declaration order. The second result maps each
+name to the changed path that selected it. A group is selected when a changed path matches one of its `reads`, is one of its
+entries, or is reached from an entry through string requires in `.luau` and `.lua` files.
+
+Requires starting with `./` or `../` resolve from the requiring file's directory, or from its parent for an `init` file.
+`@self` and the supplied aliases resolve as Luau does, with alias names compared case-insensitively. A target resolves to
+the first existing file among `.luau`, `.lua`, `/init.luau` and `/init.lua`. When none exists, all four count as reached,
+so deleting a required file selects the group. Other requires are ignored. Each file is read at most once per call.
+
+### `ImpactedGroups.requires`
+
+`requires(text: string) -> { string }`
+
+`requires` returns the string arguments of `require` calls in source order.
+
 ## Silent fallbacks
 
 The check looks for three ways Luau code can silently substitute a value or ignore a result.
@@ -837,6 +865,10 @@ collects `named(repo, lane)` for every lane present on the candidate tip. Each r
 paths changed between the fetched base and the candidate, including both sides of a rename. Execute runs
 `command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
 then rule order. A failure enters the usual batch split. Each retry selects groups for its own tip.
+Set `groups.impacted(worktree, paths)` to add the groups a change can affect, for example from
+[impacted groups](#impacted-groups). Execute calls it with the candidate worktree and the changed paths, and adds its
+names after the rule groups. Set `groups.commands(names)` to return the argument vectors for the whole selection, such as
+one command that runs every selected group in parallel. Without it, Execute runs `command(group)` once per group.
 Custom batch drivers receive the included lane names as the second argument to `steps.check`.
 
 Build `landing.Policy` from these five functions.
@@ -993,6 +1025,8 @@ Point every checkout at one host directory and configure the same positive slot 
 Reserve a worker name before starting the child, pass its ticket to `adopt` in the child, and `release`
 the ticket after the worker exits. Priority remains advertised while the run waits and works.
 Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
+Waiting reservations take numbered tickets under `queue` and are served in ticket order. A priority reservation waits only
+for earlier priority tickets. A reservation for one named slot takes no ticket. Tickets of ended processes are skipped.
 A peer pause can first drain the configured pool, pause owned workers, and release the slots to its priority check. Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
 
 Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the

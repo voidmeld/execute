@@ -48,6 +48,78 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 	end)
+	test.describe("waiting order", function()
+		test.it("serves waiting reservations in arrival order and lets priority pass ordinary waiters", function()
+			Temporary.run(Temporary.root(), "slot-order", function(root)
+				local function identity(pid: number): string?
+					return if pid == 7 then "earlier" else "worker"
+				end
+				local queue = root .. "/queue"
+				local function wait(place: string, class: string): string
+					fs.createDirectory(queue .. "/" .. place, { makeParents = true })
+					fs.writeStringToFile(queue .. "/" .. place .. "/7.earlier." .. class, "")
+					return queue .. "/" .. place
+				end
+				local earlier = wait("000000000001", "o")
+				local waits = 0
+				Slots.withRun(
+					root,
+					false,
+					1,
+					function(reserve)
+						local ticket = reserve("helper")
+						test.expect(waits):toBe(1)
+						Slots.release(root, ticket)
+						return true
+					end,
+					identity,
+					function()
+						waits += 1
+						assert(waits == 1, "waited behind a reservation that left")
+						fs.removeDirectory(earlier, { recursive = true })
+					end
+				)
+				wait("000000000005", "o")
+				Slots.withRun(
+					root,
+					true,
+					1,
+					function(reserve)
+						Slots.release(root, reserve("release"))
+						return true
+					end,
+					identity,
+					function()
+						error("priority waited behind an ordinary reservation")
+					end
+				)
+				local first = wait("000000000006", "p")
+				local held = 0
+				Slots.withRun(
+					root,
+					true,
+					1,
+					function(reserve)
+						local ticket = reserve("release")
+						test.expect(held):toBe(1)
+						Slots.release(root, ticket)
+						return true
+					end,
+					identity,
+					function()
+						held += 1
+						fs.removeDirectory(first, { recursive = true })
+					end
+				)
+				local left: { string } = {}
+				for _, entry in fs.listDirectory(queue) do
+					table.insert(left, entry.name)
+				end
+				test.expect(left):toEqual({ "000000000005" })
+				return true
+			end)
+		end)
+	end)
 	test.describe("release journal retention", function()
 		test.it(
 			"counts dry-run bytes, protects pins and ambiguous siblings, and prunes proven older versions",

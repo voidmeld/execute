@@ -401,6 +401,106 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it(
+			"adds groups impacted by the candidate's changed paths and runs the adopter's merged commands",
+			function()
+				Temporary.run(Temporary.root(), "impacted-landing", function(home)
+					local function git(cwd: string, ...: string): string
+						local result = process.run({ "git", ... }, { cwd = cwd })
+						assert(result.ok, result.stderr)
+						return (result.stdout:gsub("%s+$", ""))
+					end
+					local origin, repo, trees = home .. "/origin.git", home .. "/repo", home .. "/trees"
+					git(home, "init", "-q", "--bare", "-b", "main", origin)
+					git(home, "clone", "-q", origin, repo)
+					git(repo, "config", "user.name", "Fixture")
+					git(repo, "config", "user.email", "fixture@example.invalid")
+					fs.writeStringToFile(repo .. "/base", "base\n")
+					git(repo, "add", ".")
+					git(repo, "commit", "-qm", "base")
+					git(repo, "push", "-q", "origin", "HEAD:main")
+					for _, name in { "ui", "core" } do
+						git(repo, "worktree", "add", "-q", "-b", "work/" .. name, trees .. "/" .. name, "main")
+						fs.writeStringToFile(trees .. "/" .. name .. "/" .. name, name .. "\n")
+						git(trees .. "/" .. name, "add", ".")
+						git(trees .. "/" .. name, "commit", "-qm", name)
+					end
+					local asked: { string } = {}
+					local merged: { string } = {}
+					local policy: Landing.Policy = {
+						groups = {
+							rules = {},
+							named = function(_, lane)
+								return { lane }
+							end,
+							command = function()
+								error("merged commands replace per-group commands")
+							end,
+							impacted = function(worktree, paths)
+								test.expect(fs.exists(worktree .. "/base")):toBeTruthy()
+								table.insert(asked, table.concat(paths, ","))
+								return if table.find(paths, "core") then { "deep", "ui" } else {}
+							end,
+							commands = function(groups)
+								local joined = table.concat(groups, ",")
+								table.insert(merged, joined)
+								return { { "true" }, { "/bin/sh", "-c", 'case "$0" in *deep*) exit 1;; esac', joined } }
+							end,
+						},
+						config = function(_, lane)
+							return {
+								repo = repo,
+								worktree = trees .. "/" .. lane,
+								branch = "work/" .. lane,
+								main = "main",
+								remote = "origin",
+								setup = { "true" },
+								check = { "true" },
+								release = { "git", "merge", "--ff-only" },
+								otherPids = {},
+							}
+						end,
+						lock = function()
+							return home .. "/land.lock"
+						end,
+						queue = function()
+							return home .. "/queue"
+						end,
+						commands = function()
+							error("unexpected host")
+						end,
+						peers = function()
+							error("unexpected peers")
+						end,
+					}
+					local commands: Peers.Commands = {
+						run = function(argv, cwd)
+							local result = process.run(argv, { cwd = cwd })
+							return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+						end,
+						releaseRunning = function()
+							return false
+						end,
+						waitForPoll = function() end,
+					}
+					local outcome = Landing.run(policy, home, { { name = "ui" }, { name = "core" } }, commands, {
+						processes = function()
+							return {}
+						end,
+						pause = function()
+							return nil
+						end,
+					})
+					test.expect(outcome.landed):toEqual({ "ui" })
+					test.expect(outcome.failed.core):toContain("ui,core,deep")
+					test.expect(asked[1]):toBe("core,ui")
+					test.expect(merged[1]):toBe("ui,core,deep")
+					test.expect(table.find(merged, "ui")):toBeTruthy()
+					test.expect(git(origin, "show", "main:ui")):toBe("ui")
+					return true
+				end)
+			end
+		)
 		test.it("drops only ignored evidence from the index and refuses mixed conflicts before writing", function()
 			Temporary.run(Temporary.root(), "evidence", function(dir)
 				local function run(argv: { string }): process.ProcessResult

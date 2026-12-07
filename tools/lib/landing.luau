@@ -13,6 +13,8 @@ export type Policy = {
 		rules: { { pattern: string, groups: { string } } },
 		named: (repo: string, lane: string) -> { string },
 		command: (group: string) -> { string },
+		impacted: ((worktree: string, paths: { string }) -> { string })?,
+		commands: ((groups: { string }) -> { { string } })?,
 	}?,
 	config: (string, string, string?) -> Lanes.Landing,
 	lock: (string) -> string,
@@ -123,17 +125,33 @@ local function landBatch(
 			for _, name in included do
 				add(groups.named(first.repo, name))
 			end
-			local paths = run({ "git", "diff", "--no-renames", "--name-only", "-z", base, tip }, lane.worktree)
+			local paths: { string } = {}
+			for path in
+				run({ "git", "diff", "--no-renames", "--name-only", "-z", base, tip }, lane.worktree):gmatch("[^%z]+")
+			do
+				table.insert(paths, path)
+			end
 			for _, rule in groups.rules do
-				for path in paths:gmatch("[^%z]+") do
+				for _, path in paths do
 					if path:match(rule.pattern) then
 						add(rule.groups)
 						break
 					end
 				end
 			end
-			for _, name in selected do
-				run(groups.command(name), lane.worktree)
+			if groups.impacted then
+				add(groups.impacted(lane.worktree, paths))
+			end
+			local commands: { { string } } = {}
+			if groups.commands then
+				commands = groups.commands(selected)
+			else
+				for _, name in selected do
+					table.insert(commands, groups.command(name))
+				end
+			end
+			for _, command in commands do
+				run(command, lane.worktree)
 			end
 		end
 		assert(clean(lane) == tip, "check changed the batch commit")

@@ -49,6 +49,55 @@ end
 
 export type Reserve = (string, number?) -> string
 
+local function enqueue(queue: string, id: string, priority: boolean, identity: Lock.Identity?): string
+	local staging = queue .. "/pending-" .. id .. "-" .. Files.unique()
+	fs.createDirectory(staging)
+	fs.writeStringToFile(staging .. "/" .. id .. (if priority then ".p" else ".o"), "")
+	local number = 0
+	for _, entry in Lock.entries(queue) do
+		number = math.max(number, tonumber(entry.name) or 0)
+	end
+	while true do
+		number += 1
+		local name = ("%012d"):format(number)
+		if Lock.tryTake(staging, queue .. "/" .. name, identity) then
+			return name
+		end
+	end
+end
+
+local function waitingAhead(queue: string, place: string, priority: boolean, identity: Lock.Identity?): boolean
+	for _, entry in Lock.entries(queue) do
+		if entry.type == "dir" and tonumber(entry.name) and entry.name < place then
+			local path = queue .. "/" .. entry.name
+			local live = false
+			for _, owner in Lock.entries(path) do
+				if Lock.alive(owner.name, identity) then
+					live = true
+					if not priority or owner.name:sub(-2) == ".p" then
+						return true
+					end
+				else
+					local marker = path .. "/" .. owner.name
+					local removed, problem = pcall(fs.remove, marker)
+					assert(removed or not fs.exists(marker), tostring(problem))
+				end
+			end
+			if not live then
+				pcall(fs.removeDirectory, path, nil)
+			end
+		end
+	end
+	return false
+end
+
+local function leave(queue: string, place: string)
+	local path = queue .. "/" .. place
+	local options: fs.RemoveDirectoryOptions = { recursive = true }
+	local ok, err = pcall(fs.removeDirectory, path, options)
+	assert(ok or not fs.exists(path), tostring(err))
+end
+
 function Slots.withRun<T>(
 	root: string,
 	priority: boolean,
@@ -61,15 +110,19 @@ function Slots.withRun<T>(
 	mkdir(root)
 	local priorities = root .. "/priority"
 	mkdir(priorities)
+	local queue = root .. "/queue"
+	mkdir(queue)
 	local id = owner(identity)
 	local request = id .. "." .. Files.unique()
-	for _, entry in fs.listDirectory(root) do
-		local pending = entry.name:match("^pending%-(.+)$")
-		if pending and entry.type == "dir" and not Lock.alive(pending, identity) then
-			local path = root .. "/" .. entry.name
-			local options: fs.RemoveDirectoryOptions = { recursive = true }
-			local ok, err = pcall(fs.removeDirectory, path, options)
-			assert(ok or not fs.exists(path), tostring(err))
+	for _, directory in { root, queue } do
+		for _, entry in fs.listDirectory(directory) do
+			local pending = entry.name:match("^pending%-(.+)$")
+			if pending and entry.type == "dir" and not Lock.alive(pending, identity) then
+				local path = directory .. "/" .. entry.name
+				local options: fs.RemoveDirectoryOptions = { recursive = true }
+				local ok, err = pcall(fs.removeDirectory, path, options)
+				assert(ok or not fs.exists(path), tostring(err))
+			end
 		end
 	end
 	if priority then
@@ -85,30 +138,42 @@ function Slots.withRun<T>(
 		local staging = root .. "/pending-" .. marker
 		fs.createDirectory(staging)
 		fs.writeStringToFile(staging .. "/" .. marker, "")
-		local poll = 0.1
-		while true do
-			if priority or not Lock.occupied(priorities, identity) then
-				for slot = onlySlot or 1, onlySlot or limit do
-					local name = "slot-" .. slot
-					local path = root .. "/" .. name
-					if Lock.tryTake(staging, path, identity) then
-						if priority or not Lock.occupied(priorities, identity) then
-							return name .. "/" .. marker
+		local place = if onlySlot then nil else enqueue(queue, id, priority, identity)
+		local function take(): string
+			local poll = 0.1
+			while true do
+				local turn = not place or not waitingAhead(queue, place, priority, identity)
+				if turn and (priority or not Lock.occupied(priorities, identity)) then
+					for slot = onlySlot or 1, onlySlot or limit do
+						local name = "slot-" .. slot
+						local path = root .. "/" .. name
+						if Lock.tryTake(staging, path, identity) then
+							if priority or not Lock.occupied(priorities, identity) then
+								return name .. "/" .. marker
+							end
+							fs.createDirectory(staging)
+							fs.move(path .. "/" .. marker, staging .. "/" .. marker)
+							break
 						end
-						fs.createDirectory(staging)
-						fs.move(path .. "/" .. marker, staging .. "/" .. marker)
-						break
 					end
 				end
+				local wait = waitForSlot
+				if wait then
+					wait(poll)
+				else
+					task.wait(poll)
+				end
+				poll = math.min(2, poll * 2)
 			end
-			local wait = waitForSlot
-			if wait then
-				wait(poll)
-			else
-				task.wait(poll)
-			end
-			poll = math.min(2, poll * 2)
 		end
+		local taken, ticket = pcall(take)
+		if place then
+			leave(queue, place)
+		end
+		if not taken then
+			error(ticket, 0)
+		end
+		return ticket
 	end
 	local ok, result = pcall(work, reserve)
 	if priority then

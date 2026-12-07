@@ -30,6 +30,7 @@ pull request. A changed specification must run through Verify.
 | Area | Implementation | Check |
 | --- | --- | --- |
 | call-scanner | [module](../extensions/luau/call-scanner.luau) | [spec](../extensions/luau/call-scanner.verify.luau) |
+| impacted-groups | [module](../extensions/luau/impacted-groups.luau) | [spec](../extensions/luau/impacted-groups.verify.luau) |
 | lane-hygiene | [module](../extensions/luau/lane-hygiene.luau) | [spec](../extensions/luau/lane-hygiene.verify.luau) |
 | lanes | [module](../extensions/luau/lanes.luau) | [spec](../extensions/luau/lanes.verify.luau) |
 | register-limit | [module](../extensions/luau/register-limit.luau) | [spec](../extensions/luau/register-limit.verify.luau) |
