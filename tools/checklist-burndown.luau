@@ -1,0 +1,27 @@
+--!strict
+
+local fs = require("@std/fs")
+local process = require("@std/process")
+local Checklist = require("./lib/checklist")
+
+local idPattern = "[%u%d]+%-[%u%d]+%-%d+"
+local files: { string } = {}
+for index = 2, #process.args do
+	local argument = process.args[index]
+	local pattern = string.match(argument, "^%-%-id=(.+)$")
+	if pattern then
+		idPattern = pattern
+	else
+		table.insert(files, argument)
+	end
+end
+assert(#files > 0, "usage: checklist-burndown.luau [--id=<lua pattern>] <markdown file>...")
+local all: { Checklist.Row } = {}
+for _, path in files do
+	local rows = Checklist.rows(fs.readFileToString(path), idPattern)
+	print(Checklist.line(path, Checklist.tally(rows)))
+	for _, row in rows do
+		table.insert(all, row)
+	end
+end
+print(Checklist.line("total", Checklist.tally(all)))
