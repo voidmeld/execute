@@ -30,10 +30,9 @@ arrives or a blocked item is ready to start again.
 
 ## Grants are optional
 
-No required operating step depends on a computer-use or app-control grant. A grant may lapse at any time, so
-it only speeds optional work. Give every required step a path that needs none, such as an API, a command or
-a scheduled job. Record a step that needs a person, with no grant to stand in, on the owner's list and keep
-the queue moving. Never let it block other items.
+No required step may depend on a computer-use or app-control grant, which can lapse at any time.
+Give each required step a path that needs none. A step only a person can do goes on the owner's list
+and never blocks the queue.
 
 ## Stall check
 
