@@ -864,7 +864,9 @@ Use `mode` or `lane-operations.dispatchMode(stateDirectory)` to read the persist
 With direct claims configured, `mode solo` keeps tick maintenance and landing active while
 reserving eligible work for the operator. Claim independent briefs, start bounded background
 operations, and return to each result before releasing its claim. Existing workers retain
-their assignments. `mode delegated` resumes automatic starts. Both switches use the tick lock.
+their assignments. `mode hands` behaves like `mode solo` for the queue: the operator claims every brief and
+dispatches [hands](quality-loop.md#hands-mode) for mechanical tasks, so the tick still starts no helper. `mode delegated`
+resumes automatic starts. Every switch uses the tick lock.
 
 Declare the primary as a native harness: `{ engine, models = { heavy, light }, native = true }`. It is the
 orchestrator's own workers, always available, and the tick never launches it. Optionally declare a

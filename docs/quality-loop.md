@@ -120,9 +120,19 @@ start, cap, tick and clean up helper lanes; a command-line harness such as Codex
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
 
+## Dispatch modes
+
+The owner sets one of three modes with `lanes mode`:
+
+| Mode | Who works the briefs | Use it when |
+| --- | --- | --- |
+| Solo | The operator, alone. | The work is short or judgement-heavy and the operator can keep every runtime busy. |
+| [Hands](#hands-mode) | The operator, with light-model hands for long or noisy mechanical steps. | Runtimes or checks run for minutes and their output would flood the operator's context. |
+| Delegated | [Helpers](#helpers) own whole briefs. | Independent workstreams that need no shared judgement. |
+
 ## Solo mode
 
-The owner chooses the dispatch mode. In delegated mode, [helpers](#helpers) take eligible briefs. In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
+In solo mode the operator executes every brief itself and starts no helper agents. Its parallelism comes from
 background work: several lanes stay in flight at once, each on its own runtime, and the operator never waits on a
 command.
 
@@ -146,6 +156,29 @@ command.
 
 Keep durable operating rules in the product's operating document, not in its state file or an agent's memory.
 Memory points at the documents and holds no rules of its own.
+
+## Hands mode
+
+In hands mode the operator owns every brief, claim and verdict and follows the [solo loop](#solo-mode), but gives
+long or noisy mechanical steps to hands: short-lived agents on the lightest model that carry out one task card and
+return a short structured result. Hands keep that output out of the operator's context and keep every runtime busy
+while the operator judges.
+
+- **When to hand off.** Hand off a step that waits on a runtime or check group for minutes, or whose output runs past
+  a screen. Do a one- or two-call check inline: writing a card costs more than running it.
+
+- **Hand tasks.** Prove a candidate on a locked runtime and return the failed checks, metrics and frame paths; sweep
+  or bisect a value against named checks; gate a branch and enqueue it; triage which checks fail and whether the trunk
+  fails them too; assemble frames or clip strips; apply an edit the operator wrote out exactly and run the named
+  checks.
+- **Never hand tasks.** Choosing what to build, art or taste verdicts, deciding a candidate is clearly better,
+  uploads, editing a check so it passes, and anything the product's rules reserve for the operator.
+- **Task card.** Each hand gets the goal, the exact commands or edit, the runtime and lock it may hold, the result
+  shape to return and the stop conditions. A failed step is reported, not worked around.
+- **Locks.** A hand takes and releases runtime locks only through the product's runtime tools, returns the runtime to
+  the trunk when the card says so, and never stops a runtime mid-mount. One writer per worktree.
+- **Review.** The operator looks at every frame or clip it grades, never only a hand's description of it, and checks
+  any surprising result before acting on it.
 
 ## Velocity
 
