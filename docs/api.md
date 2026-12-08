@@ -855,6 +855,18 @@ records the interrupted failure for review. The tick passes `tip` when the host 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
 When the release command fails, the optional `releaseHold(log)` policy function returns a one-line summary
 of the release log, such as the held step and the failing checks, for the landing note.
+Set `policy.detach = { state(config), resume(config) }` to release off the landing path. After the push, the batch
+records each lane `LANDED` and retires it without waiting; a lane's note reads `release started: <log>`. The host
+runs the release command detached with its own log, then re-enters your landing command with
+`resume(config)` plus `release-done <token>`, which `landing.command` dispatches to `landing.settle`. The next batch
+fetches, checks and pushes while the release runs; only a push from the primary checkout still waits for `releaseRunning`.
+Releases coalesce. While one runs, a newer batch records its trunk tip and distinct reasons in `state/pending`
+and its note reads `release pending: <tip>`. When the running release ends, `release-done` starts one more
+release for the newest pushed tip, so at most one release is pending. A batch that finds the running release
+dead settles it first. A failed or held release is written to `state/releases` as `HELD <tip> release held: ...`,
+using `releaseHold(log)`, and never undoes a landing. Without `detach`, a release still runs inside the batch.
+The detached release is not paused by the peer monitor. `state/releases` lists `STARTED`, `PENDING`, `RELEASED` and `HELD` lines.
+
 Configure an optional backlog file for line union and an evidence directory. Evidence conflicts can be untracked only if Git
 confirms that exact path is ignored. Execute removes the conflicting files from Git and the worktree.
 Other evidence files remain available for review. Other conflicts abort the rebase and retain the lane.

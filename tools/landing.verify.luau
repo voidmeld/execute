@@ -668,4 +668,190 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 	end)
+	test.describe("detached releases", function()
+		test.it(
+			"lands without waiting, coalesces a running release into one pending tip and records a held release",
+			function()
+				Temporary.run(Temporary.root(), "detached-release", function(home)
+					local function git(cwd: string, ...: string): string
+						local result = process.run({ "git", ... }, { cwd = cwd })
+						assert(result.ok, result.stderr)
+						return (result.stdout:gsub("%s+$", ""))
+					end
+					local origin, repo, trees = home .. "/origin.git", home .. "/repo", home .. "/trees"
+					git(home, "init", "-q", "--bare", "-b", "main", origin)
+					git(home, "clone", "-q", origin, repo)
+					git(repo, "config", "user.name", "Fixture")
+					git(repo, "config", "user.email", "fixture@example.invalid")
+					fs.writeStringToFile(repo .. "/base", "base\n")
+					git(repo, "add", ".")
+					git(repo, "commit", "-qm", "base")
+					git(repo, "push", "-q", "origin", "HEAD:main")
+					local function lane(name: string)
+						git(repo, "worktree", "add", "-q", "-b", "work/" .. name, trees .. "/" .. name, "main")
+						fs.writeStringToFile(trees .. "/" .. name .. "/" .. name, name .. "\n")
+						git(trees .. "/" .. name, "add", ".")
+						git(trees .. "/" .. name, "commit", "-qm", name)
+					end
+					local spawned: { string } = {}
+					local alive: { [number]: boolean } = {}
+					local hold: string? = nil
+					local function host(): LandHost.Policy
+						return {
+							conflicts = {},
+							timeout = function()
+								return 120
+							end,
+							summary = function(text)
+								return text
+							end,
+							releaseRunning = function()
+								error("a detached landing never waits for a release")
+							end,
+							releaseLog = function(config)
+								return home .. "/logs/" .. config.branch:match("[^/]+$") .. ".log"
+							end,
+							releaseHold = function()
+								return hold
+							end,
+							detach = {
+								state = function()
+									return home .. "/state"
+								end,
+								resume = function()
+									return { "land" }
+								end,
+							},
+						}
+					end
+					local deps: LandHost.Deps = {
+						run = function(argv, options)
+							if argv[1] == "/bin/sh" and argv[3] and argv[3]:find("echo $!", 1, true) then
+								table.insert(spawned, argv[3])
+								alive[4240 + #spawned] = true
+								return {
+									ok = true,
+									exitcode = 0,
+									stdout = tostring(4240 + #spawned) .. "\n",
+									stderr = "",
+								}
+							end
+							return process.run(argv, options)
+						end,
+						releaseRunning = function()
+							error("a detached landing never waits for a release")
+						end,
+						interrupted = function()
+							return false
+						end,
+						owner = function(pid)
+							return if alive[pid] then "owner" .. pid else nil
+						end,
+					}
+					local policy: Landing.Policy = {
+						config = function(_, name, reason)
+							return {
+								repo = repo,
+								worktree = trees .. "/" .. name,
+								branch = "work/" .. name,
+								main = "main",
+								remote = "origin",
+								setup = { "true" },
+								check = { "true" },
+								release = if reason
+									then { "ship", "sequence", reason }
+									else { "git", "merge", "--ff-only" },
+								otherPids = {},
+							}
+						end,
+						lock = function()
+							return home .. "/land.lock"
+						end,
+						queue = function()
+							return home .. "/queue"
+						end,
+						commands = function(config)
+							return LandHost.new(host(), config, deps)
+						end,
+						peers = function()
+							return {
+								processes = function()
+									return {}
+								end,
+								pause = function()
+									return nil
+								end,
+							}
+						end,
+					}
+					local function land(name: string, reason: string?): Batch.Outcome
+						lane(name)
+						return Landing.run(policy, home, { { name = name, reason = reason } })
+					end
+					local function token(): string
+						local record = fs.readFileToString(home .. "/state/running")
+						return assert(record:match('"token":"([^"]+)"'))
+					end
+					local function finish(code: string)
+						fs.writeStringToFile(home .. "/state/" .. token() .. ".status", code .. "\n")
+					end
+
+					local first = land("first", "Clearer errors")
+					test.expect(first.landed):toEqual({ "first" })
+					test.expect(first.held):toBe("release started: " .. home .. "/logs/first.log")
+					test.expect(#spawned):toBe(1)
+					test.expect(spawned[1]):toContain("'ship' 'sequence' 'Clearer errors' '" .. first.tip .. "'")
+					test.expect(spawned[1]):toContain("exec 'land' 'release-done' '")
+					test.expect(git(origin, "rev-parse", "main")):toBe(first.tip)
+					test.expect(git(repo, "rev-parse", "HEAD")):toBe(first.tip)
+					test.expect(fs.exists(trees .. "/first")):toBeFalsy()
+
+					local second = land("second", "Faster search")
+					test.expect(second.landed):toEqual({ "second" })
+					test.expect(second.held):toContain("release pending: " .. second.tip)
+					local third = land("third", "Clearer errors")
+					local fourth = land("fourth")
+					test.expect(fourth.held):toContain("release pending: " .. fourth.tip)
+					test.expect(third.landed):toEqual({ "third" })
+					test.expect(#spawned):toBe(1)
+					test.expect(git(origin, "rev-parse", "main")):toBe(fourth.tip)
+					test.expect(git(repo, "rev-parse", "HEAD")):toBe(first.tip)
+					test.expect(fs.readFileToString(home .. "/state/pending")):toContain(fourth.tip)
+
+					finish("0")
+					local settled = Landing.settle(policy, home, token(), nil)
+					test.expect(settled):toBe("release started: " .. home .. "/logs/fourth.log")
+					test.expect(#spawned):toBe(2)
+					test.expect(spawned[2])
+						:toContain("'ship' 'sequence' 'Faster search; Clearer errors' '" .. fourth.tip .. "'")
+					test.expect(git(repo, "rev-parse", "HEAD")):toBe(fourth.tip)
+					test.expect(fs.exists(home .. "/state/pending")):toBeFalsy()
+
+					hold = "stage refused"
+					finish("1")
+					local held = Landing.settle(policy, home, token(), nil)
+					test.expect(held)
+						:toBe("release held: ship failed: stage refused (log " .. home .. "/logs/fourth.log)")
+					test.expect(fs.exists(home .. "/state/running")):toBeFalsy()
+					test.expect(git(origin, "rev-parse", "main")):toBe(fourth.tip)
+					local ledger = fs.readFileToString(home .. "/state/releases")
+					test.expect(ledger):toContain("PENDING " .. fourth.tip)
+					test.expect(ledger):toContain("HELD " .. fourth.tip .. " release held: ship failed: stage refused")
+					test.expect(Landing.settle(policy, home, "stale", nil)):toBe("STALE stale")
+
+					local fifth = land("fifth", "Calmer queues")
+					test.expect(fifth.held):toBe("release started: " .. home .. "/logs/fifth.log")
+					alive[4243] = nil
+					hold = nil
+					local sixth = land("sixth")
+					test.expect(sixth.held):toBe(nil)
+					test.expect(#spawned):toBe(3)
+					test.expect(git(repo, "rev-parse", "HEAD")):toBe(sixth.tip)
+					test.expect(fs.readFileToString(home .. "/state/releases"))
+						:toContain("HELD " .. fifth.tip .. " release held: ship failed (log")
+					return true
+				end)
+			end
+		)
+	end)
 end
