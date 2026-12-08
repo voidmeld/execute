@@ -1,5 +1,6 @@
 --!strict
 local Batch = require("./land-batch")
+local Failure = require("./land-failure")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local Lanes = require("../../extensions/luau/lanes")
@@ -109,7 +110,10 @@ local function landBatch(
 	local first = policy.config(home, entries[1].name)
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
-		local detail = if result.stderr ~= "" then result.stderr else result.stdout
+		local detail = if result.stderr == ""
+			then result.stdout
+			elseif result.stdout == "" then result.stderr
+			else result.stdout .. "\n" .. result.stderr
 		assert(result.exitcode == 0, table.concat(argv, " ") .. ": " .. detail)
 		return (result.stdout:gsub("[\r\n]+$", ""))
 	end
@@ -408,7 +412,11 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			reported[name] = true
 			local detail = if ok then result.failed[name] else tostring(result)
 			if detail then
-				table.insert(lines, "FAIL " .. name .. ": " .. detail:gsub("%s+", " "))
+				local configured, config = pcall(function()
+					return policy.config(home, name, nil)
+				end)
+				local log = if configured then Failure.record(policy.queue(config.repo), name, detail) else nil
+				table.insert(lines, "FAIL " .. name .. ": " .. Failure.summary(detail, log))
 			elseif ok then
 				table.insert(
 					lines,

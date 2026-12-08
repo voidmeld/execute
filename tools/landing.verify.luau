@@ -5,6 +5,7 @@ local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Batch = require("./lib/land-batch")
+local Failure = require("./lib/land-failure")
 local Landing = require("./lib/landing")
 local Queue = require("./lib/land-queue")
 local Conflicts = require("./lib/land-conflicts")
@@ -664,6 +665,79 @@ return function(suite: Verify.Harness)
 				ok, message = enqueue("good")
 				test.expect(ok):toBe(true)
 				test.expect(message):toContain("QUEUED")
+				return true
+			end)
+		end)
+	end)
+	test.describe("failure names", function()
+		test.it("names the failing shards and cases first and points at the full output", function()
+			local detail = "lute guardrails --shards a,b: [a]\nnoise\n✗ first case (1.25ms)\n  expected 1\n"
+				.. "✗ second case (0.50ms)\n✗ first case (1.00ms)\nShard a failed: exit 1\nShard b failed: exit 1\n"
+			local names = Failure.names(detail)
+			test.expect(names.shards):toEqual({ "a", "b" })
+			test.expect(names.cases):toEqual({ "first case", "second case" })
+			test.expect(Failure.summary(detail, "/logs/x.log"))
+				:toBe("failed shards a, b; failed cases first case | second case; full output in /logs/x.log")
+			test.expect(Failure.summary("rebase conflict\nin x", "/logs/x.log"))
+				:toBe("full output in /logs/x.log; rebase conflict in x")
+			local many = ""
+			for index = 1, 6 do
+				many ..= ("✗ case %d (1.00ms)\n"):format(index)
+			end
+			test.expect(Failure.summary(many, nil)):toBe("failed cases case 1 | case 2 | case 3 | case 4 and 2 more")
+		end)
+		test.it("keeps the full failed output in a log the result line names", function()
+			Temporary.run(Temporary.root(), "failure-log", function(dir)
+				local output = "guardrail noise\n✗ the failing case (2.00ms)\nShard home-tools failed: exit 1\n"
+				local quiet: Peers.Source = {
+					processes = function()
+						return {}
+					end,
+					pause = function()
+						return nil
+					end,
+				}
+				local policy: Landing.Policy = {
+					config = function()
+						return {
+							repo = dir,
+							worktree = dir,
+							branch = "work/x",
+							main = "main",
+							remote = "origin",
+							setup = {},
+							check = {},
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return dir .. "/lock"
+					end,
+					queue = function()
+						return dir .. "/queue"
+					end,
+					commands = function()
+						return {
+							run = function()
+								return { ok = false, exitcode = 1, stdout = output, stderr = "waiting for slots" }
+							end,
+							releaseRunning = function()
+								return false
+							end,
+							waitForPoll = function() end,
+						}
+					end,
+					peers = function()
+						return quiet
+					end,
+				}
+				local ok, message = Landing.command(policy, dir, { "land", "broken" })
+				test.expect(ok):toBe(false)
+				test.expect(message):toContain("FAIL broken: failed shards home-tools; failed cases the failing case; ")
+				local log = assert(message:match("full output in (%S+)"))
+				test.expect(fs.readFileToString(log)):toContain(output)
+				test.expect(fs.readFileToString(log)):toContain("waiting for slots")
+				test.expect(select(2, message:gsub("\n", ""))):toBe(0)
 				return true
 			end)
 		end)
