@@ -5,6 +5,9 @@
 | [call-scanner](call-scanner.luau) | Find calls, arguments, and member references in source files. |
 | [lanes](lanes.luau) | Start queued lanes, watch for reports and land a checked commit on the main branch. |
 | [impacted-groups](impacted-groups.luau) | Choose the check groups whose specifications can reach the files that changed. |
+| [config-source](config-source.luau) | Read files and require aliases from a `.config.luau` project for impacted groups. |
+| [pass-records](pass-records.luau) | Skip a check group that already passed on the same clean tree. |
+| [unit-reuse](unit-reuse.luau) | Skip a check unit that passed at a recorded commit when nothing it depends on changed since. |
 | [register-limit](register-limit.luau) | Check whether the modules you ship fit within the Luau compiler's register limit. |
 | [scoped-checks](scoped-checks.luau) | Choose which checks to run for the paths that changed. |
 | [silent-fallbacks](silent-fallbacks.luau) | Find silent fallbacks and compare them with an allowlist. |

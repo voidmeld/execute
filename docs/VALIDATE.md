@@ -30,13 +30,16 @@ pull request. A changed specification must run through Verify.
 | Area | Implementation | Check |
 | --- | --- | --- |
 | call-scanner | [module](../extensions/luau/call-scanner.luau) | [spec](../extensions/luau/call-scanner.verify.luau) |
+| config-source | [module](../extensions/luau/config-source.luau) | [spec](../extensions/luau/config-source.verify.luau) |
 | impacted-groups | [module](../extensions/luau/impacted-groups.luau) | [spec](../extensions/luau/impacted-groups.verify.luau) |
 | lane-hygiene | [module](../extensions/luau/lane-hygiene.luau) | [spec](../extensions/luau/lane-hygiene.verify.luau) |
 | lanes | [module](../extensions/luau/lanes.luau) | [spec](../extensions/luau/lanes.verify.luau) |
+| pass-records | [module](../extensions/luau/pass-records.luau) | [spec](../extensions/luau/pass-records.verify.luau) |
 | register-limit | [module](../extensions/luau/register-limit.luau) | [spec](../extensions/luau/register-limit.verify.luau) |
 | scoped-checks | [module](../extensions/luau/scoped-checks.luau) | [spec](../extensions/luau/scoped-checks.verify.luau) |
 | silent-fallbacks | [module](../extensions/luau/silent-fallbacks.luau) | [spec](../extensions/luau/silent-fallbacks.verify.luau) |
 | source-scan | [module](../extensions/luau/source-scan.luau) | [spec](../extensions/luau/source-scan.verify.luau) |
+| unit-reuse | [module](../extensions/luau/unit-reuse.luau) | [spec](../extensions/luau/unit-reuse.verify.luau) |
 | worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |
 | open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
