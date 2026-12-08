@@ -1,10 +1,13 @@
 --!strict
 local Batch = require("./land-batch")
+local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
 local Reports = require("./lane-reports")
+local fs = require("@std/fs")
+local json = require("@std/json")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
@@ -23,6 +26,56 @@ export type Policy = {
 	peers: (Lanes.Landing) -> Peers.Source,
 	report: ((repo: string, lane: string) -> string?)?,
 }
+
+type Pending = { lane: string, tip: string, reason: string }
+
+local function readPending(directory: string): Pending?
+	local text = Files.readFile(directory .. "/pending")
+	if not text then
+		return nil
+	end
+	local document = Files.stringFields(text)
+	local lane, tip, reason = document.lane, document.tip, document.reason
+	assert(lane and tip and reason, "invalid pending release")
+	return { lane = lane, tip = tip, reason = reason }
+end
+
+local function writePending(directory: string, pending: Pending)
+	fs.createDirectory(directory, { makeParents = true })
+	Files.writeFile(
+		directory .. "/pending",
+		json.serialize({ lane = pending.lane, tip = pending.tip, reason = pending.reason })
+	)
+end
+
+local function joinReasons(first: string?, second: string?): string?
+	local joined: { string } = {}
+	for _, text in { first or "", second or "" } do
+		for reason in text:gmatch("[^;]+") do
+			local trimmed: string = reason:match("^%s*(.-)%s*$") or ""
+			if trimmed ~= "" and not table.find(joined, trimmed) then
+				table.insert(joined, trimmed)
+			end
+		end
+	end
+	return if #joined > 0 then table.concat(joined, "; ") else nil
+end
+
+local function launch(
+	policy: Policy,
+	home: string,
+	lane: string,
+	tip: string,
+	reason: string?,
+	host: Peers.Commands,
+	injected: boolean
+): string
+	local config = policy.config(home, lane, reason)
+	local command = table.clone(assert(config.release, "supply a release command"))
+	table.insert(command, tip)
+	local target = if injected or not reason then host else policy.commands(config)
+	return assert(target.detached, "supply a detach policy").start(command, config.repo)
+end
 
 type Lane = { config: Lanes.Landing, original: string, upstream: string, head: string }
 
@@ -78,7 +131,7 @@ local function landBatch(
 		return run({ "git", "rev-parse", "--verify", "HEAD^{commit}" }, cwd)
 	end
 
-	while host.releaseRunning() do
+	while not host.detached and host.releaseRunning() do
 		host.waitForPoll()
 	end
 	local repoDir = run(commonDir, first.repo)
@@ -162,6 +215,25 @@ local function landBatch(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
 			lanes[holders[tip]].config.worktree
 		)
+		local detached = host.detached
+		if detached then
+			local released, note = pcall(function(): string?
+				local pending = readPending(detached.state)
+				local combined = joinReasons(pending and pending.reason, reason)
+				local running = detached.current()
+				if running then
+					writePending(detached.state, { lane = entries[1].name, tip = tip, reason = combined or "" })
+					detached.record("PENDING " .. tip)
+					return "release pending: " .. tip .. " (running: " .. running.log .. ")"
+				end
+				if pending then
+					fs.remove(detached.state .. "/pending")
+				end
+				local started = launch(policy, home, entries[1].name, tip, combined, host, injected)
+				return if started ~= "" then started else nil
+			end)
+			return if released then note else "release held: " .. tostring(note):gsub("%s+", " ")
+		end
 		local released, problem = pcall(function()
 			local config = policy.config(home, entries[1].name, reason)
 			local command = table.clone(assert(config.release, "supply a release command"))
@@ -248,10 +320,51 @@ function Land.push(policy: Policy, config: Lanes.Landing, commands: Peers.Comman
 	end)
 end
 
+function Land.settle(policy: Policy, home: string, token: string, commands: Peers.Commands?): string
+	local first = policy.config(home, "release")
+	return Lock.with(policy.lock(first.repo), "release-done", function()
+		local host = commands or policy.commands(first)
+		local detached = assert(host.detached, "supply a detach policy")
+		local found, hold = detached.finish(token)
+		if not found then
+			return "STALE " .. token
+		end
+		local pending = readPending(detached.state)
+		if not pending then
+			return hold or "RELEASED " .. token
+		end
+		fs.remove(detached.state .. "/pending")
+		local ok, note = pcall(
+			launch,
+			policy,
+			home,
+			pending.lane,
+			pending.tip,
+			if pending.reason ~= "" then pending.reason else nil,
+			host,
+			commands ~= nil
+		)
+		if not ok then
+			local failure = "release held: " .. tostring(note):gsub("%s+", " ")
+			detached.record("HELD " .. pending.tip .. " " .. failure)
+			return failure
+		end
+		return if note ~= "" then note else "RELEASED " .. token
+	end)
+end
+
 Land.USAGE = 'usage: land enqueue <lane> ["release reason"] | [--] <lane> ["reason"] [<lane> "reason"]... | push'
 
 function Land.command(policy: Policy, home: string, args: { string }): (boolean, string)
 	local action = args[2]
+	if action == "release-done" then
+		local token = args[3]
+		if #args ~= 3 or not token:match("^[%w][%w_%.%-]*$") then
+			return false, Land.USAGE
+		end
+		local ok, result = pcall(Land.settle, policy, home, token, nil)
+		return ok, tostring(result)
+	end
 	if action == "enqueue" or action == "push" then
 		local lane, reason = args[3], args[4]
 		if if action == "push" then #args ~= 2 else not lane or #args > 4 then

@@ -1,13 +1,21 @@
 --!strict
 local Conflicts = require("./land-conflicts")
+local Files = require("./ops-files")
+local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
 local Lanes = require("../../extensions/luau/lanes")
 local fs = require("@std/fs")
+local json = require("@std/json")
 local process = require("@std/process")
 local task = require("@std/task")
 
 local LandHost = {}
+export type Detach = {
+	state: (Lanes.Landing) -> string,
+	resume: (Lanes.Landing) -> { string },
+}
 export type Policy = {
+	detach: Detach?,
 	conflicts: Conflicts.Policy,
 	timeout: ({ string }) -> number,
 	run: (({ string }, process.ProcessRunOptions?) -> process.ProcessResult)?,
@@ -37,7 +45,16 @@ export type Deps = {
 	run: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult,
 	releaseRunning: () -> boolean,
 	interrupted: () -> boolean,
+	owner: ((number) -> string?)?,
 }
+
+local function quoted(argv: { string }): string
+	local words: { string } = {}
+	for _, word in argv do
+		table.insert(words, "'" .. word:gsub("'", "'\\''") .. "'")
+	end
+	return table.concat(words, " ")
+end
 
 local function real(policy: Policy): Deps
 	local interrupted = false
@@ -85,10 +102,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		return result
 	end
 
-	local function release(command: { string }, cwd: string, peers: Peers.Source?): process.ProcessResult
-		while deps.releaseRunning() do
-			waitForPoll()
-		end
+	local function advance(command: { string }, cwd: string): process.ProcessResult
 		local branch = checked({ "git", "branch", "--show-current" }, cwd)
 		assert(branch.stdout:match("([^\r\n]+)[\r\n]*$") == config.main, "expected primary main")
 		local commit = command[#command]
@@ -102,7 +116,128 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		if install and packagesChanged then
 			checked(install.command, cwd)
 		end
-		if #command == 4 and begins(command, { "git", "merge", "--ff-only" }) then
+		return merged
+	end
+	local function mergeOnly(command: { string }): boolean
+		return #command == 4 and begins(command, { "git", "merge", "--ff-only" })
+	end
+
+	local detached: Peers.Detached? = nil
+	local detach = policy.detach
+	if detach then
+		local directory = detach.state(config)
+		local runningPath = directory .. "/running"
+		type Stored = Peers.Release & { pid: number, owner: string }
+		local function read(): Stored?
+			local text = Files.readFile(runningPath)
+			if not text then
+				return nil
+			end
+			local document = Files.stringFields(text)
+			local token, tip, log, pid, owner = document.token, document.tip, document.log, document.pid, document.owner
+			assert(token and tip and log and pid and owner, "invalid release record")
+			return { token = token, tip = tip, log = log, pid = tonumber(pid) or 0, owner = owner }
+		end
+		local function record(line: string)
+			fs.createDirectory(directory, { makeParents = true })
+			local ledger = directory .. "/releases"
+			Files.writeFile(ledger, (Files.readFile(ledger) or "") .. line:gsub("%s+", " ") .. "\n")
+		end
+		local function finish(token: string): (boolean, string?)
+			local current = read()
+			if not current or current.token ~= token then
+				return false, nil
+			end
+			local status = directory .. "/" .. token .. ".status"
+			local text = Files.readFile(status)
+			if text then
+				fs.remove(status)
+			end
+			fs.remove(runningPath)
+			if text and tonumber(text:match("^%s*(%d+)%s*$")) == 0 then
+				record(("RELEASED %s %s"):format(current.tip, current.log))
+				return true, nil
+			end
+			local summary = if policy.releaseHold then policy.releaseHold(current.log) else nil
+			local note = ("release held: ship failed%s (log %s)"):format(
+				if summary and summary ~= "" then ": " .. summary else "",
+				current.log
+			)
+			record(("HELD %s %s"):format(current.tip, note))
+			return true, note
+		end
+		local function owner(pid: number): string?
+			return if deps.owner then deps.owner(pid) else Lock.owner(pid)
+		end
+		detached = {
+			state = directory,
+			current = function(): Peers.Release?
+				local current = read()
+				if not current then
+					return nil
+				end
+				if current.owner ~= "" and owner(current.pid) == current.owner then
+					return current
+				end
+				finish(current.token)
+				return nil
+			end,
+			record = record,
+			finish = finish,
+			start = function(command: { string }, cwd: string): string
+				advance(command, cwd)
+				if mergeOnly(command) then
+					return ""
+				end
+				if policy.beforeRelease then
+					policy.beforeRelease(function(argv)
+						return capture(argv, cwd, policy.timeout(argv))
+					end)
+				end
+				local log = policy.releaseLog(config)
+				fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
+				fs.createDirectory(directory, { makeParents = true })
+				local token = Files.unique()
+				local resume = table.clone(detach.resume(config))
+				table.insert(resume, "release-done")
+				table.insert(resume, token)
+				local script = ("trap '' HUP; %s >'%s' 2>&1 </dev/null; echo $? >'%s'; exec %s"):format(
+					quoted(command),
+					log:gsub("'", "'\\''"),
+					(directory .. "/" .. token .. ".status"):gsub("'", "'\\''"),
+					quoted(resume)
+				)
+				local spawned =
+					capture({ "/bin/sh", "-c", "( " .. script .. " ) </dev/null >/dev/null 2>&1 & echo $!" }, cwd, 60)
+				local pid = tonumber(spawned.stdout:match("^%s*(%d+)%s*$"))
+				assert(
+					spawned.ok and pid,
+					"start release: " .. policy.summary(spawned.stdout .. "\n" .. spawned.stderr)
+				)
+				local commit = command[#command]
+				Files.writeFile(
+					runningPath,
+					json.serialize({
+						token = token,
+						tip = commit,
+						log = log,
+						pid = tostring(pid),
+						owner = owner(pid) or "",
+					})
+				)
+				record(("STARTED %s %s"):format(commit, log))
+				print("SHIP " .. config.branch .. " log=" .. log)
+				return "release started: " .. log
+			end,
+		}
+	end
+
+	local function release(command: { string }, cwd: string, peers: Peers.Source?): process.ProcessResult
+		while deps.releaseRunning() do
+			waitForPoll()
+		end
+		local merged = advance(command, cwd)
+		if mergeOnly(command) then
 			return merged
 		end
 		if policy.beforeRelease then
@@ -173,6 +308,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 			return capture(command, cwd, policy.timeout(command))
 		end,
 		releaseRunning = deps.releaseRunning,
+		detached = detached,
 		waitForPoll = waitForPoll,
 	}
 end

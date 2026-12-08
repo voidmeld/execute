@@ -182,10 +182,19 @@ local function start<T>(run: () -> T): (number) -> { value: T }?
 	end
 end
 
+export type Release = { token: string, tip: string, log: string }
+export type Detached = {
+	state: string,
+	current: () -> Release?,
+	start: ({ string }, string) -> string,
+	finish: (string) -> (boolean, string?),
+	record: (string) -> (),
+}
 export type Commands = {
 	run: ({ string }, string, Source?) -> Result,
 	releaseRunning: () -> boolean,
 	waitForPoll: () -> (),
+	detached: Detached?,
 }
 
 function Peers.withPaused<T>(source: Source, run: () -> T): T
