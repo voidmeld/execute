@@ -113,6 +113,13 @@ local function short(commit: string): string
 	return commit:sub(1, 12)
 end
 
+local function output(result: Peers.Result): string
+	return if result.stderr == ""
+		then result.stdout
+		elseif result.stdout == "" then result.stderr
+		else result.stdout .. "\n" .. result.stderr
+end
+
 local function brief(detail: string): string
 	local line = Failure.summary(detail, nil)
 	return if #line <= 400 then line else line:sub(1, 397) .. "..."
@@ -136,11 +143,7 @@ local function landBatch(
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
 		if result.exitcode ~= 0 then
-			local detail = if result.stderr == ""
-				then result.stdout
-				elseif result.stdout == "" then result.stderr
-				else result.stdout .. "\n" .. result.stderr
-			error(table.concat(argv, " ") .. ": " .. detail, 0)
+			error(table.concat(argv, " ") .. ": " .. output(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
 	end
@@ -257,6 +260,24 @@ local function landBatch(
 		return if #broken > 0 then broken else covered
 	end
 
+	local function groupStep(covered: { string }, argv: { string }, cwd: string)
+		local label = "groups " .. table.concat(covered, ", ")
+		local line = table.concat(argv, " ")
+		progress(("run %s: %s"):format(label, line))
+		local ran, result = pcall(host.run, argv, cwd, peers)
+		if ran and result.exitcode == 0 then
+			progress("passed " .. label)
+			return
+		end
+		local detail = if ran then output(result) else tostring(result)
+		failing = failedGroups(detail, covered)
+		progress(("failed %s: %s"):format(label, brief(detail)))
+		for _, entry in Failure.shardLines(detail) do
+			progress(entry)
+		end
+		error(if ran then line .. ": " .. detail else detail, 0)
+	end
+
 	local function check(tip: string, included: { string }, from: string)
 		failing = nil
 		local lane = lanes[assert(holders[tip])].config
@@ -282,16 +303,7 @@ local function landBatch(
 				end
 			end
 			for index, command in commands do
-				local covered = covers[index]
-				local ok, problem = pcall(step, "groups " .. table.concat(covered, ", "), command, lane.worktree)
-				if not ok then
-					local detail = tostring(problem)
-					failing = failedGroups(detail, covered)
-					for _, line in Failure.shardLines(detail) do
-						progress(line)
-					end
-					error(problem, 0)
-				end
+				groupStep(covers[index], command, lane.worktree)
 			end
 		end
 		assert(clean(lane) == tip, "check changed the batch commit")

@@ -930,7 +930,7 @@ were checked on their own tip, so a retry after a partial landing runs only the 
 Execute runs `command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
 then rule order. A failure enters attribution, then the usual batch split. Each retry selects groups for its own tip.
 A failed group is the one its `command(group)` ran. With merged `commands`, it is each selected group that
-`groups.failed(detail)` names in the command's complete output, by default the `Shard <name> failed:` lines
+`groups.failed(detail)` names in the command's complete standard output and error, by default the `Shard <name> failed:` lines
 (`land-failure`), or every selected group when none is named. The group step records these failed groups as the
 command fails, and attribution maps only them to lanes. A failure outside the group commands is not attributed.
 Set `groups.impacted(worktree, paths)` to add the groups a change can affect, for example from

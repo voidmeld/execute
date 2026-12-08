@@ -828,7 +828,7 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-		test.it("attributes a merged group failure to the lanes of the shard its long output names", function()
+		test.it("attributes a merged group failure to the shard its long output names, not its command text", function()
 			Temporary.run(Temporary.root(), "shard-attribution", function(home)
 				local function git(cwd: string, ...: string): string
 					local result = process.run({ "git", ... }, { cwd = cwd })
@@ -850,7 +850,8 @@ return function(suite: Verify.Harness)
 					git(trees .. "/" .. name, "add", ".")
 					git(trees .. "/" .. name, "commit", "-qm", name)
 				end
-				local script = 'IFS=,; for group in $0; do echo "[$group]"; i=0; while [ $i -lt 40 ]; do '
+				local script = ': Shard a failed: is never printed; IFS=,; for group in $0; do echo "[$group]"; i=0; '
+					.. "while [ $i -lt 40 ]; do "
 					.. 'echo "$group journey $i passed and unchanged"; i=$((i+1)); done; '
 					.. 'if [ "$group" = b ]; then echo "✗ $group journey › keeps the long case name (1.00ms)"; '
 					.. 'echo "    expected the gate"; echo "Shard $group failed: exit 1"; failed=1; fi; done; exit ${failed:-0}'
@@ -922,8 +923,7 @@ return function(suite: Verify.Harness)
 				test.expect(text):toContain("check failed for a, b; suspects b are checked alone before a")
 				test.expect(text):toContain("failed shard b: exit 1; cases b journey › keeps the long case name")
 				test.expect(text:find("no lane is attributed", 1, true)):toBe(nil)
-				test.expect(message)
-					:toContain("FAIL b: failed shards b; failed cases b journey › keeps the long case name")
+				test.expect(message):toContain("failed cases b journey › keeps the long case name; full output in ")
 				local log = assert(message:match("full output in (%S+)"))
 				local recorded = fs.readFileToString(log)
 				test.expect(recorded):toContain("[b]\nb journey 0 passed and unchanged")
