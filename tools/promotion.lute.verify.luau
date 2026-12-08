@@ -84,6 +84,37 @@ return function(suite: Verify.Harness)
 			expect(outcome.lines[#outcome.lines]):toBe("staging HOLD sequence_source_changed " .. SOURCE)
 		end)
 
+		it("continues while the remote moves ahead but still contains the source", function()
+			local AHEAD = string.rep("c", 40)
+			local function contains(ancestor: string, descendant: string): boolean
+				return ancestor == SOURCE and descendant == AHEAD
+			end
+			local state = fixture()
+			local spec = sequence(state, {})
+			spec.contains = contains
+			local stage = spec.stage
+			spec.stage = function(channel: string): Promotion.Outcome
+				state.remote = if channel == "development" then AHEAD else OTHER
+				return stage(channel)
+			end
+			local outcome = Promotion.sequence(spec)
+			expect(state.staged):toEqual({ "development", "staging" })
+			expect(outcome.lines[#outcome.lines]):toBe("production HOLD sequence_source_changed " .. SOURCE)
+			local pinned = Promotion.pinnedRemote(SOURCE, function(): (string?, string?)
+				return state.remote, nil
+			end, contains)
+			state.remote = AHEAD
+			expect(pinned()):toBe(SOURCE)
+			state.remote = OTHER
+			expect(pinned()):toBe(OTHER)
+			expect(Promotion.onRemote(SOURCE, AHEAD, nil)):toBe(false)
+			expect(Promotion.onRemote(SOURCE, nil, contains)):toBe(false)
+			local unread = Promotion.pinnedRemote(SOURCE, function(): (string?, string?)
+				return nil, "remote unreadable"
+			end, contains)
+			expect(select(2, unread())):toBe("remote unreadable")
+		end)
+
 		it("stops at an unproven publication and refuses to start from a dirty checkout", function()
 			local state = fixture()
 			state.published.staging = false

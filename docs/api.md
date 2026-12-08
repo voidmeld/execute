@@ -1005,7 +1005,11 @@ it was last written, and for a resource process that old with no open document. 
 A release can move one reviewed commit through ordered channels, for example development, staging and
 production, from an authorized operator entry point. `promotion.sequence(spec)` runs each channel's stage
 in order. Before every stage it confirms that the checkout's head and the remote both still name the source
-and that the checkout is clean. Before a stage it asks the optional `admit(channel)`, which
+and that the checkout is clean. Set the optional `contains(ancestor, descendant)`, for example backed by
+`git merge-base --is-ancestor`, to let the sequence continue when other work landed on the remote after the source:
+the remote then passes while it still contains the source. `onRemote(source, remote, contains)` is that rule, and
+`pinnedRemote(source, remote, contains)` wraps a remote reader so a stage that compares the remote with the source
+sees the source while the remote contains it. Before a stage it asks the optional `admit(channel)`, which
 returns a reason to hold that channel, such as a missing smoke test, or `nil` to start it. After every stage it asks `published(channel)` to prove the publication
 from the stage's own journal, so a stage that returned success without recording its publication still
 stops the sequence. Each refusal is formatted by `held(channel, problem, detail)` and logged:
