@@ -112,7 +112,8 @@ local function drain(
 	log: (string) -> (),
 	identity: Identity,
 	tip: Tip?,
-	restack: Restack?
+	restack: Restack?,
+	maxBatch: number?
 )
 	local entries = snapshot(dir)
 	if #entries == 0 then
@@ -207,7 +208,7 @@ local function drain(
 		local path = dir .. "/" .. entry.id
 		if recorded[entry.id] then
 			clear(path)
-		else
+		elseif not (maxBatch and #batch >= maxBatch) then
 			fs.move(path .. ".txt", path .. ".running")
 			local reason = fs.readFileToString(path .. ".running")
 			table.insert(batch, entry)
@@ -240,13 +241,14 @@ function LandQueue.drain(
 	log: (string) -> (),
 	identity: Identity?,
 	tip: Tip?,
-	restack: Restack?
+	restack: Restack?,
+	maxBatch: number?
 )
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end, tip, restack)
+			end, tip, restack, maxBatch)
 			return true
 		end)
 	end

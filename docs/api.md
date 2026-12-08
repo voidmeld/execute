@@ -827,16 +827,17 @@ checked by `lane-reports.summaryProblem`.
 `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
-Each drain hands every queued entry to one batch landing. `landing.run(policy, home, entries)` fetches
+Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch. `landing.run(policy, home, entries)` fetches
 the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
 conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
-split in halves until the failing lanes are isolated; the rest still land. One push carries the batch.
-If any included entry has a reason, one release follows with the distinct reasons joined by `; `.
-Once the push succeeds the batch has landed, even when its release then fails: each lane's `LANDED`
+split in halves until the failing lanes are isolated; the rest still land. Each verified prefix is pushed as soon
+as its check passes, so a failure later in the search never delays or undoes an earlier push. Each push whose lanes
+carry reasons is followed by one release with the distinct reasons joined by `; `.
+Once a push succeeds its lanes have landed, even when its release then fails: each lane's `LANDED`
 line ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
 Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
-`land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` raises
-when nothing landed and returns the note when the push landed but the release held; the outcome carries it as `held`.
+`land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` runs once per verified prefix and raises
+when that prefix did not land, failing only its lanes and returns the note when the push landed but the release held; the outcome carries it as `held`.
 
 The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
 and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries

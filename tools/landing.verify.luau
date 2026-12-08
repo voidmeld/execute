@@ -140,7 +140,7 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-		test.it("checks a batch once, bisects failures and releases once with the included reasons", function()
+		test.it("bisects failures and releases each verified prefix with its own reasons", function()
 			local events: { string } = {}
 			local released: { string } = {}
 			local function steps(conflicts: { [string]: boolean }, breaks: { [string]: boolean }): Batch.Steps
@@ -172,8 +172,9 @@ return function(suite: Verify.Harness)
 			test.expect(outcome.landed):toEqual({ "a", "b", "d" })
 			test.expect(outcome.failed.c):toContain("check failed")
 			test.expect(outcome.tip):toBe("main+a+b+d")
-			test.expect(released):toEqual({ "Fix sign-in; Faster search" })
+			test.expect(released):toEqual({ "Fix sign-in", "Faster search" })
 			test.expect(events[5]):toBe("check main+a+b+c+d")
+			test.expect(outcome.failed.a):toBe(nil)
 			events = {}
 			local conflicted = Batch("main", { { name = "a" }, { name = "b" } }, steps({ a = true }, {}))
 			test.expect(conflicted.landed):toEqual({ "b" })
@@ -195,6 +196,83 @@ return function(suite: Verify.Harness)
 			test.expect(pushed.tip):toBe("main+a+b")
 			test.expect(pushed.held):toBe("release held: stage refused")
 			test.expect(next(pushed.failed)):toBe(nil)
+		end)
+		test.it("publishes each verified prefix before the rest of the search ends", function()
+			local events: { string } = {}
+			local released: { string } = {}
+			local steps: Batch.Steps = {
+				apply = function(name, tip)
+					return tip .. "+" .. name
+				end,
+				check = function(tip)
+					table.insert(events, "check " .. tip)
+					assert(not tip:find("+d", 1, true), "check failed")
+				end,
+				publish = function(tip, reason)
+					table.insert(events, "publish " .. tip)
+					table.insert(released, reason or "")
+					return nil
+				end,
+			}
+			local outcome = Batch("main", {
+				{ name = "a", reason = "One" },
+				{ name = "b", reason = "Two" },
+				{ name = "c" },
+				{ name = "d", reason = "Bad" },
+			}, steps)
+			test.expect(outcome.landed):toEqual({ "a", "b", "c" })
+			test.expect(outcome.tip):toBe("main+a+b+c")
+			test.expect(released):toEqual({ "One; Two", "" })
+			test.expect(events):toEqual({
+				"check main+a+b+c+d",
+				"check main+a+b",
+				"publish main+a+b",
+				"check main+a+b+c+d",
+				"check main+a+b+c",
+				"publish main+a+b+c",
+				"check main+a+b+c+d",
+			})
+			local refused = steps
+			refused.publish = function(tip: string, _reason: string?): string?
+				if tip == "main+a" then
+					error("push refused", 0)
+				end
+				return nil
+			end
+			local later = Batch("main", { { name = "a" }, { name = "b" } }, {
+				apply = steps.apply,
+				check = function(tip)
+					assert(tip == "main+b" or tip == "main+a", "check failed")
+				end,
+				publish = refused.publish,
+			})
+			test.expect(later.failed.a):toContain("push refused")
+			test.expect(later.landed):toEqual({ "b" })
+		end)
+		test.it("takes at most maxBatch queued entries and leaves the rest for the next batch", function()
+			Temporary.run(Temporary.root(), "max-batch", function(dir)
+				for _, lane in { "one", "two", "three", "four", "five" } do
+					Queue.enqueue(dir, lane)
+				end
+				local batches: { string } = {}
+				local function land(_: string, entries: { Queue.Request }): string
+					local names: { string } = {}
+					local lines: { string } = {}
+					for _, entry in entries do
+						table.insert(names, entry.name)
+						table.insert(lines, "LANDED " .. entry.name .. " abc")
+					end
+					table.insert(batches, table.concat(names, " "))
+					return table.concat(lines, "\n")
+				end
+				Queue.drain(dir, dir, land, function() end, nil, nil, nil, 2)
+				test.expect(batches):toEqual({ "one two" })
+				test.expect(Queue.held(dir).three):toBeTruthy()
+				Queue.drain(dir, dir, land, function() end, nil, nil, nil, 2)
+				Queue.drain(dir, dir, land, function() end, nil, nil, nil, 2)
+				test.expect(batches):toEqual({ "one two", "three four", "five" })
+				return true
+			end)
 		end)
 		test.it("records a pushed landing whose release held as landed with its one-line note", function()
 			Temporary.run(Temporary.root(), "held-release", function(dir)
