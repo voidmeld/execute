@@ -140,6 +140,64 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it("records each lane's result while its batch still runs and restacks a conflict once it ends", function()
+			Temporary.run(Temporary.root(), "streamed-results", function(dir)
+				local first = Queue.enqueue(dir, "early")
+				Queue.enqueue(dir, "conflict")
+				Queue.enqueue(dir, "late")
+				local owner: string? = nil
+				local restacked: { string } = {}
+				local logged: { string } = {}
+				local function tick()
+					Queue.drain(
+						dir,
+						dir,
+						function()
+							owner = "running"
+							return 77
+						end,
+						function(line)
+							table.insert(logged, line)
+						end,
+						function()
+							return owner
+						end,
+						nil,
+						function(lane)
+							table.insert(restacked, lane)
+						end
+					)
+				end
+				tick()
+				local log = dir .. "/" .. first:gsub("%.txt$", ".log")
+				local conflict = "FAIL conflict: git rebase --onto abc: could not apply 1234... change\n"
+				fs.writeStringToFile(
+					log,
+					"10:00:00Z check early\nLANDED early abc123\n" .. conflict .. "LANDED late de"
+				)
+				tick()
+				local results = fs.readFileToString(dir .. "/results")
+				test.expect(results):toContain("\tLANDED early abc123\n")
+				test.expect(results)
+					:toContain("\tFAIL conflict git rebase --onto abc: could not apply 1234... change\n")
+				test.expect(results:find("late", 1, true)):toBe(nil)
+				test.expect(restacked):toEqual({})
+				fs.writeStringToFile(
+					log,
+					fs.readFileToString(log) .. "f456\nLANDED early abc123\n" .. conflict .. "LANDED late def456\n"
+				)
+				owner = nil
+				tick()
+				results = fs.readFileToString(dir .. "/results")
+				test.expect(select(2, results:gsub("\n", ""))):toBe(3)
+				test.expect(results):toContain("\tLANDED late def456\n")
+				test.expect(restacked):toEqual({ "conflict" })
+				test.expect(Queue.held(dir).early):toBeFalsy()
+				test.expect(Queue.held(dir).conflict):toBeTruthy()
+				test.expect(#logged):toBe(3)
+				return true
+			end)
+		end)
 		test.it("bisects failures and releases each verified prefix with its own reasons", function()
 			local events: { string } = {}
 			local released: { string } = {}
@@ -248,6 +306,81 @@ return function(suite: Verify.Harness)
 			})
 			test.expect(later.failed.a):toContain("push refused")
 			test.expect(later.landed):toEqual({ "b" })
+		end)
+		test.it("checks the lanes a failure is attributed to alone and lands the rest as one group", function()
+			local events: { string } = {}
+			local lines: { string } = {}
+			local function steps(broken: string, blamed: { string }): Batch.Steps
+				return {
+					apply = function(name, tip)
+						return tip .. "+" .. name
+					end,
+					check = function(tip, lanes, from)
+						table.insert(events, ("check %s since %s"):format(table.concat(lanes, ","), from))
+						assert(not tip:find("+" .. broken, 1, true), "Shard ui failed: exit 1")
+					end,
+					publish = function(tip)
+						table.insert(events, "publish " .. tip)
+						return nil
+					end,
+					suspects = function(problem, lanes)
+						test.expect(problem):toContain("Shard ui failed")
+						table.insert(events, "attribute " .. table.concat(lanes, ","))
+						return blamed
+					end,
+					decided = function(decision)
+						table.insert(events, (if decision.failure then "FAIL " else "LANDED ") .. decision.name)
+					end,
+					progress = function(line)
+						table.insert(lines, line)
+					end,
+				}
+			end
+			local entries: { Batch.Entry } = { { name = "a" }, { name = "b" }, { name = "c" }, { name = "d" } }
+			local outcome = Batch("main", entries, steps("c", { "elsewhere", "c" }))
+			test.expect(outcome.landed):toEqual({ "a", "b", "d" })
+			test.expect(outcome.failed.c):toContain("Shard ui failed")
+			test.expect(outcome.tips):toEqual({ a = "main+a+b+d", b = "main+a+b+d", d = "main+a+b+d" })
+			test.expect(events):toEqual({
+				"check a,b,c,d since main",
+				"attribute a,b,c,d",
+				"check c since main",
+				"FAIL c",
+				"check a,b,d since main",
+				"publish main+a+b+d",
+				"LANDED a",
+				"LANDED b",
+				"LANDED d",
+			})
+			test.expect(lines[1]):toBe("check failed for a, b, c, d; suspects c are checked alone before a, b, d")
+			events = {}
+			local everyone = Batch("main", entries, steps("c", { "a", "b", "c", "d" }))
+			test.expect(everyone.landed):toEqual({ "a", "b", "d" })
+			test.expect(events[3]):toBe("check a,b since main")
+			test.expect(lines[#lines - 4]):toContain("no lane is attributed, so bisecting a, b then c, d")
+			events = {}
+			local flaked = false
+			local interaction = steps("none", { "a" })
+			interaction.check = function(_tip, lanes, from)
+				table.insert(events, ("check %s since %s"):format(table.concat(lanes, ","), from))
+				if #lanes > 1 and not flaked then
+					flaked = true
+					error("Shard ui failed: exit 1", 0)
+				end
+			end
+			local passed = Batch("main", { { name = "a" }, { name = "b" } }, interaction)
+			test.expect(passed.landed):toEqual({ "a", "b" })
+			test.expect(passed.tips):toEqual({ a = "main+a", b = "main+a+b" })
+			test.expect(events):toEqual({
+				"check a,b since main",
+				"attribute a,b",
+				"check a since main",
+				"publish main+a",
+				"LANDED a",
+				"check b since main+a",
+				"publish main+a+b",
+				"LANDED b",
+			})
 		end)
 		test.it("takes at most maxBatch queued entries and leaves the rest for the next batch", function()
 			Temporary.run(Temporary.root(), "max-batch", function(dir)
@@ -450,9 +583,8 @@ return function(suite: Verify.Harness)
 				)
 				test.expect(outcome.landed):toEqual({ "good", "also" })
 				test.expect(outcome.failed.bad):toContain("test reject != reject")
-				test.expect(table.concat(checked, " ")):toBe(
-					"good shared bad also reject good shared good shared bad also reject good shared bad reject good shared also"
-				)
+				test.expect(table.concat(checked, " "))
+					:toBe("good shared bad also reject bad shared reject good shared also")
 				test.expect(releases):toEqual({ "Clearer errors" })
 				test.expect(git(origin, "rev-parse", "main")):toBe(outcome.tip)
 				test.expect(fs.exists(trees .. "/good")):toBeFalsy()
@@ -571,7 +703,7 @@ return function(suite: Verify.Harness)
 						end,
 					})
 					test.expect(outcome.landed):toEqual({ "ui" })
-					test.expect(outcome.failed.core):toContain("ui,core,deep")
+					test.expect(outcome.failed.core):toContain("core,deep,ui")
 					test.expect(asked[1]):toBe("core,ui")
 					test.expect(merged[1]):toBe("ui,core,deep")
 					test.expect(table.find(merged, "ui")):toBeTruthy()
@@ -580,6 +712,122 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+		test.it("streams each step and result line and rechecks only the groups the remaining lanes impact", function()
+			Temporary.run(Temporary.root(), "streamed-landing", function(home)
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				local origin, repo, trees = home .. "/origin.git", home .. "/repo", home .. "/trees"
+				git(home, "init", "-q", "--bare", "-b", "main", origin)
+				git(home, "clone", "-q", origin, repo)
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				fs.writeStringToFile(repo .. "/base", "base\n")
+				git(repo, "add", ".")
+				git(repo, "commit", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				for _, name in { "a", "b" } do
+					git(repo, "worktree", "add", "-q", "-b", "work/" .. name, trees .. "/" .. name, "main")
+					fs.writeStringToFile(trees .. "/" .. name .. "/" .. name, name .. "\n")
+					git(trees .. "/" .. name, "add", ".")
+					git(trees .. "/" .. name, "commit", "-qm", name)
+				end
+				local written: { string } = {}
+				local quiet: Peers.Source = {
+					processes = function()
+						return {}
+					end,
+					pause = function()
+						return nil
+					end,
+				}
+				local commands: Peers.Commands = {
+					run = function(argv, cwd)
+						if argv[1] == "/bin/sh" then
+							table.insert(written, "group " .. argv[4])
+						end
+						local result = process.run(argv, { cwd = cwd })
+						return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					end,
+					releaseRunning = function()
+						return false
+					end,
+					waitForPoll = function() end,
+				}
+				local policy: Landing.Policy = {
+					groups = {
+						rules = {},
+						named = function(_, lane)
+							return if lane == "a" then { "a", "flaky" } else { lane }
+						end,
+						command = function(group)
+							return {
+								"/bin/sh",
+								"-c",
+								'test "$0" != flaky || test -f ../flaked || { touch ../flaked; echo "Shard flaky failed: exit 1"; exit 1; }',
+								group,
+							}
+						end,
+					},
+					progress = function(line)
+						table.insert(written, line)
+					end,
+					config = function(_, lane)
+						return {
+							repo = repo,
+							worktree = trees .. "/" .. lane,
+							branch = "work/" .. lane,
+							main = "main",
+							remote = "origin",
+							setup = { "true" },
+							check = { "true" },
+							release = { "git", "merge", "--ff-only" },
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return home .. "/land.lock"
+					end,
+					queue = function()
+						return home .. "/queue"
+					end,
+					commands = function()
+						return commands
+					end,
+					peers = function()
+						return quiet
+					end,
+				}
+				local ok, message = Landing.command(policy, home, { "land", "--", "a", "", "b", "" })
+				test.expect(ok):toBe(true)
+				local groups: { string } = {}
+				local landedA, ranB, landedB = 0, 0, 0
+				for index, line in written do
+					local group = line:match("^group (%S+)$")
+					if group then
+						table.insert(groups, group)
+					end
+					landedA = if line:find("^LANDED a ") then index else landedA
+					ranB = if line == "group b" then index else ranB
+					landedB = if line:find("^LANDED b ") then index else landedB
+				end
+				test.expect(table.concat(groups, " ")):toBe("a flaky a flaky b")
+				test.expect(landedA > 0 and landedA < ranB and ranB < landedB):toBe(true)
+				local text = table.concat(written, "\n")
+				test.expect(text):toContain("failed groups flaky map to a")
+				test.expect(text):toContain("check failed for a, b; suspects a are checked alone before b")
+				test.expect(text:find("%d%d:%d%d:%d%dZ check b at %x+ since %x+")):toBeTruthy()
+				test.expect(text:find("%d%d:%d%d:%d%dZ failed groups flaky: failed shards flaky")):toBeTruthy()
+				local tipA = assert(message:match("LANDED a (%x+)"))
+				local tipB = assert(message:match("LANDED b (%x+)"))
+				test.expect(tipA ~= tipB):toBe(true)
+				test.expect(git(origin, "rev-parse", "main")):toBe(tipB)
+				test.expect(git(origin, "rev-parse", "main~1")):toBe(tipA)
+				return true
+			end)
+		end)
 		test.it("drops only ignored evidence from the index and refuses mixed conflicts before writing", function()
 			Temporary.run(Temporary.root(), "evidence", function(dir)
 				local function run(argv: { string }): process.ProcessResult
@@ -765,6 +1013,7 @@ return function(suite: Verify.Harness)
 					markers = function(repo)
 						return { claimed = repo .. "/doing", landing = repo .. "/landing" }
 					end,
+					progress = function() end,
 				}
 				local function enqueue(lane: string): (boolean, string)
 					return Landing.command(policy, dir, { "land", "enqueue", lane })
@@ -859,9 +1108,14 @@ return function(suite: Verify.Harness)
 						return quiet
 					end,
 				}
+				local written: { string } = {}
+				policy.progress = function(line)
+					table.insert(written, line)
+				end
 				local ok, message = Landing.command(policy, dir, { "land", "broken" })
 				test.expect(ok):toBe(false)
 				test.expect(message):toContain("FAIL broken: failed shards home-tools; failed cases the failing case; ")
+				test.expect(written):toEqual({ message })
 				local log = assert(message:match("full output in (%S+)"))
 				test.expect(fs.readFileToString(log)):toContain(output)
 				test.expect(fs.readFileToString(log)):toContain("waiting for slots")

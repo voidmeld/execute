@@ -9,10 +9,12 @@ local Markers = require("./lane-markers")
 local Peers = require("./lane-peers")
 local Reports = require("./lane-reports")
 local fs = require("@std/fs")
+local io = require("@std/io")
 local json = require("@std/json")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
+export type Decision = Batch.Decision
 export type Policy = {
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
@@ -20,7 +22,9 @@ export type Policy = {
 		command: (group: string) -> { string },
 		impacted: ((worktree: string, paths: { string }) -> { string })?,
 		commands: ((groups: { string }) -> { { string } })?,
+		failed: ((detail: string) -> { string })?,
 	}?,
+	progress: ((line: string) -> ())?,
 	config: (string, string, string?) -> Lanes.Landing,
 	lock: (string) -> string,
 	queue: (string) -> string,
@@ -101,15 +105,34 @@ local function retire(run: ({ string }, string) -> string, config: Lanes.Landing
 	end
 end
 
+local function failedDecision(name: string, failure: string): Decision
+	return { name = name, failure = failure }
+end
+
+local function short(commit: string): string
+	return commit:sub(1, 12)
+end
+
+local function brief(detail: string): string
+	local line = Failure.summary(detail, nil)
+	return if #line <= 400 then line else line:sub(1, 397) .. "..."
+end
+
 local function landBatch(
 	policy: Policy,
 	home: string,
 	entries: { Entry },
 	host: Peers.Commands,
 	peers: Peers.Source,
-	injected: boolean
+	injected: boolean,
+	decided: ((Decision) -> ())?
 ): Outcome
 	local first = policy.config(home, entries[1].name)
+	local function progress(line: string)
+		if policy.progress then
+			policy.progress(line)
+		end
+	end
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
 		local detail = if result.stderr == ""
@@ -143,6 +166,13 @@ local function landBatch(
 	local repoDir = run(commonDir, first.repo)
 	run({ "git", "fetch", "--no-tags", "--", first.remote, "refs/heads/" .. first.main }, first.repo)
 	local base = run({ "git", "rev-parse", "--verify", "FETCH_HEAD^{commit}" }, first.repo)
+	local queued: { string } = {}
+	for _, entry in entries do
+		if not table.find(queued, entry.name) then
+			table.insert(queued, entry.name)
+		end
+	end
+	progress(("landing %s onto %s %s"):format(table.concat(queued, ", "), first.main, short(base)))
 
 	local function apply(name: string, tip: string): string
 		local lane = lanes[name]
@@ -163,57 +193,136 @@ local function landBatch(
 		lane.upstream = tip
 		lane.head = clean(lane.config)
 		holders[lane.head] = name
+		progress(("rebased %s onto %s as %s"):format(name, short(tip), short(lane.head)))
 		return lane.head
 	end
 
-	local function check(tip: string, included: { string })
+	local function changed(from: string, tip: string, worktree: string): { string }
+		local paths: { string } = {}
+		for path in run({ "git", "diff", "--no-renames", "--name-only", "-z", from, tip }, worktree):gmatch("[^%z]+") do
+			table.insert(paths, path)
+		end
+		return paths
+	end
+
+	local function selectGroups(names: { string }, paths: { string }, worktree: string): { string }
+		local groups = assert(policy.groups)
+		local selected: { string } = {}
+		local function add(found: { string })
+			for _, name in found do
+				if not table.find(selected, name) then
+					table.insert(selected, name)
+				end
+			end
+		end
+		for _, name in names do
+			add(groups.named(first.repo, name))
+		end
+		for _, rule in groups.rules do
+			for _, path in paths do
+				if path:match(rule.pattern) then
+					add(rule.groups)
+					break
+				end
+			end
+		end
+		if groups.impacted then
+			add(groups.impacted(worktree, paths))
+		end
+		return selected
+	end
+
+	local function step(label: string, argv: { string }, cwd: string)
+		progress(("run %s: %s"):format(label, table.concat(argv, " ")))
+		local ok, problem = pcall(run, argv, cwd)
+		if not ok then
+			progress(("failed %s: %s"):format(label, brief(tostring(problem))))
+			error(problem, 0)
+		end
+		progress("passed " .. label)
+	end
+
+	local failing: { string }? = nil
+	local function check(tip: string, included: { string }, from: string)
+		failing = nil
 		local lane = lanes[assert(holders[tip])].config
-		run(first.setup, lane.worktree)
+		progress(("check %s at %s since %s"):format(table.concat(included, ", "), short(tip), short(from)))
+		step("setup", first.setup, lane.worktree)
 		assert(clean(lane) == tip, "setup changed the batch commit")
-		run(first.check, lane.worktree)
+		step("check", first.check, lane.worktree)
 		local groups = policy.groups
 		if groups then
-			local selected: { string } = {}
-			local function add(names: { string })
-				for _, name in names do
-					if not table.find(selected, name) then
-						table.insert(selected, name)
-					end
-				end
-			end
-			for _, name in included do
-				add(groups.named(first.repo, name))
-			end
-			local paths: { string } = {}
-			for path in
-				run({ "git", "diff", "--no-renames", "--name-only", "-z", base, tip }, lane.worktree):gmatch("[^%z]+")
-			do
-				table.insert(paths, path)
-			end
-			for _, rule in groups.rules do
-				for _, path in paths do
-					if path:match(rule.pattern) then
-						add(rule.groups)
-						break
-					end
-				end
-			end
-			if groups.impacted then
-				add(groups.impacted(lane.worktree, paths))
-			end
+			local selected = selectGroups(included, changed(from, tip, lane.worktree), lane.worktree)
+			progress("groups " .. (if #selected > 0 then table.concat(selected, ", ") else "none"))
 			local commands: { { string } } = {}
+			local covers: { { string } } = {}
 			if groups.commands then
 				commands = groups.commands(selected)
+				for _ in commands do
+					table.insert(covers, selected)
+				end
 			else
 				for _, name in selected do
 					table.insert(commands, groups.command(name))
+					table.insert(covers, { name })
 				end
 			end
-			for _, command in commands do
-				run(command, lane.worktree)
+			for index, command in commands do
+				local covered = covers[index]
+				local ok, problem = pcall(step, "groups " .. table.concat(covered, ", "), command, lane.worktree)
+				if not ok then
+					failing = covered
+					error(problem, 0)
+				end
 			end
 		end
 		assert(clean(lane) == tip, "check changed the batch commit")
+	end
+
+	local laneGroups: { [string]: { string } } = {}
+	local function groupsOf(name: string): { string }
+		local lane = lanes[name]
+		local found = laneGroups[lane.head]
+		if not found then
+			local worktree = lane.config.worktree
+			found = selectGroups({ name }, changed(lane.upstream, lane.head, worktree), worktree)
+			laneGroups[lane.head] = found
+		end
+		return found
+	end
+
+	local function suspects(problem: string, included: { string }): { string }
+		local groups = policy.groups
+		local covered = failing
+		if not groups or not covered then
+			return {}
+		end
+		local reported = if groups.failed then groups.failed(problem) else Failure.names(problem).shards
+		local broken: { string } = {}
+		for _, name in reported do
+			if table.find(covered, name) and not table.find(broken, name) then
+				table.insert(broken, name)
+			end
+		end
+		if #broken == 0 then
+			broken = covered
+		end
+		local found: { string } = {}
+		for _, name in included do
+			for _, group in groupsOf(name) do
+				if table.find(broken, group) then
+					table.insert(found, name)
+					break
+				end
+			end
+		end
+		progress(
+			("failed groups %s map to %s"):format(
+				table.concat(broken, ", "),
+				if #found > 0 then table.concat(found, ", ") else "no lane"
+			)
+		)
+		return found
 	end
 
 	local function publish(tip: string, reason: string?): string?
@@ -221,6 +330,7 @@ local function landBatch(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
 			lanes[holders[tip]].config.worktree
 		)
+		progress(("pushed %s to %s"):format(short(tip), first.main))
 		local detached = host.detached
 		if detached then
 			local released, note = pcall(function(): string?
@@ -249,28 +359,60 @@ local function landBatch(
 		return if released then nil else "release held: " .. tostring(problem):gsub("%s+", " ")
 	end
 
-	local outcome = Batch(base, entries, { apply = apply, check = check, publish = publish })
-	for index = #outcome.landed, 1, -1 do
-		local name = outcome.landed[index]
+	local settled: { [string]: string } = {}
+	local function settle(decision: Decision)
+		local name = decision.name
 		local lane = lanes[name]
-		local ok, problem = pcall(retire, run, lane.config, lane.head)
-		if not ok then
-			table.remove(outcome.landed, index)
-			outcome.failed[name] = "Pushed " .. outcome.tip .. ". " .. tostring(problem)
-		end
-	end
-	for name, detail in outcome.failed do
-		local lane = lanes[name]
-		if lane and not detail:find("^Pushed ") then
-			local ok, problem = pcall(function()
-				if clean(lane.config) ~= lane.original then
-					run({ "git", "reset", "--hard", "--quiet", lane.original }, lane.config.worktree)
+		local failure = decision.failure
+		local tip = decision.tip
+		local detail: string? = nil
+		if failure then
+			detail = failure
+			if lane and not failure:find("^Pushed ") then
+				local ok, problem = pcall(function()
+					if clean(lane.config) ~= lane.original then
+						run({ "git", "reset", "--hard", "--quiet", lane.original }, lane.config.worktree)
+					end
+				end)
+				if not ok then
+					detail = failure .. "\nrestore " .. lane.original .. ": " .. tostring(problem)
+					settled[name] = detail
 				end
-			end)
+			end
+		elseif lane and tip then
+			local ok, problem = pcall(retire, run, lane.config, lane.head)
 			if not ok then
-				outcome.failed[name] = detail .. "\nrestore " .. lane.original .. ": " .. tostring(problem)
+				detail = "Pushed " .. tip .. ". " .. tostring(problem)
+				settled[name] = detail
 			end
 		end
+		local notify = decided
+		if notify then
+			local final = if detail then failedDecision(name, detail) else decision
+			pcall(function()
+				notify(final)
+			end)
+		end
+	end
+
+	local outcome = Batch(base, entries, {
+		apply = apply,
+		check = check,
+		publish = publish,
+		suspects = suspects,
+		decided = settle,
+		progress = progress,
+	})
+	for index = #outcome.landed, 1, -1 do
+		local name = outcome.landed[index]
+		if settled[name] then
+			table.remove(outcome.landed, index)
+			outcome.tips[name] = nil
+			outcome.notes[name] = nil
+		end
+	end
+	for name, detail in settled do
+		outcome.failed[name] = detail
 	end
 	return outcome
 end
@@ -280,7 +422,8 @@ function Land.run(
 	home: string,
 	entries: { Entry },
 	commands: Peers.Commands?,
-	peers: Peers.Source?
+	peers: Peers.Source?,
+	decided: ((Decision) -> ())?
 ): Outcome
 	assert(#entries > 0, "nothing to land")
 	local first = policy.config(home, entries[1].name)
@@ -296,7 +439,8 @@ function Land.run(
 			entries,
 			commands or policy.commands(first),
 			peers or policy.peers(first),
-			commands ~= nil
+			commands ~= nil,
+			decided
 		)
 	end)
 end
@@ -409,29 +553,43 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 	if #entries == 0 then
 		return false, Land.USAGE
 	end
-	local ok, result = pcall(Land.run, policy, home, entries, nil, nil)
+	local write = policy.progress or function(line: string)
+		io.write(line .. "\n")
+	end
+	local stamped = table.clone(policy)
+	stamped.progress = function(line: string)
+		write(os.date("!%H:%M:%SZ ") .. line)
+	end
 	local lines: { string } = {}
 	local reported: { [string]: boolean } = {}
+	local function report(name: string, detail: string?, tip: string?, note: string?)
+		if reported[name] then
+			return
+		end
+		reported[name] = true
+		local line = "LANDED " .. name .. " " .. (tip or "") .. (if note then " " .. note else "")
+		if detail then
+			local configured, config = pcall(function()
+				return policy.config(home, name, nil)
+			end)
+			local log = if configured then Failure.record(policy.queue(config.repo), name, detail) else nil
+			if configured and policy.markers and not detail:find("^Pushed ") then
+				Markers.returned(policy.markers(config.repo), name)
+			end
+			line = "FAIL " .. name .. ": " .. Failure.summary(detail, log)
+		end
+		table.insert(lines, line)
+		write(line)
+	end
+	local ok, result = pcall(Land.run, stamped, home, entries, nil, nil, function(decision: Decision)
+		report(decision.name, decision.failure, decision.tip, decision.note)
+	end)
 	for _, entry in entries do
 		local name = entry.name
-		if not reported[name] then
-			reported[name] = true
-			local detail = if ok then result.failed[name] else tostring(result)
-			if detail then
-				local configured, config = pcall(function()
-					return policy.config(home, name, nil)
-				end)
-				local log = if configured then Failure.record(policy.queue(config.repo), name, detail) else nil
-				if configured and policy.markers and not detail:find("^Pushed ") then
-					Markers.returned(policy.markers(config.repo), name)
-				end
-				table.insert(lines, "FAIL " .. name .. ": " .. Failure.summary(detail, log))
-			elseif ok then
-				table.insert(
-					lines,
-					"LANDED " .. name .. " " .. result.tip .. (if result.held then " " .. result.held else "")
-				)
-			end
+		if ok then
+			report(name, result.failed[name], result.tips[name] or result.tip, result.notes[name])
+		else
+			report(name, tostring(result), nil, nil)
 		end
 	end
 	return ok and next(result.failed) == nil, table.concat(lines, "\n")

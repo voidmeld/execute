@@ -121,30 +121,43 @@ local function drain(
 	end
 	local results = dir .. "/results"
 	local history = Files.readFile(results) or ""
-	local recorded: { [string]: boolean } = {}
-	for id in history:gmatch("([^\t\n]+)\t[^\n]*\n") do
-		recorded[id] = true
+	local recorded: { [string]: string } = {}
+	for id, result in history:gmatch("([^\t\n]+)\t([^\n]*)\n") do
+		recorded[id] = result
+	end
+	local function record(entry: Entry, result: string)
+		local line = result:gsub("%s+", " ")
+		recorded[entry.id] = line
+		history ..= entry.id .. "\t" .. line .. "\n"
+		Files.writeFile(results, history)
+		log(line .. " [" .. entry.id .. "]")
+	end
+	local function conflictedBefore(entry: Entry): boolean
+		for line in history:gmatch("[^\n]+") do
+			local id, name = line:match("^([^\t]+)\tFAIL ([^ ]+) ")
+			if id ~= entry.id and name == entry.lane and rebaseConflict(line) then
+				return true
+			end
+		end
+		return false
 	end
 	local function finish(batch: { Entry }, found: { [string]: string })
 		local conflicted: { string } = {}
 		for _, entry in batch do
 			local path = dir .. "/" .. entry.id
 			if not recorded[entry.id] then
-				recorded[entry.id] = true
 				local interrupted = if fs.exists(path .. ".requeued")
 					then "interrupted landing twice"
 					else "interrupted landing"
-				local result = (
+				record(
+					entry,
 					found[entry.lane]
-					or ("FAIL " .. entry.lane .. " " .. interrupted .. ". Review before enqueuing again.")
-				):gsub("%s+", " ")
-				local first = not LandQueue.conflicted(history, entry.lane)
-				history ..= entry.id .. "\t" .. result .. "\n"
-				Files.writeFile(results, history)
-				log(result .. " [" .. entry.id .. "]")
-				if first and found[entry.lane] and rebaseConflict(result) then
-					table.insert(conflicted, entry.lane)
-				end
+						or ("FAIL " .. entry.lane .. " " .. interrupted .. ". Review before enqueuing again.")
+				)
+			end
+			local result = recorded[entry.id]
+			if found[entry.lane] and result and rebaseConflict(result) and not conflictedBefore(entry) then
+				table.insert(conflicted, entry.lane)
 			end
 			clear(path)
 		end
@@ -170,6 +183,13 @@ local function drain(
 		local leader = dir .. "/" .. running[1].id
 		local pid, started = (Files.readFile(leader .. ".pid") or ""):match("^(%d+)\n(.+)$")
 		if pid and identity(assert(tonumber(pid))) == started then
+			local found = outcomes((Files.readFile(leader .. ".log") or ""):match("^(.*)\n") or "")
+			for _, entry in running do
+				local result = found[entry.lane]
+				if result and not recorded[entry.id] then
+					record(entry, result)
+				end
+			end
 			return
 		end
 		local found = outcomes(Files.readFile(leader .. ".log") or "")
