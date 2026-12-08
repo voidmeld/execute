@@ -43,14 +43,17 @@ end
 
 local function writePending(directory: string, pending: Pending)
 	fs.createDirectory(directory, { makeParents = true })
-	Files.writeFile(directory .. "/pending", json.serialize(pending))
+	Files.writeFile(
+		directory .. "/pending",
+		json.serialize({ lane = pending.lane, tip = pending.tip, reason = pending.reason })
+	)
 end
 
 local function joinReasons(first: string?, second: string?): string?
 	local joined: { string } = {}
 	for _, text in { first or "", second or "" } do
 		for reason in text:gmatch("[^;]+") do
-			local trimmed = reason:match("^%s*(.-)%s*$")
+			local trimmed: string = reason:match("^%s*(.-)%s*$") or ""
 			if trimmed ~= "" and not table.find(joined, trimmed) then
 				table.insert(joined, trimmed)
 			end
