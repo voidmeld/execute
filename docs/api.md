@@ -861,19 +861,32 @@ does one move and returns false when there is no marker or the destination alrea
 
 Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch. `landing.run(policy, home, entries)` fetches
 the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
-conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch is
-split in halves until the failing lanes are isolated; the rest still land. Each verified prefix is pushed as soon
-as its check passes, so a failure later in the search never delays or undoes an earlier push. Each push whose lanes
-carry reasons is followed by one release with the distinct reasons joined by `; `.
+conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch first
+attributes the failure: with `policy.groups`, the failing groups are mapped to the lanes whose brief or changed
+paths select them. Those suspects are checked alone first, then the other lanes are checked and landed as one group.
+When no lane, or every lane, is attributed, the batch is split in halves until the failing lanes are isolated; the rest
+still land. Each verified prefix is pushed as soon as its check passes, so a failure later in the search never delays
+or undoes an earlier push. Each push whose lanes carry reasons is followed by one release with the distinct reasons joined by `; `.
 Once a push succeeds its lanes have landed, even when its release then fails: each lane's `LANDED`
-line ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
-Landed worktrees and branches are removed after release. Failed lanes are reset to their reviewed commits.
+line names the tip it landed at and ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
+A landed lane's worktree and branch are removed as soon as its push and release step finish. A failed lane is reset to its
+reviewed commit as soon as it fails.
 `land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` runs once per verified prefix and raises
 when that prefix did not land, failing only its lanes and returns the note when the push landed but the release held; the outcome carries it as `held`.
+The outcome's `tips` and `notes` carry each landed lane's tip and note. Optional `steps.suspects(problem, lanes)` returns the lanes a failed
+check is attributed to, `steps.decided(decision)` receives `{ name, tip?, note?, failure? }` the moment each lane is decided,
+and `steps.progress(line)` receives each attribution or split decision.
 
-The standard host starts the batch detached and returns to helper dispatch. Later ticks compare its PID
-and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
-enqueued during a landing form the next batch. A launcher may instead return the landing output as a string.
+`landing.command` writes its progress as it happens: one line per rebase, setup, check and group command with the lanes
+it covers, then `passed` or `failed` with the failing shards and cases, each prefixed with a UTC time. Each lane's
+`LANDED` or `FAIL` line is written the moment that lane is decided, not when the batch ends. The lines go to standard
+output, which the standard host sends to the batch log; set `policy.progress(line)` to send them elsewhere.
+`landing.run` accepts an optional sixth `decided(decision)` argument with the same contract.
+
+The standard host starts the batch detached and returns to helper dispatch. Each later tick records, in the
+`results` ledger, every `LANDED` or `FAIL` line the running batch has already written to its log, and compares its PID
+and start identity to record the rest once it ends. A lane whose rebase conflicted is restacked after the batch ends.
+Entries enqueued during a landing form the next batch. A launcher may instead return the landing output as a string.
 Supply an optional fifth `identity(pid)` argument to `drain` for a custom process host. Failed or
 interrupted entries remain in the results ledger for review.
 A failed lane's `FAIL` line names the failing shards and cases first, then `full output in <path>`: the whole check output is kept under `<queue>/failures/` and the line stays short (`land-failure`). `land-queue.held(dir)` identifies queued,
@@ -907,16 +920,22 @@ Other evidence files remain available for review. Other conflicts abort the reba
 The check callback can validate a complete result.
 
 Batch landings may set `policy.groups = { rules, named, command }`. After the standard check, Execute
-collects `named(repo, lane)` for every lane present on the candidate tip. Each rule is
+collects `named(repo, lane)` for every lane the candidate adds to the last verified tip: the fetched trunk, or the
+tip this batch last pushed. Each rule is
 `{ pattern = "^src/ui/", groups = { "layout", "input" } }`. Its Luau pattern matches repository-relative
-paths changed between the fetched base and the candidate, including both sides of a rename. Execute runs
-`command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
-then rule order. A failure enters the usual batch split. Each retry selects groups for its own tip.
+paths changed between that verified tip and the candidate, including both sides of a rename. Lanes already pushed
+were checked on their own tip, so a retry after a partial landing runs only the groups the remaining lanes select.
+Execute runs `command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
+then rule order. A failure enters attribution, then the usual batch split. Each retry selects groups for its own tip.
+A failed group is the one its `command(group)` ran; with merged `commands`, it is each selected group that
+`groups.failed(detail)` names in the failed output, by default the `Shard <name> failed:` lines (`land-failure`), or
+every selected group when none is named. A failure outside the group commands is not attributed.
 Set `groups.impacted(worktree, paths)` to add the groups a change can affect, for example from
 [impacted groups](#impacted-groups). Execute calls it with the candidate worktree and the changed paths, and adds its
 names after the rule groups. Set `groups.commands(names)` to return the argument vectors for the whole selection, such as
 one command that runs every selected group in parallel. Without it, Execute runs `command(group)` once per group.
-Custom batch drivers receive the included lane names as the second argument to `steps.check`.
+Custom batch drivers receive the lanes the candidate adds as the second argument to `steps.check` and the verified
+tip it builds on as the third.
 
 Build `landing.Policy` from these five functions.
 
