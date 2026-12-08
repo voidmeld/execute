@@ -5,6 +5,7 @@ local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
+local Markers = require("./lane-markers")
 local Peers = require("./lane-peers")
 local Reports = require("./lane-reports")
 local fs = require("@std/fs")
@@ -26,6 +27,7 @@ export type Policy = {
 	commands: (Lanes.Landing) -> Peers.Commands,
 	peers: (Lanes.Landing) -> Peers.Source,
 	report: ((repo: string, lane: string) -> string?)?,
+	markers: ((repo: string) -> Markers.Directories)?,
 }
 
 type Pending = { lane: string, tip: string, reason: string }
@@ -388,7 +390,11 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if problem then
 				error(problem, 0)
 			end
-			return "QUEUED " .. LandQueue.enqueue(policy.queue(repo), lane, reason)
+			local queued = "QUEUED " .. LandQueue.enqueue(policy.queue(repo), lane, reason)
+			if policy.markers then
+				Markers.queued(policy.markers(repo), lane)
+			end
+			return queued
 		end)
 		return ok, if ok then result else "FAIL " .. tostring(lane or action) .. ": " .. tostring(result)
 	end
@@ -416,6 +422,9 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 					return policy.config(home, name, nil)
 				end)
 				local log = if configured then Failure.record(policy.queue(config.repo), name, detail) else nil
+				if configured and policy.markers and not detail:find("^Pushed ") then
+					Markers.returned(policy.markers(config.repo), name)
+				end
 				table.insert(lines, "FAIL " .. name .. ": " .. Failure.summary(detail, log))
 			elseif ok then
 				table.insert(

@@ -40,7 +40,7 @@ pull request. A changed specification must run through Verify.
 | worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |
 | open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
-| Landing | [landing](../tools/lib/landing.luau) | [landing spec](../tools/landing.verify.luau) |
+| Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
 | Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
 | Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau) |
 | Storage | [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau) |
