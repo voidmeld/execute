@@ -675,6 +675,41 @@ return function(suite: Verify.Harness)
 				test.expect(peer.pid == 4 or peer.pid == 6):toBeTruthy()
 			end
 		end)
+		test.it("pauses configured workers in a lane worktree whatever session started them", function()
+			local policy: Peers.Policy = { helpers = { "^helper " }, resources = {}, workers = { "^lute " } }
+			local source = Peers.source(policy, "/work", 3, function()
+				return "3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
+					.. "10 1 S Fri Nov 27 01:02:03 2026 session\n"
+					.. "11 10 S Fri Nov 27 01:02:03 2026 lute checks\n"
+					.. "12 10 S Fri Nov 27 01:02:03 2026 lute elsewhere\n"
+					.. "13 11 S Fri Nov 27 01:02:03 2026 git status\n"
+					.. "14 3 S Fri Nov 27 01:02:03 2026 lute own check\n"
+			end, function(pid)
+				return if pid == 12 then "/home" else "/work/a"
+			end, function()
+				return nil, nil
+			end, function()
+				error("unexpected signal")
+			end)
+			test.expect(source.helpers()):toEqual({})
+			local paused: { number } = {}
+			for _, peer in source.processes() do
+				table.insert(paused, peer.pid)
+			end
+			table.sort(paused)
+			test.expect(paused):toEqual({ 11, 13 })
+			policy.workers = nil
+			test.expect(#Peers.source(policy, "/work", 3, function()
+				return "3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
+					.. "11 1 S Fri Nov 27 01:02:03 2026 lute checks\n"
+			end, function()
+				return "/work/a"
+			end, function()
+				return nil, nil
+			end, function()
+				error("unexpected signal")
+			end).processes()):toBe(0)
+		end)
 		test.it("resumes acquired peers in reverse order after a failed check", function()
 			local order: { number } = {}
 			local ok = pcall(function()

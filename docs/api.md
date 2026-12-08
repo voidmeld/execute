@@ -902,6 +902,9 @@ Build `landing.Policy` from these five functions.
 
 `lane-peers.real(policy, worktrees)` inventories matching helpers and configured resource processes.
 Supply process patterns for resources owned by the operation and helpers under the worktree root.
+Set `workers` to command patterns, such as the check runner, to also pause any matching process whose working
+directory is a lane worktree, whatever started it, for example a worker running inside another session. Workers are
+paused with their child processes but do not mark a lane live in `helpers()`.
 `withPaused` takes an owned inventory, catches newcomers during a check and resumes only acquired
 processes on exit. A child release command wraps its check with `shipGuard` when `EXECUTE_CHECK_WINDOW`
 is set so packaging, publishing and waiting can proceed with peers running.
