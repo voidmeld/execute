@@ -583,6 +583,35 @@ so deleting a required file selects the group. Other requires are ignored. Each 
 
 `requires` returns the string arguments of `require` calls in source order.
 
+## Check reuse
+
+Three small modules let a check runner skip work that already passed. Your code supplies `git(args)`, which returns
+whether the command succeeded and its standard output, and a `Store` with `read(path)`, `write(path, text)` (creating
+parent directories), `list(directory)` returning `{ name, directory, modified }` entries (empty when missing) and
+`remove(path)` (recursive). Group, unit and tree names must be plain names, so a record path never leaves its root.
+
+`config-source.new(read)` builds an [impacted groups](#impacted-groups) `Source` for a project whose `.config.luau`
+lists require aliases. It reads each path at most once, remembers missing ones, and drops aliases that start with `~`.
+`config-source.aliases(text)` parses the aliases alone.
+
+`pass-records` reuses a whole group. `key(git, fresh)` is the tree id of a clean checkout, or nil when the checkout has
+changes or `fresh` is set. Pass `records = { store, root, keepSeconds }`. `hit(records, key, group, runtime)` is true
+only when the same group passed on the same tree with the same runtime string, and `record` stores a pass.
+`prune(records, now)` removes tree records older than `keepSeconds` and leaves other directories under `root`.
+
+`unit-reuse` reuses one unit of a group, such as one scenario, after the tree changed. `commit(git, fresh, runtime)` is
+the head commit of a clean top-level checkout. `tree(source, kind, tracked, vendored?)` describes the checkout.
+Its `kind`, from `kind(top, probe)`, reports `file` or `dir` for paths under the listed top-level names. `tracked`
+comes from `tracked(git)`. `vendored = { prefix, pins }` makes a vendored file depend on the pin files, not its text.
+`dependencies(entries, tree)` collects a unit's entries, their require closure, the repository files and directories
+named in quoted literals, and the untracked generated files the closure reads. `plan(lookup)` takes `records` (with
+`keep`), `group`, `runtime`, `commit`, `rows`, `tree`, `git` and `hash`. It returns, per row
+`{ unit, entries, fixture? }`, the recorded commit to reuse in `skips`, the first changed dependency in `causes`, and
+the `stamps` to record after a pass. A unit is reused when a record with the same runtime and generated-file hashes
+(`hash(git, read, masks, inline)`) exists at a commit since which none of its dependencies changed. Rows that share a
+`fixture` run together or not at all. After a pass, `record(records, group, unit, commit, stamp, now)` keeps the newest
+`keep` records per unit within `keepSeconds`.
+
 ## Silent fallbacks
 
 The check looks for three ways Luau code can silently substitute a value or ignore a result.
