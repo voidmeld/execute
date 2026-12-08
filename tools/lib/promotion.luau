@@ -16,6 +16,7 @@ export type Sequence = {
 	dirty: () -> boolean,
 	head: () -> string,
 	remote: () -> (string?, string?),
+	contains: ((ancestor: string, descendant: string) -> boolean)?,
 	stage: (channel: string) -> Outcome,
 	published: (channel: string) -> boolean,
 	admit: ((channel: string) -> string?)?,
@@ -48,6 +49,25 @@ export type CheckoutHost = {
 	prune: () -> (),
 }
 export type SourceEntry = { kind: "blob" | "missing" | "other", bytes: string? }
+export type Contains = (ancestor: string, descendant: string) -> boolean
+
+function Promotion.onRemote(source: string, remote: string?, contains: Contains?): boolean
+	return remote == source or (remote ~= nil and contains ~= nil and contains(source, remote))
+end
+
+function Promotion.pinnedRemote(
+	source: string,
+	remote: () -> (string?, string?),
+	contains: Contains?
+): () -> (string?, string?)
+	return function(): (string?, string?)
+		local current, problem = remote()
+		if current == nil then
+			return nil, problem
+		end
+		return if Promotion.onRemote(source, current, contains) then source else current, nil
+	end
+end
 
 function Promotion.sequence(spec: Sequence): Outcome
 	local lines: { string } = {}
@@ -64,7 +84,7 @@ function Promotion.sequence(spec: Sequence): Outcome
 	for _, channel in spec.channels do
 		spec.log("ship: sequence START source-check " .. channel .. " source=" .. spec.source)
 		local remote, problem = spec.remote()
-		if spec.head() ~= spec.source or spec.dirty() or remote ~= spec.source then
+		if spec.head() ~= spec.source or spec.dirty() or not Promotion.onRemote(spec.source, remote, spec.contains) then
 			return held(channel, "sequence_source_changed", problem or spec.source)
 		end
 		local refusal = if spec.admit then spec.admit(channel) else nil
