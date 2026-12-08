@@ -5,6 +5,16 @@ local Failure = {}
 
 local MAX_CASES = 4
 
+local function caseOf(line: string): string?
+	return line:match("^%s*✗ (.-) %(%d[%d%.]*ms%)%s*$")
+end
+
+local function listed(cases: { string }): string
+	local shown = table.move(cases, 1, math.min(#cases, MAX_CASES), 1, {})
+	local more = if #cases > MAX_CASES then (" and %d more"):format(#cases - MAX_CASES) else ""
+	return table.concat(shown, " | ") .. more
+end
+
 function Failure.names(detail: string): { shards: { string }, cases: { string } }
 	local shards: { string } = {}
 	local cases: { string } = {}
@@ -14,12 +24,45 @@ function Failure.names(detail: string): { shards: { string }, cases: { string } 
 		end
 	end
 	for line in detail:gmatch("[^\r\n]+") do
-		local case = line:match("^%s*✗ (.-) %(%d[%d%.]*ms%)%s*$")
+		local case = caseOf(line)
 		if case and not table.find(cases, case) then
 			table.insert(cases, case)
 		end
 	end
 	return { shards = shards, cases = cases }
+end
+
+function Failure.shards(detail: string): { { name: string, reason: string, cases: { string } } }
+	local found: { { name: string, reason: string, cases: { string } } } = {}
+	local pending: { string } = {}
+	for line in detail:gmatch("[^\r\n]+") do
+		local case = caseOf(line)
+		local name, reason = line:match("Shard ([%w_%.%-]+) failed:%s*(.-)%s*$")
+		if case then
+			if not table.find(pending, case) then
+				table.insert(pending, case)
+			end
+		elseif name and reason then
+			table.insert(found, { name = name, reason = reason, cases = pending })
+			pending = {}
+		end
+	end
+	return found
+end
+
+function Failure.shardLines(detail: string): { string }
+	local lines: { string } = {}
+	for _, shard in Failure.shards(detail) do
+		local parts: { string } = {}
+		if shard.reason ~= "" then
+			table.insert(parts, shard.reason)
+		end
+		if #shard.cases > 0 then
+			table.insert(parts, "cases " .. listed(shard.cases))
+		end
+		table.insert(lines, ("failed shard %s: %s"):format(shard.name, table.concat(parts, "; ")))
+	end
+	return lines
 end
 
 function Failure.summary(detail: string, log: string?): string
@@ -29,9 +72,7 @@ function Failure.summary(detail: string, log: string?): string
 		table.insert(parts, "failed shards " .. table.concat(found.shards, ", "))
 	end
 	if #found.cases > 0 then
-		local shown = table.move(found.cases, 1, math.min(#found.cases, MAX_CASES), 1, {})
-		local more = if #found.cases > MAX_CASES then (" and %d more"):format(#found.cases - MAX_CASES) else ""
-		table.insert(parts, "failed cases " .. table.concat(shown, " | ") .. more)
+		table.insert(parts, "failed cases " .. listed(found.cases))
 	end
 	if log then
 		table.insert(parts, "full output in " .. log)
