@@ -21,6 +21,7 @@ return table.freeze({
 	"tools/checklist.verify.luau",
 	"tools/checkout-check.verify.luau",
 	"tools/landing.verify.luau",
+	"tools/lane-markers.verify.luau",
 	"tools/lane-operations.verify.luau",
 	"tools/operator-brief.verify.luau",
 	"tools/operator-process.verify.luau",

@@ -696,7 +696,7 @@ return function(suite: Verify.Harness)
 			test.expect(order):toEqual({ 7, 8, -8, -7 })
 		end)
 
-		test.it("queues a lane only when its report starts with the summary block", function()
+		test.it("queues only a summarized lane and parks its claim marker until landing fails", function()
 			Temporary.run(Temporary.root(), "landing-report", function(dir)
 				local reports: { [string]: string } = {}
 				local policy: Landing.Policy = {
@@ -727,13 +727,21 @@ return function(suite: Verify.Harness)
 					report = function(_, lane)
 						return reports[lane]
 					end,
+					markers = function(repo)
+						return { claimed = repo .. "/doing", landing = repo .. "/landing" }
+					end,
 				}
 				local function enqueue(lane: string): (boolean, string)
 					return Landing.command(policy, dir, { "land", "enqueue", lane })
 				end
+				fs.createDirectory(dir .. "/doing")
+				for _, lane in { "missing", "good" } do
+					fs.writeStringToFile(dir .. "/doing/" .. lane .. ".txt", "brief\n")
+				end
 				local ok, message = enqueue("missing")
 				test.expect(ok):toBe(false)
 				test.expect(message):toContain("FAIL missing: no report")
+				test.expect(fs.exists(dir .. "/doing/missing.txt")):toBe(true)
 				reports.short = "Verdict: ready\nCommits: a1\nWork was done.\n"
 				ok, message = enqueue("short")
 				test.expect(ok):toBe(false)
@@ -743,6 +751,13 @@ return function(suite: Verify.Harness)
 				ok, message = enqueue("good")
 				test.expect(ok):toBe(true)
 				test.expect(message):toContain("QUEUED")
+				test.expect(fs.exists(dir .. "/doing/good.txt")):toBe(false)
+				test.expect(fs.readFileToString(dir .. "/landing/good.txt")):toBe("brief\n")
+				ok, message = Landing.command(policy, dir, { "land", "--", "good", "" })
+				test.expect(ok):toBe(false)
+				test.expect(message):toContain("FAIL good:")
+				test.expect(fs.readFileToString(dir .. "/doing/good.txt")):toBe("brief\n")
+				test.expect(fs.exists(dir .. "/landing/good.txt")):toBe(false)
 				return true
 			end)
 		end)
