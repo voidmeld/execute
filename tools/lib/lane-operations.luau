@@ -46,6 +46,7 @@ export type Policy = {
 	prompt: { skill: string, never: string, neverAddition: string?, headers: { string }? }?,
 	setup: { string }?,
 	restack: { note: string }?,
+	maxBatch: number?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -1525,7 +1526,8 @@ function Queue.run(
 				then function(lane: string)
 					restackAfterConflict(policy, repo, trees, root, lane, deps)
 				end
-				else nil
+				else nil,
+			policy.maxBatch
 		)
 		cycle(policy, repo, trees, root, action, deps)
 	end)

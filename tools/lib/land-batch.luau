@@ -9,6 +9,16 @@ export type Outcome = { tip: string, landed: { string }, failed: { [string]: str
 
 return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	local failed: { [string]: string } = {}
+	local reasonOf: { [string]: string } = {}
+	for _, entry in entries do
+		local reason = entry.reason
+		if reason and reason ~= "" and not reasonOf[entry.name] then
+			reasonOf[entry.name] = reason
+		end
+	end
+	local published = base
+	local landed: { string } = {}
+	local held: string? = nil
 	local function build(tip: string, names: { string }): (string, { string })
 		local applied: { string } = {}
 		for _, name in names do
@@ -22,6 +32,30 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		end
 		return tip, applied
 	end
+	local function publishVerified(tip: string, applied: { string }): boolean
+		local reasons: { string } = {}
+		local seen: { [string]: boolean } = {}
+		for _, name in applied do
+			local reason = reasonOf[name]
+			if reason and not seen[reason] then
+				seen[reason] = true
+				table.insert(reasons, reason)
+			end
+		end
+		local ok, note = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
+		if not ok then
+			for _, name in applied do
+				failed[name] = tostring(note)
+			end
+			return false
+		end
+		published = tip
+		table.move(applied, 1, #applied, #landed + 1, landed)
+		if note then
+			held = note
+		end
+		return true
+	end
 	local function solve(from: string, names: { string }, prefix: { string }): (string, { string })
 		local tip, applied = build(from, names)
 		if #applied == 0 then
@@ -31,7 +65,10 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		table.move(applied, 1, #applied, #included + 1, included)
 		local ok, problem = pcall(steps.check, tip, included)
 		if ok then
-			return tip, applied
+			if publishVerified(tip, applied) then
+				return tip, applied
+			end
+			return from, {}
 		elseif #applied == 1 then
 			failed[applied[1]] = tostring(problem)
 			return from, {}
@@ -52,29 +89,6 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			table.insert(names, entry.name)
 		end
 	end
-	local tip, landed = solve(base, names, {})
-	if #landed == 0 then
-		return { tip = base, landed = landed, failed = failed }
-	end
-	local included: { [string]: boolean } = {}
-	for _, name in landed do
-		included[name] = true
-	end
-	local reasons: { string } = {}
-	local seen: { [string]: boolean } = {}
-	for _, entry in entries do
-		local reason = entry.reason
-		if reason and reason ~= "" and included[entry.name] and not seen[reason] then
-			seen[reason] = true
-			table.insert(reasons, reason)
-		end
-	end
-	local ok, held = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
-	if not ok then
-		for _, name in landed do
-			failed[name] = tostring(held)
-		end
-		return { tip = base, landed = {}, failed = failed }
-	end
-	return { tip = tip, landed = landed, failed = failed, held = held }
+	solve(base, names, {})
+	return { tip = published, landed = landed, failed = failed, held = held }
 end
