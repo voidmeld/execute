@@ -135,11 +135,13 @@ local function landBatch(
 	end
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
-		local detail = if result.stderr == ""
-			then result.stdout
-			elseif result.stdout == "" then result.stderr
-			else result.stdout .. "\n" .. result.stderr
-		assert(result.exitcode == 0, table.concat(argv, " ") .. ": " .. detail)
+		if result.exitcode ~= 0 then
+			local detail = if result.stderr == ""
+				then result.stdout
+				elseif result.stdout == "" then result.stderr
+				else result.stdout .. "\n" .. result.stderr
+			error(table.concat(argv, " ") .. ": " .. detail, 0)
+		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
 	end
 	local function run(argv: { string }, cwd: string): string
@@ -243,6 +245,18 @@ local function landBatch(
 	end
 
 	local failing: { string }? = nil
+	local function failedGroups(detail: string, covered: { string }): { string }
+		local groups = assert(policy.groups)
+		local reported = if groups.failed then groups.failed(detail) else Failure.names(detail).shards
+		local broken: { string } = {}
+		for _, name in reported do
+			if table.find(covered, name) and not table.find(broken, name) then
+				table.insert(broken, name)
+			end
+		end
+		return if #broken > 0 then broken else covered
+	end
+
 	local function check(tip: string, included: { string }, from: string)
 		failing = nil
 		local lane = lanes[assert(holders[tip])].config
@@ -271,7 +285,11 @@ local function landBatch(
 				local covered = covers[index]
 				local ok, problem = pcall(step, "groups " .. table.concat(covered, ", "), command, lane.worktree)
 				if not ok then
-					failing = covered
+					local detail = tostring(problem)
+					failing = failedGroups(detail, covered)
+					for _, line in Failure.shardLines(detail) do
+						progress(line)
+					end
 					error(problem, 0)
 				end
 			end
@@ -291,21 +309,10 @@ local function landBatch(
 		return found
 	end
 
-	local function suspects(problem: string, included: { string }): { string }
-		local groups = policy.groups
-		local covered = failing
-		if not groups or not covered then
+	local function suspects(_: string, included: { string }): { string }
+		local broken = failing
+		if not policy.groups or not broken then
 			return {}
-		end
-		local reported = if groups.failed then groups.failed(problem) else Failure.names(problem).shards
-		local broken: { string } = {}
-		for _, name in reported do
-			if table.find(covered, name) and not table.find(broken, name) then
-				table.insert(broken, name)
-			end
-		end
-		if #broken == 0 then
-			broken = covered
 		end
 		local found: { string } = {}
 		for _, name in included do

@@ -828,6 +828,110 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it("attributes a merged group failure to the lanes of the shard its long output names", function()
+			Temporary.run(Temporary.root(), "shard-attribution", function(home)
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				local origin, repo, trees = home .. "/origin.git", home .. "/repo", home .. "/trees"
+				git(home, "init", "-q", "--bare", "-b", "main", origin)
+				git(home, "clone", "-q", origin, repo)
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				fs.writeStringToFile(repo .. "/base", "base\n")
+				git(repo, "add", ".")
+				git(repo, "commit", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				for _, name in { "a", "b" } do
+					git(repo, "worktree", "add", "-q", "-b", "work/" .. name, trees .. "/" .. name, "main")
+					fs.writeStringToFile(trees .. "/" .. name .. "/" .. name, name .. "\n")
+					git(trees .. "/" .. name, "add", ".")
+					git(trees .. "/" .. name, "commit", "-qm", name)
+				end
+				local script = 'IFS=,; for group in $0; do echo "[$group]"; i=0; while [ $i -lt 40 ]; do '
+					.. 'echo "$group journey $i passed and unchanged"; i=$((i+1)); done; '
+					.. 'if [ "$group" = b ]; then echo "✗ $group journey › keeps the long case name (1.00ms)"; '
+					.. 'echo "    expected the gate"; echo "Shard $group failed: exit 1"; failed=1; fi; done; exit ${failed:-0}'
+				local written: { string } = {}
+				local quiet: Peers.Source = {
+					processes = function()
+						return {}
+					end,
+					pause = function()
+						return nil
+					end,
+				}
+				local commands: Peers.Commands = {
+					run = function(argv, cwd)
+						local result = process.run(argv, { cwd = cwd })
+						return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					end,
+					releaseRunning = function()
+						return false
+					end,
+					waitForPoll = function() end,
+				}
+				local policy: Landing.Policy = {
+					groups = {
+						rules = {},
+						named = function(_, lane)
+							return { lane }
+						end,
+						command = function()
+							error("merged commands replace per-group commands")
+						end,
+						commands = function(groups)
+							return { { "/bin/sh", "-c", script, table.concat(groups, ",") } }
+						end,
+					},
+					progress = function(line)
+						table.insert(written, line)
+					end,
+					config = function(_, lane)
+						return {
+							repo = repo,
+							worktree = trees .. "/" .. lane,
+							branch = "work/" .. lane,
+							main = "main",
+							remote = "origin",
+							setup = { "true" },
+							check = { "true" },
+							release = { "git", "merge", "--ff-only" },
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return home .. "/land.lock"
+					end,
+					queue = function()
+						return home .. "/queue"
+					end,
+					commands = function()
+						return commands
+					end,
+					peers = function()
+						return quiet
+					end,
+				}
+				local ok, message = Landing.command(policy, home, { "land", "--", "a", "", "b", "" })
+				test.expect(ok):toBe(false)
+				local text = table.concat(written, "\n")
+				test.expect(text):toContain("failed groups b map to b")
+				test.expect(text):toContain("check failed for a, b; suspects b are checked alone before a")
+				test.expect(text):toContain("failed shard b: exit 1; cases b journey › keeps the long case name")
+				test.expect(text:find("no lane is attributed", 1, true)):toBe(nil)
+				test.expect(message)
+					:toContain("FAIL b: failed shards b; failed cases b journey › keeps the long case name")
+				local log = assert(message:match("full output in (%S+)"))
+				local recorded = fs.readFileToString(log)
+				test.expect(recorded):toContain("[b]\nb journey 0 passed and unchanged")
+				test.expect(recorded):toContain("    expected the gate\nShard b failed: exit 1")
+				test.expect(git(origin, "show", "main:a")):toBe("a")
+				return true
+			end)
+		end)
 		test.it("drops only ignored evidence from the index and refuses mixed conflicts before writing", function()
 			Temporary.run(Temporary.root(), "evidence", function(dir)
 				local function run(argv: { string }): process.ProcessResult
@@ -1062,6 +1166,22 @@ return function(suite: Verify.Harness)
 				many ..= ("✗ case %d (1.00ms)\n"):format(index)
 			end
 			test.expect(Failure.summary(many, nil)):toBe("failed cases case 1 | case 2 | case 3 | case 4 and 2 more")
+		end)
+		test.it("names each failing shard with the cases printed before its failure line", function()
+			local many = "[c]\n"
+			for index = 1, 6 do
+				many ..= ("✗ case %d (1.00ms)\n"):format(index)
+			end
+			local detail = "lute guardrails --shards a,b,c,d: [a]\n✗ first case (1.25ms)\n  expected 1\n"
+				.. "✗ first case (1.00ms)\nShard a failed: exit 1\n[d]\npassed shard d (3/3)\nShard b failed: timed out\n"
+				.. many
+				.. "Shard c failed: exit 1\n"
+			test.expect(Failure.shardLines(detail)):toEqual({
+				"failed shard a: exit 1; cases first case",
+				"failed shard b: timed out",
+				"failed shard c: exit 1; cases case 1 | case 2 | case 3 | case 4 and 2 more",
+			})
+			test.expect(Failure.shardLines("rebase conflict in x")):toEqual({})
 		end)
 		test.it("keeps the full failed output in a log the result line names", function()
 			Temporary.run(Temporary.root(), "failure-log", function(dir)

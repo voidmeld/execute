@@ -878,7 +878,9 @@ check is attributed to, `steps.decided(decision)` receives `{ name, tip?, note?,
 and `steps.progress(line)` receives each attribution or split decision.
 
 `landing.command` writes its progress as it happens: one line per rebase, setup, check and group command with the lanes
-it covers, then `passed` or `failed` with the failing shards and cases, each prefixed with a UTC time. Each lane's
+it covers, then `passed` or `failed` with the failing shards and cases, each prefixed with a UTC time. A failed group
+command is followed by one `failed shard <name>: <reason>; cases <case> | ...` line for each `Shard <name> failed:`
+line in its complete output, naming in full up to four `✗` cases printed before that line. Each lane's
 `LANDED` or `FAIL` line is written the moment that lane is decided, not when the batch ends. The lines go to standard
 output, which the standard host sends to the batch log; set `policy.progress(line)` to send them elsewhere.
 `landing.run` accepts an optional sixth `decided(decision)` argument with the same contract.
@@ -927,9 +929,10 @@ paths changed between that verified tip and the candidate, including both sides 
 were checked on their own tip, so a retry after a partial landing runs only the groups the remaining lanes select.
 Execute runs `command(group)` as an argument vector in the candidate worktree once per selected group, in brief order
 then rule order. A failure enters attribution, then the usual batch split. Each retry selects groups for its own tip.
-A failed group is the one its `command(group)` ran; with merged `commands`, it is each selected group that
-`groups.failed(detail)` names in the failed output, by default the `Shard <name> failed:` lines (`land-failure`), or
-every selected group when none is named. A failure outside the group commands is not attributed.
+A failed group is the one its `command(group)` ran. With merged `commands`, it is each selected group that
+`groups.failed(detail)` names in the command's complete output, by default the `Shard <name> failed:` lines
+(`land-failure`), or every selected group when none is named. The group step records these failed groups as the
+command fails, and attribution maps only them to lanes. A failure outside the group commands is not attributed.
 Set `groups.impacted(worktree, paths)` to add the groups a change can affect, for example from
 [impacted groups](#impacted-groups). Execute calls it with the candidate worktree and the changed paths, and adds its
 names after the rule groups. Set `groups.commands(names)` to return the argument vectors for the whole selection, such as
