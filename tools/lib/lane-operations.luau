@@ -1124,14 +1124,10 @@ local function cycle(
 		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
 		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. claim, "--", tree, policy.main }
 		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
-		if policy.setup then
-			deps.run(policy.setup, tree)
-		end
 		fs.createDirectory(directory, { makeParents = true })
 		local claimed = directory .. "/" .. claim .. ".txt"
 		fs.move(root .. "/queue/" .. claim .. ".txt", claimed)
 		Files.writeFile(claimed, fs.readFileToString(claimed))
-		deps.print("CLAIMED " .. claim)
 		return
 	end
 	local waiting: { string } = {}
@@ -1482,7 +1478,51 @@ function Queue.run(
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
-	fs.createDirectory(lock)
+	local function drainLandings(restack: ((lane: string) -> ())?)
+		local revision = deps.revision
+		LandQueue.drain(
+			root .. "/land-queue",
+			repo,
+			deps.land,
+			deps.print,
+			deps.identity,
+			if revision
+				then function(lane: string): string?
+					return revision(repo, "refs/heads/" .. policy.branchPrefix .. lane)
+				end
+				else nil,
+			restack,
+			policy.maxBatch
+		)
+	end
+	local acquired, refusal = pcall(function()
+		fs.createDirectory(lock)
+	end)
+	if not acquired then
+		if not fs.exists(lock) then
+			error(refusal, 0)
+		end
+		if action == "tick" then
+			drainLandings(if policy.restack
+				then function(lane: string)
+					deps.print(
+						("HELD %s: landing hit a rebase conflict while %s was held; restack it by hand"):format(
+							lane,
+							lock
+						)
+					)
+				end
+				else nil)
+		end
+		error(
+			("%s is held by another tick or claim%s; rerun after it finishes, or remove it if neither is running"):format(
+				lock,
+				if action == "tick" then ", so this tick only started queued landings" else ""
+			),
+			0
+		)
+	end
+	local claimed: string? = nil
 	local ok, problem = pcall(function()
 		if action == "mode" then
 			assert(target == "solo" or target == "hands" or target == "delegated", USAGE)
@@ -1504,31 +1544,18 @@ function Queue.run(
 			local problem = admit(policy, repo, root .. "/queue/" .. name .. ".txt", deps)
 			assert(not problem, problem)
 			cycle(policy, repo, trees, root, action, deps, name)
+			claimed = name
 			return
 		end
 		if action == "continue" then
 			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
 			return
 		end
-		local revision = deps.revision
-		LandQueue.drain(
-			root .. "/land-queue",
-			repo,
-			deps.land,
-			deps.print,
-			deps.identity,
-			if revision
-				then function(lane: string): string?
-					return revision(repo, "refs/heads/" .. policy.branchPrefix .. lane)
-				end
-				else nil,
-			if policy.restack
-				then function(lane: string)
-					restackAfterConflict(policy, repo, trees, root, lane, deps)
-				end
-				else nil,
-			policy.maxBatch
-		)
+		drainLandings(if policy.restack
+			then function(lane: string)
+				restackAfterConflict(policy, repo, trees, root, lane, deps)
+			end
+			else nil)
 		cycle(policy, repo, trees, root, action, deps)
 	end)
 	local starting = Files.readFile(lock .. "/starting")
@@ -1538,6 +1565,25 @@ function Queue.run(
 	fs.removeDirectory(lock)
 	if not ok then
 		error(problem, 0)
+	end
+	if claimed then
+		local tree = trees .. "/" .. claimed
+		local setup = policy.setup
+		if setup then
+			local set, failure = pcall(deps.run, setup, tree)
+			if not set then
+				error(
+					("claimed %s, but setup failed in %s: %s; rerun %s there before starting the worker"):format(
+						claimed,
+						tree,
+						tostring(failure),
+						table.concat(setup, " ")
+					),
+					0
+				)
+			end
+		end
+		deps.print("CLAIMED " .. claimed)
 	end
 end
 
