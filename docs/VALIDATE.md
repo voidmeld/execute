@@ -42,7 +42,7 @@ pull request. A changed specification must run through Verify.
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
 | Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
 | Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
-| Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau) |
+| Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau), [branch age](../tools/lib/branch-age.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau), [branch age spec](../tools/branch-age.verify.luau) |
 | Storage | [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau) |
 | Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
 | Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |
