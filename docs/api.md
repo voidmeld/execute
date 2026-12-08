@@ -842,7 +842,8 @@ The standard host starts the batch detached and returns to helper dispatch. Late
 and start identity before recording each lane's `LANDED` or `FAIL` line in the `results` ledger. Entries
 enqueued during a landing form the next batch. A launcher may instead return the landing output as a string.
 Supply an optional fifth `identity(pid)` argument to `drain` for a custom process host. Failed or
-interrupted entries remain in the results ledger for review. `land-queue.held(dir)` identifies queued,
+interrupted entries remain in the results ledger for review.
+A failed lane's `FAIL` line names the failing shards and cases first, then `full output in <path>`: the whole check output is kept under `<queue>/failures/` and the line stays short (`land-failure`). `land-queue.held(dir)` identifies queued,
 running and failed lanes for hygiene.
 Supply an optional sixth `tip(lane)` argument returning the lane branch's commit, or nil, to recover
 from a landing process that ended without recording a result, for example after a host restart. The
