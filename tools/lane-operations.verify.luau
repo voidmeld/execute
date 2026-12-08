@@ -1414,7 +1414,7 @@ return function(suite: Verify.Harness)
 		end)
 
 		test.it(
-			"claims a lane by creating its worktree, running the setup command and refusing an existing path",
+			"claims a lane under the lock, runs its setup after releasing it and lands while a claim holds it",
 			function()
 				Temporary.run(Temporary.root(), "lane-claim", function(repo)
 					local root = repo .. "/ops"
@@ -1424,9 +1424,12 @@ return function(suite: Verify.Harness)
 					fs.writeStringToFile(root .. "/queue/job.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
 					local commands: { string } = {}
 					local printed: { string } = {}
+					local duringSetup: { string } = {}
+					local landed: { string } = {}
 					local deps: Queue.Deps = {
-						land = function()
-							error("unexpected landing")
+						land = function(_, entries)
+							table.insert(landed, entries[1].name)
+							return "LANDED " .. entries[1].name .. " abc123"
 						end,
 						now = function()
 							return 5000
@@ -1453,6 +1456,17 @@ return function(suite: Verify.Harness)
 							table.insert(commands, table.concat(argv, " ") .. " @ " .. cwd)
 							if argv[1] == "git" then
 								fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							else
+								local name = assert(cwd:match("([^/]+)$"))
+								table.insert(
+									duringSetup,
+									("lock=%s marker=%s printed=%d"):format(
+										tostring(fs.exists(root .. "/tick.lock")),
+										tostring(fs.exists(root .. "/doing/" .. name .. ".txt")),
+										#printed
+									)
+								)
+								assert(name ~= "broken", "setup exited 1")
 							end
 							return ""
 						end,
@@ -1485,8 +1499,26 @@ return function(suite: Verify.Harness)
 							.. repo
 					)
 					test.expect(commands[2]):toBe("lute lute/tools/worker-setup.luau @ " .. trees .. "/job")
+					test.expect(duringSetup[1]):toBe("lock=false marker=true printed=0")
+					test.expect(printed[#printed]):toBe("CLAIMED job")
 					test.expect(fs.exists(root .. "/doing/job.txt")):toBe(true)
 					test.expect(fs.exists(root .. "/queue/job.txt")):toBe(false)
+					fs.writeStringToFile(root .. "/queue/broken.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
+					local set, failure = pcall(Queue.run, policy, "claim", repo, trees, deps, "broken", nil)
+					test.expect(set):toBe(false)
+					test.expect(tostring(failure))
+						:toContain("claimed broken, but setup failed in " .. trees .. "/broken")
+					test.expect(tostring(failure)):toContain("rerun lute lute/tools/worker-setup.luau there")
+					test.expect(fs.exists(root .. "/doing/broken.txt")):toBe(true)
+					test.expect(fs.exists(root .. "/tick.lock")):toBe(false)
+					LandQueue.enqueue(root .. "/land-queue", "ready")
+					fs.createDirectory(root .. "/tick.lock")
+					local ticked, busy = pcall(Queue.run, policy, "tick", repo, trees, deps, nil, nil)
+					test.expect(ticked):toBe(false)
+					test.expect(tostring(busy)):toContain("so this tick only started queued landings")
+					test.expect(landed):toEqual({ "ready" })
+					test.expect(printed[#printed]):toContain("LANDED ready abc123")
+					fs.removeDirectory(root .. "/tick.lock")
 					fs.writeStringToFile(root .. "/queue/again.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
 					fs.createDirectory(trees .. "/again", { makeParents = true })
 					local ok, problem = pcall(Queue.run, policy, "claim", repo, trees, deps, "again", nil)
