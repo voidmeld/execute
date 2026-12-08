@@ -1114,6 +1114,21 @@ It lists a lane stacked on another lane's branch, even when that parent has not 
 The product configures the state directory, marker directory, branch prefix, trunk and the text of each move, where
 `{lane}` and `{worker}` are replaced; a brief names its worker with a `helper: <name>` line. The host supplies `run`, `now`, `modified`, `created` and `identity`. The module only reads.
 
+## Branch age
+
+A short branch lifetime keeps lanes small and stops abandoned work from drifting. `tools/lib/branch-age.luau` reads
+branch and checkout ages through an injected `run(argv)` that returns Git's standard output, or an empty string on
+failure. `read(run, { trunk, remote })` dates each local branch except the trunk by its oldest reflog entry, falling
+back to its oldest commit ahead of `<remote>/<trunk>` and then its tip, and each remote branch by its oldest commit
+ahead. `checkouts(run, refs)` lists detached worktrees, such as release checkouts, with how far their head is behind
+the remote trunk in seconds.
+
+Pass `limits = { limit, warn? }` in seconds. `items(entries, now, limits)` returns
+[operator brief](#operator-brief) items: a branch past `limit` is broken with kind `stale branch`, one past `warn` has
+kind `aging branch`, and a younger one is listed plainly. `checkoutItems(checkouts, limits)` breaks a checkout `limit`
+or more behind the trunk with kind `stale checkout`, so long-lived checkouts may outlive the branch limit but not
+fall behind by it. `stale(entries, now, limits)` returns the names past `limit`, for example to refuse new lanes.
+
 ## Operator process
 
 The [six-point process](quality-loop.md#process) depends on a few facts an operator forgets under load.
