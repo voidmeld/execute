@@ -823,7 +823,10 @@ Supply repository and worktree paths, branch conventions, commands, timeouts and
 ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
 a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`. Set `report(repo, lane)` to return the lane's
 report text; `enqueue` then refuses a lane whose report lacks the [summary block](helper-brief.md#report-summary), as
-checked by `lane-reports.summaryProblem`.
+checked by `lane-reports.summaryProblem`. Set `markers(repo)` to return `{ claimed, landing }`, the directory of claim markers
+and a landing directory. A queued lane's `<claimed>/<lane>.txt` then moves to `landing`, so its claim stops holding a
+slot while it waits. A failed landing that pushed nothing moves it back for the fix. `lane-markers.move(from, to, lane)`
+does one move and returns false when there is no marker or the destination already holds one.
 `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
