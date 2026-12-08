@@ -34,10 +34,9 @@ local function readPending(directory: string): Pending?
 	if not text then
 		return nil
 	end
-	local document = json.deserialize(text)
-	assert(type(document) == "table", "invalid pending release")
+	local document = Files.stringFields(text)
 	local lane, tip, reason = document.lane, document.tip, document.reason
-	assert(type(lane) == "string" and type(tip) == "string" and type(reason) == "string", "invalid pending release")
+	assert(lane and tip and reason, "invalid pending release")
 	return { lane = lane, tip = tip, reason = reason }
 end
 

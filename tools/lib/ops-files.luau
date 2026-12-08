@@ -1,5 +1,6 @@
 --!strict
 local fs = require("@std/fs")
+local json = require("@std/json")
 local process = require("@std/process")
 local Files = {}
 local sequence = 0
@@ -16,6 +17,18 @@ function Files.writeFile(path: string, value: string)
 	local temp = path .. "." .. Files.unique() .. ".tmp"
 	fs.writeStringToFile(temp, value)
 	fs.move(temp, path, { overwrite = true })
+end
+
+function Files.stringFields(text: string): { [string]: string }
+	local decoded = json.deserialize(text)
+	assert(type(decoded) == "table", "invalid record")
+	local fields: { [string]: string } = {}
+	for key, value in decoded do
+		if type(key) == "string" and type(value) == "string" then
+			fields[key] = value
+		end
+	end
+	return fields
 end
 
 function Files.processState(pid: number, utc: boolean?): (string?, string?)

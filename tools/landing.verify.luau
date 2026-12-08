@@ -709,7 +709,7 @@ return function(suite: Verify.Harness)
 								error("a detached landing never waits for a release")
 							end,
 							releaseLog = function(config)
-								return home .. "/logs/" .. config.branch:match("[^/]+$") .. ".log"
+								return home .. "/logs/" .. (config.branch:match("[^/]+$") or "") .. ".log"
 							end,
 							releaseHold = function()
 								return hold
@@ -748,6 +748,14 @@ return function(suite: Verify.Harness)
 							return if alive[pid] then "owner" .. pid else nil
 						end,
 					}
+					local noPeers: Peers.Source = {
+						processes = function()
+							return {}
+						end,
+						pause = function()
+							return nil
+						end,
+					}
 					local policy: Landing.Policy = {
 						config = function(_, name, reason)
 							return {
@@ -774,14 +782,7 @@ return function(suite: Verify.Harness)
 							return LandHost.new(host(), config, deps)
 						end,
 						peers = function()
-							return {
-								processes = function()
-									return {}
-								end,
-								pause = function()
-									return nil
-								end,
-							}
+							return noPeers
 						end,
 					}
 					local function land(name: string, reason: string?): Batch.Outcome

@@ -133,17 +133,9 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 			if not text then
 				return nil
 			end
-			local document = json.deserialize(text)
-			assert(type(document) == "table", "invalid release record")
+			local document = Files.stringFields(text)
 			local token, tip, log, pid, owner = document.token, document.tip, document.log, document.pid, document.owner
-			assert(
-				type(token) == "string"
-					and type(tip) == "string"
-					and type(log) == "string"
-					and type(pid) == "string"
-					and type(owner) == "string",
-				"invalid release record"
-			)
+			assert(token and tip and log and pid and owner, "invalid release record")
 			return { token = token, tip = tip, log = log, pid = tonumber(pid) or 0, owner = owner }
 		end
 		local function record(line: string)
@@ -179,7 +171,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		end
 		detached = {
 			state = directory,
-			current = function()
+			current = function(): Peers.Release?
 				local current = read()
 				if not current then
 					return nil
