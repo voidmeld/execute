@@ -12,6 +12,7 @@ export type Policy = {
 	resources: { string },
 	excludeTree: ((string) -> boolean)?,
 	checkoutArgument: string?,
+	workers: { string }?,
 }
 
 type Peer = { pid: number, command: string }
@@ -70,19 +71,26 @@ function Peers.source(
 		end
 		for pid, command in commands do
 			local resource = Scoped.matches(command, policy.resources)
-			if not resource and not Scoped.matches(command, policy.helpers) then
+			local helper = not resource and Scoped.matches(command, policy.helpers)
+			local workers = policy.workers
+			local worker = not resource and not helper and workers ~= nil and Scoped.matches(command, workers)
+			if not resource and not helper and not worker then
 				continue
 			end
 			if resource then
 				owners[pid] = command
 			else
-				local path = (if policy.checkoutArgument then command:match(assert(policy.checkoutArgument)) else nil)
-					or cwd(pid)
+				local argument = if helper and policy.checkoutArgument
+					then command:match(assert(policy.checkoutArgument))
+					else nil
+				local path = argument or cwd(pid)
 				local prefix = if path and path:sub(1, #physical) == physical then physical else logical
 				if path and path:sub(1, #prefix) == prefix then
 					local name = path:sub(#prefix + 1):match("^([^/]+)")
 					if name then
-						helpers[name] = true
+						if helper then
+							helpers[name] = true
+						end
 						if not excluded[pid] then
 							owners[pid] = command
 						end
