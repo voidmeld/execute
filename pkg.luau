@@ -32,6 +32,7 @@ return {
 			"/tools/lib/ops*.luau",
 			"/tools/lib/release*.luau",
 			"/tools/lib/promotion.luau",
+			"/tools/lib/branch-age.luau",
 			"/tools/lib/checkout-check.luau",
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
