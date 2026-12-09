@@ -32,6 +32,7 @@ export type Policy = {
 	peers: (Lanes.Landing) -> Peers.Source,
 	report: ((repo: string, lane: string) -> string?)?,
 	markers: ((repo: string) -> Markers.Directories)?,
+	git: ((argv: { string }, cwd: string) -> string)?,
 }
 
 type Pending = { lane: string, tip: string, reason: string }
@@ -522,6 +523,26 @@ function Land.settle(policy: Policy, home: string, token: string, commands: Peer
 	end)
 end
 
+function Land.strays(git: (argv: { string }, cwd: string) -> string, worktree: string): { string }
+	local tracked: { [string]: boolean } = {}
+	local paths: { string } = {}
+	for path in git({ "git", "ls-files", "-z", "--cached" }, worktree):gmatch("[^%z]+") do
+		tracked[path] = true
+		table.insert(paths, path)
+	end
+	for path in git({ "git", "ls-files", "-z", "--others", "--exclude-standard" }, worktree):gmatch("[^%z]+") do
+		table.insert(paths, path)
+	end
+	local found: { string } = {}
+	for _, path in paths do
+		if path:sub(-2) == "-e" and tracked[path:sub(1, -3)] and not table.find(found, path) then
+			table.insert(found, path)
+		end
+	end
+	table.sort(found)
+	return found
+end
+
 Land.USAGE =
 	'usage: land enqueue <lane> ["release reason"] | hold <lane> | front <lane> | [--] <lane> ["reason"] [<lane> "reason"]... | push'
 
@@ -566,11 +587,22 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			if not lane:match("^[%w][%w_%.%-]*$") then
 				error("invalid lane name", 0)
 			end
-			local repo = policy.config(home, lane, reason).repo
+			local config = policy.config(home, lane, reason)
+			local repo = config.repo
 			local read = policy.report
 			local problem = if read then Reports.summaryProblem(read(repo, lane)) else nil
 			if problem then
 				error(problem, 0)
+			end
+			local strays = if policy.git then Land.strays(policy.git, config.worktree) else {}
+			if #strays > 0 then
+				error(
+					("stray sed backup files beside tracked files in %s: %s; remove them from the worktree and the lane's commits, then enqueue again"):format(
+						config.worktree,
+						table.concat(strays, ", ")
+					),
+					0
+				)
 			end
 			local queued = "QUEUED " .. LandQueue.enqueue(policy.queue(repo), lane, reason)
 			if policy.markers then

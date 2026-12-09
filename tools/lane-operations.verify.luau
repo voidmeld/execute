@@ -1645,6 +1645,89 @@ return function(suite: Verify.Harness)
 			end
 		)
 
+		test.it("requeues an interrupted landing's lanes only while their worktrees are clean", function()
+			Temporary.run(Temporary.root(), "lane-interrupted", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				git(repo, "init", "-q", "-b", "trunk")
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+				local land = root .. "/land-queue"
+				for _, name in { "clean", "dirty", "rebasing" } do
+					local tree = trees .. "/" .. name
+					git(repo, "worktree", "add", "-q", "-b", "work/" .. name, tree, "trunk")
+					local file = if name == "rebasing" then "shared.txt" else name .. ".txt"
+					fs.writeStringToFile(tree .. "/" .. file, name .. "\n")
+					git(tree, "add", file)
+					git(tree, "commit", "-q", "-m", name)
+					local entry = LandQueue.enqueue(land, name):gsub("%.txt$", "")
+					fs.writeStringToFile(land .. "/" .. entry .. ".tip", git(tree, "rev-parse", "HEAD"))
+					fs.move(land .. "/" .. entry .. ".txt", land .. "/" .. entry .. ".running")
+				end
+				fs.writeStringToFile(repo .. "/shared.txt", "trunk\n")
+				git(repo, "add", "shared.txt")
+				git(repo, "commit", "-q", "-m", "trunk moved")
+				git(trees .. "/clean", "rebase", "-q", "--onto", "trunk", "trunk~1")
+				fs.writeStringToFile(trees .. "/dirty/stray.txt", "left behind\n")
+				test.expect(process.run({ "git", "rebase", "-q", "trunk" }, { cwd = trees .. "/rebasing" }).ok)
+					:toBe(false)
+				local printed: { string } = {}
+				local landed: { string } = {}
+				local deps = Queue.host({
+					primary = {
+						engine = "native",
+						models = { heavy = "default", medium = "mid", light = "small" },
+						native = true,
+					},
+					peers = { helpers = {}, resources = {} },
+					executable = function()
+						return nil
+					end,
+					landCommand = { "true" },
+				})
+				deps.print = function(line: string)
+					table.insert(printed, line)
+				end
+				deps.land = function(_: string, entries: { LandQueue.Request }): string | number
+					for _, entry in entries do
+						table.insert(landed, entry.name)
+					end
+					return "LANDED clean abc123"
+				end
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				fs.createDirectory(root .. "/tick.lock", { makeParents = true })
+				local ticked, busy = pcall(Queue.run, policy, "tick", repo, trees, deps, nil, nil)
+				test.expect(ticked):toBe(false)
+				test.expect(tostring(busy)):toContain("so this tick only started queued landings")
+				test.expect(landed):toEqual({ "clean" })
+				local log = table.concat(printed, "\n")
+				test.expect(log):toContain("REQUEUED clean: its landing process ended with the lane's worktree clean")
+				test.expect(log):toContain(
+					"FAIL dirty interrupted landing and its worktree has changes. Review before enqueuing again."
+				)
+				test.expect(log):toContain(
+					"FAIL rebasing interrupted landing and its worktree is mid-rebase or off its branch. Review before enqueuing again."
+				)
+				test.expect(LandQueue.failed(land).clean):toBe(false)
+				return true
+			end)
+		end)
+
 		test.it("accepts a report summary only with a verdict word and exactly one line of each other kind", function()
 			local Reports = require("./lib/lane-reports")
 			local good = "Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n"

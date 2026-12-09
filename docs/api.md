@@ -852,7 +852,10 @@ Supply repository and worktree paths, branch conventions, commands, timeouts and
 ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
 `hold <lane>`, `front <lane>`, a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`. Set `report(repo, lane)` to return the lane's
 report text; `enqueue` then refuses a lane whose report lacks the [summary block](helper-brief.md#report-summary), as
-checked by `lane-reports.summaryProblem`. Set `markers(repo)` to return `{ claimed, landing }`, the directory of claim markers
+checked by `lane-reports.summaryProblem`. Set `git(argv, cwd)` to run a read-only Git command and return its standard
+output. `enqueue` then refuses a lane whose worktree holds stray sed backup files, as listed by
+`landing.strays(git, worktree)`. Each is a tracked or untracked path `<file>-e` beside a tracked `<file>`, which
+BSD `sed -i -e` leaves behind. Set `markers(repo)` to return `{ claimed, landing }`, the directory of claim markers
 and a landing directory. A queued lane's `<claimed>/<lane>.txt` then moves to `landing`, so its claim stops holding a
 slot while it waits. A failed landing that pushed nothing moves it back for the fix. `lane-markers.move(from, to, lane)`
 does one move and returns false when there is no marker or the destination already holds one.
@@ -909,6 +912,11 @@ release reason, and its branch still points at the recorded tip, the entry is re
 original position and logged as `REQUEUED`. A second interruption, a moved branch, or a release reason
 records the interrupted failure for review. The tick passes `tip` when the host supplies
 `revision(repo, ref)`; the standard host resolves it with `git rev-parse`.
+A landing rebases each lane's branch, so a batch interrupted after its first rebase moves the branches it took. Supply
+an optional tenth `clean(lane)` argument returning nil when the lane's worktree holds its branch with no changes, or a
+problem otherwise. It replaces the tip test: such an entry is requeued once even though its branch moved, and an entry
+whose worktree is dirty or mid-rebase records `interrupted landing and <problem>` for review. The tick passes `clean`,
+reading the worktree under the lanes root with `git symbolic-ref HEAD` and `git status --porcelain`.
 
 `land-host.new(policy, config)` implements the rebase and release hooks used by the landing driver.
 When the release command fails, the optional `releaseHold(log)` policy function returns a one-line summary
