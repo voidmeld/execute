@@ -13,12 +13,14 @@ local Reports = require("./lane-reports")
 local task = require("@std/task")
 
 export type Models = { heavy: string, medium: string, light: string }
-export type NativeHarness = { engine: string, models: Models, native: true }
+export type Efforts = { heavy: string?, medium: string?, light: string? }
+export type NativeHarness = { engine: string, models: Models, efforts: Efforts?, native: true }
 export type Harness = {
 	engine: string,
 	command: string?,
 	models: Models,
-	args: (string, string, string) -> { string },
+	efforts: Efforts?,
+	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
@@ -64,6 +66,16 @@ function Queue.model(models: Models, tier: string): string
 		return models.light
 	end
 	return if tier == "medium" then models.medium else models.heavy
+end
+
+function Queue.effort(efforts: Efforts?, tier: string): string?
+	if not efforts then
+		return nil
+	end
+	if tier == "light" then
+		return efforts.light
+	end
+	return if tier == "medium" then efforts.medium else efforts.heavy
 end
 
 function Queue.capRule(caps: Caps): string
@@ -522,7 +534,14 @@ local function launch(
 		base .. ".log",
 		report,
 		executable,
-		table.unpack(harness.args(tree, report, Queue.model(harness.models, brief.model))),
+		table.unpack(
+			harness.args(
+				tree,
+				report,
+				Queue.model(harness.models, brief.model),
+				Queue.effort(harness.efforts, brief.model)
+			)
+		),
 	}, tree)
 	local pid = LaneProcess.parsePid(pidText:match("^%s*(%d+)%s*$") or "")
 	local identity = deps.identity(pid)
@@ -1195,8 +1214,9 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
 	end, repo, deps, true)
 	assert(brief, problem)
+	local effort = Queue.effort(deps.primary.efforts, brief.model)
 	local lines = {
-		"model: " .. Queue.model(deps.primary.models, brief.model),
+		"model: " .. Queue.model(deps.primary.models, brief.model) .. (if effort then ", effort: " .. effort else ""),
 		("Load and follow the `%s` skill."):format(setup.skill),
 		("Brief: %s (read all of it; cap %s)."):format(file, span(brief.cap)),
 		("Work only in %s/%s on branch %s%s."):format(trees, name, policy.branchPrefix, name),
