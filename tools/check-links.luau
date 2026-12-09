@@ -58,7 +58,7 @@ local function checkLinks(files: { string })
 	print("links: Markdown relative links and anchors resolve")
 end
 
-if process.args[2] == "--packed" then
+local function checkPacked()
 	local entries: { [string]: boolean } = {}
 	local files: { string } = {}
 	for path in string.gmatch(run({ "lute", "pkg", "publish", "--list" }), "[^\r\n]+") do
@@ -75,6 +75,15 @@ if process.args[2] == "--packed" then
 	assert(entries["README.md"], "missing package README")
 	packed = entries
 	checkLinks(files)
+	packed = nil
+end
+
+local mode = process.args[2]
+if mode == "--packed" then
+	checkPacked()
+elseif mode == "--all" then
+	checkLinks(trackedFiles())
+	checkPacked()
 else
 	checkLinks(trackedFiles())
 end

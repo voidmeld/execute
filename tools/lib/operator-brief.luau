@@ -329,7 +329,10 @@ function Brief.landings(config: Lanes, host: Host, branches: { Branch }): { Item
 	if fs.exists(directory) then
 		local queued: { string } = {}
 		for _, entry in fs.listDirectory(directory) do
-			if entry.type == "file" and entry.name:match("^%d+%-.+%.txt$") or entry.name:match("%.running$") then
+			if
+				entry.type == "file"
+				and (entry.name:match("^%d+%-.+%.txt$") or entry.name:match("^%d+%-.+%.running$"))
+			then
 				table.insert(queued, entry.name)
 			end
 		end

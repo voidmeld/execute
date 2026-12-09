@@ -68,5 +68,21 @@ return function(suite: Verify.Harness)
 			expect(#none.specs):toBe(0)
 			expect(#none.checks):toBe(0)
 		end)
+
+		it("keeps distinct commands that share an executable and merges identical ones", function()
+			local shared: { ScopedChecks.Group } = {
+				{ name = "a", paths = { "^a/" }, specs = {}, checks = { { "lute", "run", "tools/a.luau" } } },
+				{
+					name = "b",
+					paths = { "^b/" },
+					specs = {},
+					checks = { { "lute", "run", "tools/b.luau" }, { "lute", "run", "tools/a.luau" } },
+				},
+			}
+			local selection = ScopedChecks.select({ "a/x.luau", "b/y.luau" }, shared, {}, nil)
+			expect(#selection.checks):toBe(2)
+			expect(selection.checks[1][3]):toBe("tools/a.luau")
+			expect(selection.checks[2][3]):toBe("tools/b.luau")
+		end)
 	end)
 end

@@ -514,8 +514,8 @@ specifications from the group if they also pass the optional `keep` filter.
 
 In the returned `Selection`, `groups` lists the matching groups in declaration order, `specs` lists the
 selected specifications in sorted order, and `checks` contains the selected command arrays.
-The first element of each command identifies it. If several commands share that element, only the first
-is selected. Give distinct checks different first elements.
+A command is selected once: groups that list the same argument array share one entry, and commands that
+share only an executable stay distinct.
 
 If nothing matches, the lists are empty. Selecting checks never runs a command or fails because a path
 has no group. Call `unowned` separately to get those paths in their original order.
