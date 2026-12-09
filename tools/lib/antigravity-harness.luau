@@ -374,8 +374,10 @@ local function poll(connection: Connection, conversation: string, steps: { Step 
 	return if type(run) == "string" then run else "RUN_STATE_UNSPECIFIED", nil
 end
 
-local function busy(connection: Connection, conversation: string, depth: number): (number?, string?)
-	local count = 0
+type Helpers = { running: number, total: number }
+
+local function busy(connection: Connection, conversation: string, depth: number): (Helpers?, string?)
+	local helpers: Helpers = { running = 0, total = 0 }
 	local token: string? = nil
 	repeat
 		local listed, problem = Antigravity.call(
@@ -395,20 +397,22 @@ local function busy(connection: Connection, conversation: string, depth: number)
 			local child = json.asObject(value) or EMPTY
 			local run = (json.asObject(child.state) or EMPTY).runState
 			local id = child.id
+			helpers.total += 1
 			if run ~= "RUN_STATE_IDLE" then
-				count += 1
+				helpers.running += 1
 			elseif depth < 3 and type(id) == "string" then
 				local nested, nestedProblem = busy(connection, id, depth + 1)
 				if not nested then
 					return nil, nestedProblem
 				end
-				count += nested
+				helpers.running += nested.running
+				helpers.total += nested.total
 			end
 		end
 		local next = listed.nextPageToken
 		token = if type(next) == "string" and next ~= "" then next else nil
 	until not token
-	return count, nil
+	return helpers, nil
 end
 
 function Antigravity.wait(connection: Connection, conversation: string, request: Request, deps: Deps): Result
@@ -417,13 +421,17 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 	local failures = 0
 	local idle = 0
 	local settledAt: number? = nil
+	local quiet = 0
+	local delegated = false
 	while true do
 		deps.sleep(request.poll)
 		local run, problem = poll(connection, conversation, steps)
 		local helpers = 0
 		if run == "RUN_STATE_IDLE" then
-			local count, busyProblem = busy(connection, conversation, 1)
-			run, problem, helpers = if count then run else nil, busyProblem, count or 0
+			local counts, busyProblem = busy(connection, conversation, 1)
+			run, problem = if counts then run else nil, busyProblem
+			helpers = if counts then counts.running else 0
+			delegated = delegated or (counts ~= nil and counts.total > 0)
 		end
 		if not run then
 			failures += 1
@@ -440,9 +448,9 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 		failures = 0
 		local outcome, detail = Antigravity.verdict(steps, run, helpers)
 		idle = if outcome == "failed" then idle + 1 else 0
-		local settled = if outcome == "done" and settledAt == #steps then true else false
+		quiet = if outcome == "done" and settledAt == #steps then quiet + 1 else 0
 		settledAt = if outcome == "done" then #steps else nil
-		if settled then
+		if quiet >= (if delegated then 3 else 1) then
 			return { conversation = conversation, outcome = "done", report = detail }
 		elseif outcome == "blocked" or (outcome == "failed" and idle >= 2) then
 			return {

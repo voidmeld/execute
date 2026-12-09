@@ -18,8 +18,9 @@ The command does five things:
    exactly those folders. With the app's terminal sandbox on, the agent writes only inside bound folders.
 3. It sends the brief on the chosen model. `flash_lite`, `flash` and `pro` resolve through the app's own tier
    list. A model id such as one from the app's model picker is passed through.
-4. It polls until the conversation and every subagent conversation it started are idle, and the same final
-   message holds for two polls. Then it writes that message to the report and exits 0.
+4. It polls until the conversation and every subagent conversation it started are idle. The same final message
+   must then hold for two polls, or four once the conversation has started subagents, because a subagent's report
+   reaches the parent a moment after the subagent goes idle. Then it writes that message to the report and exits 0.
 5. When a step waits for a decision in the app, the conversation fails, Antigravity stops answering or
    `--timeout` passes, it writes a report summary instead and exits 1. On a timeout or `SIGTERM` it first
    cancels the conversation.
