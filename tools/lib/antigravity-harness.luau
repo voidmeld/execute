@@ -40,7 +40,11 @@ export type HarnessOptions = {
 
 local Antigravity = {}
 
-Antigravity.MODELS = table.freeze({ heavy = "pro", medium = "flash", light = "flash_lite" })
+Antigravity.MODELS = table.freeze({
+	heavy = "gemini-4-neon-xhigh",
+	medium = "gemini-4-hydrogen-tiered-high",
+	light = "gemini-3.5-flash-lite",
+})
 local TIERS: { [string]: string } = { flash_lite = "flashLite", flash = "flash", pro = "pro" }
 Antigravity.EXHAUSTED = "antigravity quota exhausted"
 
