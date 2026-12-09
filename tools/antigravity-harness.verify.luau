@@ -326,22 +326,26 @@ return function(suite: Verify.Harness)
 			expect(offsets):toEqual({ 0, 1, 2, 3, 4 })
 		end)
 
-		it("takes the final message only after every subagent conversation is idle", function()
+		it("takes the final message only after every subagent is idle and its report is answered", function()
 			local fake, clock = deps((server({})))
-			local interim = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Auditing in parallel.") }
-			local final = table.clone(interim)
-			table.insert(final, step("USER_INPUT", "DONE"))
+			local started = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Auditing in parallel.") }
+			local partial = table.clone(started)
+			table.insert(partial, step("SYSTEM_MESSAGE", "DONE"))
+			table.insert(partial, step("PLANNER_RESPONSE", "DONE", "One report in; waiting on the other."))
+			local final = table.clone(partial)
+			table.insert(final, step("SYSTEM_MESSAGE", "DONE"))
 			table.insert(final, step("PLANNER_RESPONSE", "DONE", "All findings are in."))
+			local idle = { "RUN_STATE_IDLE", "RUN_STATE_IDLE" }
 			local post = timeline({
-				{ steps = interim, run = "RUN_STATE_IDLE", subagents = { "RUN_STATE_RUNNING", "RUN_STATE_IDLE" } },
-				{ steps = interim, run = "RUN_STATE_IDLE", subagents = { "RUN_STATE_RUNNING", "RUN_STATE_IDLE" } },
-				{ steps = interim, run = "RUN_STATE_RUNNING", subagents = { "RUN_STATE_IDLE", "RUN_STATE_IDLE" } },
-				{ steps = final, run = "RUN_STATE_IDLE", subagents = { "RUN_STATE_IDLE", "RUN_STATE_IDLE" } },
+				{ steps = started, run = "RUN_STATE_IDLE", subagents = { "RUN_STATE_RUNNING", "RUN_STATE_IDLE" } },
+				{ steps = partial, run = "RUN_STATE_IDLE", subagents = idle },
+				{ steps = partial, run = "RUN_STATE_IDLE", subagents = idle },
+				{ steps = final, run = "RUN_STATE_IDLE", subagents = idle },
 			}, clock)
 			local result = Antigravity.wait(connection(post), "c-7", request(), fake)
 			expect(result.outcome):toBe("done")
 			expect(result.report):toBe("All findings are in.")
-			expect(clock[1]):toBe(1050)
+			expect(clock[1]):toBe(1070)
 		end)
 
 		it("stops with a blocked report when a step waits for a decision in the app", function()
