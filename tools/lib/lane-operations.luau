@@ -1622,7 +1622,17 @@ function Queue.run(
 				then function(lane: string): number?
 					return assert(deps.branchCreated)(repo, policy.branchPrefix .. lane)
 				end
-				else nil
+				else nil,
+			function(lane: string): string?
+				local tree = trees .. "/" .. lane
+				local attached, head = pcall(deps.run, { "git", "symbolic-ref", "--quiet", "HEAD" }, tree)
+				if not attached or head:match("^%s*(.-)%s*$") ~= "refs/heads/" .. policy.branchPrefix .. lane then
+					return "its worktree is mid-rebase or off its branch"
+				end
+				local listed, status =
+					pcall(deps.run, { "git", "status", "--porcelain", "--untracked-files=all" }, tree)
+				return if listed and status == "" then nil else "its worktree has changes"
+			end
 		)
 	end
 	local acquired, refusal = pcall(function()
