@@ -213,36 +213,43 @@ return function(suite: Verify.Harness)
 			expect(harness.exhaustedUntil("antigravity: done conversation x\n", 1796700000)):toBeNil()
 		end)
 
-		it("builds a secondary harness with light, medium and heavy on flash_lite, flash and pro", function()
-			local harness = Antigravity.harness({
-				script = "/opt/execute/tools/antigravity-helper.luau",
-				extra = function(tree: string): { string }
-					return { "--workspace", tree .. "-notes", "--timeout", "7200" }
-				end,
-			})
-			expect(harness.engine):toBe("antigravity")
-			expect(harness.command):toBe("lute")
-			expect(harness.reportOnStdout):toBe(false)
-			expect(harness.models):toEqual({ heavy = "pro", medium = "flash", light = "flash_lite" })
-			expect(harness.args("/trees/a", "/reports/a.txt", "flash")):toEqual({
-				"run",
-				"/opt/execute/tools/antigravity-helper.luau",
-				"/trees/a",
-				"/reports/a.txt",
-				"flash",
-				"--workspace",
-				"/trees/a-notes",
-				"--timeout",
-				"7200",
-			})
-			local chosen = Antigravity.harness({
-				script = "helper.luau",
-				command = "/usr/local/bin/lute",
-				models = { heavy = "deep-xhigh", medium = "quick-1", light = "lite-1" },
-			})
-			expect(chosen.command):toBe("/usr/local/bin/lute")
-			expect(chosen.models.heavy):toBe("deep-xhigh")
-		end)
+		it(
+			"builds a secondary harness with light, medium and heavy on explicit Gemini model ids, heavy on Neon at maximum thinking",
+			function()
+				local harness = Antigravity.harness({
+					script = "/opt/execute/tools/antigravity-helper.luau",
+					extra = function(tree: string): { string }
+						return { "--workspace", tree .. "-notes", "--timeout", "7200" }
+					end,
+				})
+				expect(harness.engine):toBe("antigravity")
+				expect(harness.command):toBe("lute")
+				expect(harness.reportOnStdout):toBe(false)
+				expect(harness.models):toEqual({
+					heavy = "gemini-4-neon-xhigh",
+					medium = "gemini-4-hydrogen-tiered-high",
+					light = "gemini-3.5-flash-lite",
+				})
+				expect(harness.args("/trees/a", "/reports/a.txt", "flash")):toEqual({
+					"run",
+					"/opt/execute/tools/antigravity-helper.luau",
+					"/trees/a",
+					"/reports/a.txt",
+					"flash",
+					"--workspace",
+					"/trees/a-notes",
+					"--timeout",
+					"7200",
+				})
+				local chosen = Antigravity.harness({
+					script = "helper.luau",
+					command = "/usr/local/bin/lute",
+					models = { heavy = "deep-xhigh", medium = "quick-1", light = "lite-1" },
+				})
+				expect(chosen.command):toBe("/usr/local/bin/lute")
+				expect(chosen.models.heavy):toBe("deep-xhigh")
+			end
+		)
 	end)
 
 	describe("antigravity conversation", function()
