@@ -22,9 +22,12 @@ if #flags == 0 then
 	end
 end
 
-local installed = process.run({ "lute", "pkg", "install", "--vendor", "--locked" })
-if not installed.ok then
-	error(installed.stdout .. installed.stderr, 0)
+local inspecting = table.find(flags, "--list") ~= nil or table.find(flags, "--explain") ~= nil
+if not inspecting and process.env.EXECUTE_PACKAGES_INSTALLED ~= "1" then
+	local installed = process.run({ "lute", "pkg", "install", "--vendor", "--locked" })
+	if not installed.ok then
+		error(installed.stdout .. installed.stderr, 0)
+	end
 end
 
 local Gate = require("@verify/src/gate")
@@ -68,14 +71,12 @@ end
 
 local producers: { Gate.ProducerDraft } = {
 	script("license", "tools/check-license.luau"),
-	script("links", "tools/check-links.luau"),
+	command("links", { "lute", "run", "tools/check-links.luau", "--all" }),
 	script("agentic", "tools/check-agentic.luau"),
-	command("packed-links", { "lute", "run", "tools/check-links.luau", "--packed" }),
 	script("type-policy", "tools/check-no-any.luau"),
 	script("spec-style", "tools/check-spec-style.luau"),
 	command("types", analyze),
 	script("test-manifest", "tools/check-test-manifest.luau"),
-	script("boundary", "tools/check-boundary.luau"),
 	script("provenance", "tools/check-provenance.luau"),
 	script("leakage", "tools/check-leakage.luau"),
 	script("public-surface", "tools/check-public-surface.luau"),

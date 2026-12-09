@@ -29,7 +29,7 @@ Keep history append-only unless the repository owner authorizes a rewrite.
 
 | Task | Search from the root | Owner |
 | --- | --- | --- |
-| Change a workflow or its audit | `rg -n 'cold-context' tools` | [Standard](docs/AGENTIC-STANDARD.md), [checker](tools/check-agentic.luau), [spec](tools/agentic.verify.luau) |
+| Change a workflow or its audit | `rg -n 'budget' tools/agentic.policy` | [Standard](docs/AGENTIC-STANDARD.md), [checker](tools/check-agentic.luau), [spec](tools/agentic.verify.luau) |
 | Change an extension or operator tool | `rg -n "^### " docs/api.md` | [API and examples](docs/api.md) |
 | Change a dispatch mode | `rg -n 'dispatch-mode' tools/lib` | [Modes](docs/quality-loop.md#dispatch-modes), [tool](tools/lib/lane-operations.luau), [spec](tools/lane-operations.verify.luau) |
 | Validate a contribution | `rg -n 'producers' tools/gate.luau` | [Gate commands](docs/VALIDATE.md) |

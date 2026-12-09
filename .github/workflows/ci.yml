@@ -48,6 +48,7 @@ jobs:
         run: lute pkg install --vendor --locked
       - name: Run repository gate
         env:
+          EXECUTE_PACKAGES_INSTALLED: "1"
           GIT_COMMITTER_NAME: voidmeld
           GIT_COMMITTER_EMAIL: 158495725+voidmeld@users.noreply.github.com
         run: lute run tools/gate.luau

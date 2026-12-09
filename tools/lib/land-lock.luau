@@ -71,8 +71,7 @@ end
 
 function Lock.with<T>(path: string, lane: string, work: () -> T): T
 	local directory = assert(path:match("^(.+)/[^/]+$"))
-	local mkdir = process.run({ "/bin/mkdir", "-p", directory })
-	assert(mkdir.ok, mkdir.stderr)
+	fs.createDirectory(directory, { makeParents = true })
 	local staging = path .. "." .. Files.unique()
 	local owner = assert(Lock.owner(process.pid()), "missing lock owner PID")
 	fs.createDirectory(staging)

@@ -73,8 +73,9 @@ local function select(
 	local seen: { [string]: boolean } = {}
 	for _, group in owners do
 		for _, check in group.checks do
-			if not seen[check[1]] then
-				seen[check[1]] = true
+			local key = table.concat(check, "\0")
+			if not seen[key] then
+				seen[key] = true
 				table.insert(checks, check)
 			end
 		end
