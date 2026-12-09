@@ -23,7 +23,8 @@ if #flags == 0 then
 end
 
 local inspecting = table.find(flags, "--list") ~= nil or table.find(flags, "--explain") ~= nil
-if not inspecting and process.env.EXECUTE_PACKAGES_INSTALLED ~= "1" then
+local installedByCaller = process.env.EXECUTE_PACKAGES_INSTALLED == "1" and fs.exists(".lpm")
+if not inspecting and not installedByCaller then
 	local installed = process.run({ "lute", "pkg", "install", "--vendor", "--locked" })
 	if not installed.ok then
 		error(installed.stdout .. installed.stderr, 0)
