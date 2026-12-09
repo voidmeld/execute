@@ -322,6 +322,11 @@ local function drain(
 	local function rank(entry: Entry): number
 		return if entry.hold then 0 elseif entry.front then 1 else 2
 	end
+	if born then
+		for _, entry in pending do
+			age(entry)
+		end
+	end
 	table.sort(pending, function(a: Entry, b: Entry): boolean
 		if rank(a) ~= rank(b) then
 			return rank(a) < rank(b)
