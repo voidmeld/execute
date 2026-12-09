@@ -997,7 +997,7 @@ A `preview` only inventories hygiene and `status` only lists lanes. The `tick` a
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
 With `owners.nativeClaims` and `prompt = { skill, never, neverAddition?, headers? }` configured, `prompt LANE` prints the native helper's
-prompt from the claimed brief alone. Its first line is `model: <the tier's model on the primary harness>`. The rest names
+prompt from the claimed brief alone. Its first line is `model: <the tier's model on the primary harness>`, followed by `, effort: <level>` when the brief or harness names one. The rest names
 the skill, brief, worktree and branch, the assigned resource or headless, each brief line whose name is in `headers`,
 `never` followed by the host's optional `neverAddition`, the report path and the report summary.
 
@@ -1030,9 +1030,12 @@ For a local command, construct the standard host with `lane-operations.host`. Su
 `secondary`, `peers`, the executable resolver and the landing entry point as an argument vector.
 The host launches each secondary worker in its own worktree, passes the brief on stdin, and monitors the report.
 Give each harness a stable `engine` name for the ledger. Set `command` when the secondary's executable differs from that
-name, for example an absolute path. Its argument builder receives the worktree, report path and model. Set `reportOnStdout` for a
+name, for example an absolute path. Its argument builder receives the worktree, report path, model and the tier's effort, if any. Set `reportOnStdout` for a
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
+Either harness may set `efforts = { heavy?, medium?, light? }`, a reasoning effort per tier. The secondary
+receives it as the fourth argument, and the native helper prompt prints it after the model. A harness whose models
+encode their thinking level in the id, such as Antigravity's Gemini models, needs none.
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).
