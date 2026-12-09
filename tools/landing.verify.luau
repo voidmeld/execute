@@ -104,6 +104,76 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+		test.it("requeues an interrupted lane whose worktree is clean after landing moved its branch", function()
+			Temporary.run(Temporary.root(), "clean-interrupted-landing", function(dir)
+				Queue.enqueue(dir, "rebased")
+				Queue.enqueue(dir, "dirty")
+				Queue.enqueue(dir, "rebasing")
+				Queue.enqueue(dir, "release", "publish")
+				local tips: { [string]: string } = { rebased = "aaa", dirty = "bbb", rebasing = "ccc", release = "ddd" }
+				local problems: { [string]: string } = {
+					dirty = "its worktree has changes",
+					rebasing = "its worktree is mid-rebase or off its branch",
+				}
+				local calls: { string } = {}
+				local lines: { string } = {}
+				local owner: string? = nil
+				local function tick()
+					Queue.drain(
+						dir,
+						dir,
+						function(_, entries)
+							local names: { string } = {}
+							for _, entry in entries do
+								table.insert(names, entry.name)
+							end
+							table.insert(calls, table.concat(names, " "))
+							owner = "running"
+							return 77
+						end,
+						function(line)
+							table.insert(lines, line)
+						end,
+						function()
+							return owner
+						end,
+						function(lane)
+							return tips[lane]
+						end,
+						nil,
+						nil,
+						nil,
+						function(lane)
+							return problems[lane]
+						end
+					)
+				end
+				tick()
+				test.expect(calls):toEqual({ "rebased dirty rebasing release" })
+				owner = nil
+				for lane, tip in tips do
+					tips[lane] = tip .. "+main"
+				end
+				tick()
+				test.expect(calls):toEqual({ "rebased dirty rebasing release", "rebased" })
+				test.expect(Queue.failed(dir).rebased):toBeFalsy()
+				test.expect(table.concat(lines, "\n"))
+					:toContain("REQUEUED rebased: its landing process ended with the lane's worktree clean")
+				local results = fs.readFileToString(dir .. "/results")
+				test.expect(results):toContain(
+					"\tFAIL dirty interrupted landing and its worktree has changes. Review before enqueuing again.\n"
+				)
+				test.expect(results):toContain(
+					"\tFAIL rebasing interrupted landing and its worktree is mid-rebase or off its branch. Review before enqueuing again.\n"
+				)
+				test.expect(results):toContain("\tFAIL release interrupted landing. Review before enqueuing again.\n")
+				owner = nil
+				tick()
+				test.expect(Queue.failed(dir).rebased):toBeTruthy()
+				test.expect(lines[#lines]):toContain("FAIL rebased interrupted landing twice")
+				return true
+			end)
+		end)
 		test.it("keeps one detached batch active while later entries wait for the next batch", function()
 			Temporary.run(Temporary.root(), "detached-landing", function(dir)
 				local first = Queue.enqueue(dir, "first", "approved")
@@ -1259,6 +1329,78 @@ return function(suite: Verify.Harness)
 				test.expect(message):toContain("FAIL good:")
 				test.expect(fs.readFileToString(dir .. "/doing/good.txt")):toBe("brief\n")
 				test.expect(fs.exists(dir .. "/landing/good.txt")):toBe(false)
+				return true
+			end)
+		end)
+	end)
+	test.describe("enqueue checks", function()
+		test.it("refuses a lane whose worktree holds sed backup files beside tracked files", function()
+			Temporary.run(Temporary.root(), "landing-strays", function(dir)
+				local tree = dir .. "/tree"
+				fs.createDirectory(tree, { makeParents = true })
+				local function git(argv: { string }, cwd: string): string
+					local result = process.run(argv, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return result.stdout
+				end
+				git({ "git", "init", "-q", "-b", "main" }, tree)
+				git({ "git", "config", "user.name", "Fixture" }, tree)
+				git({ "git", "config", "user.email", "fixture@example.invalid" }, tree)
+				local files: { [string]: string } = {
+					["src/a.luau"] = "return 1\n",
+					["docs/b.md"] = "# B\n",
+					["docs/b.md-e"] = "# Old B\n",
+				}
+				for name, text in files do
+					fs.createDirectory(tree .. "/" .. assert(name:match("^(.*)/[^/]+$")), { makeParents = true })
+					fs.writeStringToFile(tree .. "/" .. name, text)
+				end
+				git({ "git", "add", "-A" }, tree)
+				git({ "git", "commit", "-q", "-m", "base" }, tree)
+				fs.writeStringToFile(tree .. "/src/a.luau-e", "return 0\n")
+				fs.writeStringToFile(tree .. "/src/new-e", "unrelated\n")
+				test.expect(Landing.strays(git, tree)):toEqual({ "docs/b.md-e", "src/a.luau-e" })
+				local policy: Landing.Policy = {
+					config = function()
+						return {
+							repo = dir,
+							worktree = tree,
+							branch = "main",
+							main = "main",
+							remote = "origin",
+							setup = {},
+							check = {},
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return dir .. "/lock"
+					end,
+					queue = function()
+						return dir .. "/queue"
+					end,
+					commands = function()
+						error("unexpected host")
+					end,
+					peers = function()
+						error("unexpected peers")
+					end,
+					git = git,
+				}
+				local ok, message = Landing.command(policy, dir, { "land", "enqueue", "lane" })
+				test.expect(ok):toBe(false)
+				test.expect(message):toBe(
+					"FAIL lane: stray sed backup files beside tracked files in "
+						.. tree
+						.. ": docs/b.md-e, src/a.luau-e; remove them from the worktree and the lane's commits, then enqueue again"
+				)
+				test.expect(fs.exists(dir .. "/queue")):toBe(false)
+				fs.remove(tree .. "/src/a.luau-e")
+				git({ "git", "rm", "-q", "docs/b.md-e" }, tree)
+				git({ "git", "commit", "-q", "-m", "drop backup" }, tree)
+				ok, message = Landing.command(policy, dir, { "land", "enqueue", "lane" })
+				test.expect(ok):toBe(true)
+				test.expect(message):toContain("QUEUED")
 				return true
 			end)
 		end)

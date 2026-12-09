@@ -62,6 +62,7 @@ type Identity = (number) -> string?
 export type Tip = (lane: string) -> string?
 export type Restack = (lane: string) -> ()
 export type Born = (lane: string) -> number?
+export type Clean = (lane: string) -> string?
 
 local function clear(path: string)
 	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".hold", ".front" } do
@@ -180,7 +181,8 @@ local function drain(
 	tip: Tip?,
 	restack: Restack?,
 	maxBatch: number?,
-	born: Born?
+	born: Born?,
+	clean: Clean?
 )
 	local entries = snapshot(dir)
 	if #entries == 0 then
@@ -208,13 +210,15 @@ local function drain(
 		end
 		return false
 	end
-	local function finish(batch: { Entry }, found: { [string]: string })
+	local function finish(batch: { Entry }, found: { [string]: string }, problems: { [string]: string }?)
 		local conflicted: { string } = {}
 		for _, entry in batch do
 			local path = dir .. "/" .. entry.id
 			if not recorded[entry.id] then
+				local problem = if problems then problems[entry.lane] else nil
 				local interrupted = if fs.exists(path .. ".requeued")
 					then "interrupted landing twice"
+					elseif problem then "interrupted landing and " .. problem
 					else "interrupted landing"
 				record(
 					entry,
@@ -269,19 +273,23 @@ local function drain(
 		local found = outcomes(Files.readFile(leader .. ".log") or "")
 		local interrupted: { Entry } = {}
 		local requeued: { Entry } = {}
+		local problems: { [string]: string } = {}
 		for _, entry in running do
 			local path = dir .. "/" .. entry.id
-			local baseline = Files.readFile(path .. ".tip")
-			local unchanged = tip ~= nil
-				and baseline ~= nil
-				and not found[entry.lane]
+			local open = not found[entry.lane]
 				and not recorded[entry.id]
 				and not fs.exists(path .. ".requeued")
 				and fs.readFileToString(path .. ".running") == ""
-				and tip(entry.lane) == baseline
-			table.insert(if unchanged then requeued else interrupted, entry)
+			local problem = if open and clean then clean(entry.lane) else nil
+			if problem then
+				problems[entry.lane] = problem
+			end
+			local baseline = Files.readFile(path .. ".tip")
+			local unchanged = open and not clean and tip ~= nil and baseline ~= nil and tip(entry.lane) == baseline
+			local settled = if clean then open and problem == nil else unchanged
+			table.insert(if settled then requeued else interrupted, entry)
 		end
-		finish(interrupted, found)
+		finish(interrupted, found, problems)
 		for _, entry in requeued do
 			local path = dir .. "/" .. entry.id
 			for _, ext in { ".pid", ".log" } do
@@ -291,7 +299,13 @@ local function drain(
 			end
 			Files.writeFile(path .. ".requeued", "")
 			fs.move(path .. ".running", path .. ".txt")
-			log(("REQUEUED %s: its landing process ended with the lane unchanged [%s]"):format(entry.lane, entry.id))
+			log(
+				("REQUEUED %s: its landing process ended with %s [%s]"):format(
+					entry.lane,
+					if clean then "the lane's worktree clean" else "the lane unchanged",
+					entry.id
+				)
+			)
 		end
 		table.move(pending, 1, #pending, #requeued + 1, requeued)
 		pending = requeued
@@ -364,13 +378,14 @@ function LandQueue.drain(
 	tip: Tip?,
 	restack: Restack?,
 	maxBatch: number?,
-	born: Born?
+	born: Born?,
+	clean: Clean?
 )
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end, tip, restack, maxBatch, born)
+			end, tip, restack, maxBatch, born, clean)
 			return true
 		end)
 	end

@@ -226,9 +226,12 @@ to the head of the next batch.
   first attributed to the lanes that select the failing groups; those are checked alone and the rest land together.
   Only an unattributed failure is split in halves. The batch log shows each step and each lane's result as it is
   decided. The release walks its channels in order and pauses only where the product's `admit` holds one.
-- Make no direct pushes to the trunk while a landing runs; queue them behind it. The tick requeues an entry once
-  when its landing process ended, its branch is unchanged and it has no release reason. Inspect every other
-  failure, including a second interruption, before requeueing.
+- Make no direct pushes to the trunk while a landing runs; queue them behind it. When a landing process ends
+  without a result, for example after a host restart, the tick requeues each of its entries once if the lane's
+  worktree is clean and on its branch and the entry has no release reason. Inspect every other failure, including
+  a dirty or mid-rebase worktree and a second interruption, before requeueing.
+- Remove stray backup files before enqueueing. A product that sets the landing policy's `git` has `enqueue` refuse a
+  lane whose worktree holds `<file>-e` beside a tracked `<file>`, which BSD `sed -i -e` leaves behind.
 - A product that sets `restack` has the tick continue a lane whose landing failed on a rebase conflict, once, if its
   worktree is clean. The note tells the worker to rebase onto the trunk, keep both sides' intent, rerun its checks and
   enqueue again. Admit warns, and the operator brief lists, a lane based on another lane's branch.
