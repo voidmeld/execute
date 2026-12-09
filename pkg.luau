@@ -39,6 +39,8 @@ return {
 			"/tools/checklist-burndown.luau",
 			"/tools/lib/checklist.luau",
 			"/tools/merge-rows.luau",
+			"/tools/antigravity-helper.luau",
+			"/tools/lib/antigravity-harness.luau",
 			"/tools/lib/row-merge.luau",
 			"/.agents/**",
 			"/.claude/**",
@@ -68,6 +70,7 @@ return {
 				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",
 				MergeRows = "tools/merge-rows.luau",
+				AntigravityHelper = "tools/antigravity-helper.luau",
 			},
 		},
 		dependencies = {

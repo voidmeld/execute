@@ -1026,6 +1026,13 @@ name, for example an absolute path. Its argument builder receives the worktree, 
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
 
+`antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
+lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).
+Heavy, medium and light default to `pro`, `flash` and `flash_lite`. `extra(tree)` adds per-lane arguments such as
+`--workspace` or `--timeout`. The helper refuses with exit 3 when the app is not running, and binds the worktree as
+the conversation's workspace. It writes the final message to the report. It reports quota exhaustion in the form
+the harness's detector reads. The [Antigravity adapter](../adapters/antigravity/README.md) has the full contract.
+
 Set `grace` in seconds to keep hygiene away from a worktree that holds a live helper started outside the
 tick or that was created within that many seconds.
 

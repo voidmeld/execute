@@ -12,6 +12,7 @@ doc REFERENCE-SHELF.template.md
 doc STATE.template.md
 doc STRATEGY.template.md
 doc adapters/README.md
+doc adapters/antigravity/README.md
 doc docs/OPERATING.md
 doc docs/VALIDATE.md
 doc docs/api.md

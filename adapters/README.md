@@ -7,3 +7,4 @@ Use the adapter for the helper's session. Resume it when a result arrives or its
 
 - [Codex](codex/README.md)
 - [Claude](claude/README.md)
+- [Antigravity](antigravity/README.md)
