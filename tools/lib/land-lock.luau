@@ -71,7 +71,14 @@ end
 
 function Lock.with<T>(path: string, lane: string, work: () -> T): T
 	local directory = assert(path:match("^(.+)/[^/]+$"))
-	fs.createDirectory(directory, { makeParents = true })
+	if not fs.exists(directory) then
+		local made, problem = pcall(function()
+			fs.createDirectory(directory, { makeParents = true })
+		end)
+		if not made and not fs.exists(directory) then
+			error(problem, 0)
+		end
+	end
 	local staging = path .. "." .. Files.unique()
 	local owner = assert(Lock.owner(process.pid()), "missing lock owner PID")
 	fs.createDirectory(staging)
