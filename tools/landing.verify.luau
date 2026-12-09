@@ -407,6 +407,107 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it("takes the oldest lane branches first, then a front entry, and lands a held entry alone", function()
+			Temporary.run(Temporary.root(), "queue-order", function(dir)
+				local batches: { string } = {}
+				local function land(_: string, entries: { Queue.Request }): string
+					local names: { string } = {}
+					local lines: { string } = {}
+					for _, entry in entries do
+						table.insert(names, entry.name)
+						table.insert(lines, "LANDED " .. entry.name .. " abc")
+					end
+					table.insert(batches, table.concat(names, " "))
+					return table.concat(lines, "\n")
+				end
+				local born: { [string]: number } = { young = 300, old = 100, middle = 200 }
+				local function age(lane: string): number?
+					return born[lane]
+				end
+				local function drain(order: Queue.Born?)
+					Queue.drain(dir, dir, land, function() end, nil, nil, nil, nil, order)
+				end
+				for _, lane in { "young", "old", "unknown", "middle" } do
+					Queue.enqueue(dir, lane)
+				end
+				test.expect(Queue.waiting(dir)):toBe(4)
+				drain(age)
+				for _, lane in { "c", "a", "b" } do
+					Queue.enqueue(dir, lane)
+				end
+				drain(nil)
+				for _, lane in { "first", "second", "third", "fourth" } do
+					Queue.enqueue(dir, lane)
+				end
+				test.expect(Queue.front(dir, "third"):match("^%d+%-third$")):toBeTruthy()
+				drain(age)
+				for _, lane in { "p", "q", "r" } do
+					Queue.enqueue(dir, lane)
+				end
+				Queue.hold(dir, "q")
+				drain(age)
+				test.expect(Queue.held(dir).p):toBeTruthy()
+				test.expect(Queue.waiting(dir)):toBe(2)
+				drain(age)
+				test.expect(batches):toEqual({
+					"old middle young unknown",
+					"c a b",
+					"third first second fourth",
+					"q",
+					"p r",
+				})
+				local held, problem = pcall(Queue.hold, dir, "absent")
+				test.expect(held):toBe(false)
+				test.expect(tostring(problem)):toContain("absent is not in the landing queue")
+				test.expect(Queue.waiting(dir)):toBe(0)
+				for _, file in fs.listDirectory(dir) do
+					test.expect(file.name:match("%.hold$") or file.name:match("%.front$")):toBeNil()
+				end
+				return true
+			end)
+		end)
+		test.it("follows a detached batch through the entry it started first, not the lowest sequence", function()
+			Temporary.run(Temporary.root(), "queue-order-detached", function(dir)
+				Queue.enqueue(dir, "newer")
+				local older = assert(Queue.enqueue(dir, "older"):match("^(.+)%.txt$"))
+				local owner: string? = "running"
+				local lines: { string } = {}
+				local function tick()
+					Queue.drain(
+						dir,
+						dir,
+						function(_, entries)
+							test.expect(entries[1].name):toBe("older")
+							return 77
+						end,
+						function(line)
+							table.insert(lines, line)
+						end,
+						function()
+							return owner
+						end,
+						nil,
+						nil,
+						nil,
+						function(lane)
+							return if lane == "older" then 1 else 2
+						end
+					)
+				end
+				tick()
+				test.expect(fs.readFileToString(dir .. "/" .. older .. ".pid")):toBe("77\nrunning")
+				fs.writeStringToFile(dir .. "/" .. older .. ".log", "LANDED older abc\nLANDED newer def\n")
+				tick()
+				test.expect(table.concat(lines, "\n")):toContain("LANDED older abc")
+				test.expect(table.concat(lines, "\n")):toContain("LANDED newer def")
+				owner = nil
+				tick()
+				test.expect(Queue.held(dir).older):toBeFalsy()
+				test.expect(Queue.held(dir).newer):toBeFalsy()
+				test.expect(Queue.failed(dir).newer):toBeFalsy()
+				return true
+			end)
+		end)
 		test.it("records a pushed landing whose release held as landed with its one-line note", function()
 			Temporary.run(Temporary.root(), "held-release", function(dir)
 				Queue.enqueue(dir, "pushed", "publish")
@@ -1141,6 +1242,18 @@ return function(suite: Verify.Harness)
 				test.expect(message):toContain("QUEUED")
 				test.expect(fs.exists(dir .. "/doing/good.txt")):toBe(false)
 				test.expect(fs.readFileToString(dir .. "/landing/good.txt")):toBe("brief\n")
+				ok, message = Landing.command(policy, dir, { "land", "hold", "good" })
+				test.expect(ok):toBe(true)
+				test.expect(message:match("^HOLD %d+%-good: it lands alone in the next batch")):toBeTruthy()
+				ok, message = Landing.command(policy, dir, { "land", "front", "good" })
+				test.expect(ok):toBe(true)
+				test.expect(message:match("^FRONT %d+%-good: ")):toBeTruthy()
+				ok, message = Landing.command(policy, dir, { "land", "front", "missing" })
+				test.expect(ok):toBe(false)
+				test.expect(message):toBe("FAIL missing: missing is not in the landing queue")
+				ok, message = Landing.command(policy, dir, { "land", "hold" })
+				test.expect(ok):toBe(false)
+				test.expect(message):toBe(Landing.USAGE)
 				ok, message = Landing.command(policy, dir, { "land", "--", "good", "" })
 				test.expect(ok):toBe(false)
 				test.expect(message):toContain("FAIL good:")

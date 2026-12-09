@@ -850,7 +850,7 @@ date, or generated manifests are undeclared.
 Use the packaged host modules under `tools/lib` from an authorized operator entry point.
 Supply repository and worktree paths, branch conventions, commands, timeouts and a queue under an
 ignored operations directory. `landing.command(policy, home, argv)` dispatches `enqueue <lane> [reason]`,
-a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`. Set `report(repo, lane)` to return the lane's
+`hold <lane>`, `front <lane>`, a batch `[--] <lane> [reason] [<lane> reason]...` and a guarded trunk `push`. Set `report(repo, lane)` to return the lane's
 report text; `enqueue` then refuses a lane whose report lacks the [summary block](helper-brief.md#report-summary), as
 checked by `lane-reports.summaryProblem`. Set `markers(repo)` to return `{ claimed, landing }`, the directory of claim markers
 and a landing directory. A queued lane's `<claimed>/<lane>.txt` then moves to `landing`, so its claim stops holding a
@@ -859,7 +859,16 @@ does one move and returns false when there is no marker or the destination alrea
 `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
-Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch. `landing.run(policy, home, entries)` fetches
+Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch.
+Waiting entries go in enqueue order. Pass an optional ninth `born(lane)` argument returning when the lane's branch was
+created, or nil, to take the oldest branches first. A lane that failed and enqueued again, or waited behind slow
+batches, then does not fall to the back while its branch ages. Unknown ages go last, and enqueue order breaks ties.
+`land-queue.front(dir, lane)` moves a queued lane ahead of every other waiting entry, and `land-queue.hold(dir, lane)`
+lands it alone: the next batch holds only that lane, and every other entry, including later ones, waits until it is
+decided. Both return the entry name, fail for a lane that is not queued, and are cleared with the entry. `land hold <lane>`
+and `land front <lane>` call them and print `HOLD <entry>` or `FRONT <entry>`. `land-queue.waiting(dir)` counts the
+entries not yet in a batch, and `land-queue.withdraw(dir, lane)` removes a waiting lane's entry and returns its release
+reason, refusing one that is landing now. `landing.run(policy, home, entries)` fetches
 the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
 conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch first
 attributes the failure: with `policy.groups`, the failing groups are mapped to the lanes whose brief or changed
@@ -969,7 +978,7 @@ Set `lightSlots` to limit the lanes that do not reserve the resource; without it
 A full pool reports the queued brief and its slot holders. A queued brief protects its branch during hygiene. A finished lane with a report and a missing worktree prints a recovery diagnostic on each tick. Set optional `reportedIdleSeconds` to end an identified helper after its ready report and that many seconds of unchanged cumulative CPU time. Custom hosts supply `cpuTime(pid)` and `signal` to enable this behavior.
 Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
 A host with individually assigned resources can set `resourceKeys(body)` to return distinct identifiers and supply `resourceInventory()` returning two maps, identifiers already open and identifiers reserved externally with their owners. Each identifier is assigned to one lane at a time, including multi-resource briefs and other starts in the same tick. Reusing open resources still requires one unit of memory headroom. A host memory sample may include a `hold` message to defer starts under operating-system pressure.
-With `owners.nativeClaims = true` and a configured marker directory, `claim LANE` checks the queued brief under the scheduler lock and moves it into that directory when capacity permits. The claim first creates the lane worktree on `branchPrefix .. LANE` from the trunk, through `worktreeCommand` when set, and refuses an existing path. When the policy names `setup`, the claim runs that command inside the new worktree after releasing the lock, so ticks and landings continue during a long setup. It prints `CLAIMED LANE` once setup succeeds; a failed setup keeps the claim and names the command to rerun in the worktree. Start the native worker after `CLAIMED`. A tick that finds the lock held still starts queued landings, then fails naming the lock; a rebase conflict found then is printed as `HELD` for a manual restack. Remove the marker on release. Both native and scheduled workers consume the same resource and headless pools.
+With `owners.nativeClaims = true` and a configured marker directory, `claim LANE` checks the queued brief under the scheduler lock and moves it into that directory when capacity permits. Set `maxWaitingLandings` to refuse a claim while the landing queue holds more waiting entries than that, naming the depth, so lanes are not claimed faster than landing absorbs them. The claim first creates the lane worktree on `branchPrefix .. LANE` from the trunk, through `worktreeCommand` when set, and refuses an existing path. When the policy names `setup`, the claim runs that command inside the new worktree after releasing the lock, so ticks and landings continue during a long setup. It prints `CLAIMED LANE` once setup succeeds; a failed setup keeps the claim and names the command to rerun in the worktree. Start the native worker after `CLAIMED`. A tick that finds the lock held still starts queued landings, then fails naming the lock; a rebase conflict found then is printed as `HELD` for a manual restack. Remove the marker on release. Both native and scheduled workers consume the same resource and headless pools.
 A claim rewrites its marker, so the marker's modification time records when the lane was claimed. When the host supplies `bootTime()` and `modified(path)`, a tick resumes a claim made before the host last started. It does so only if the claim's worktree remains, it has no report, it is not in the landing queue, and no recorded run or helper in its worktree is live. The tick moves the marker back to the queue and records a continuation, which gets the brief's full cap and runs in place like `continue`. A claim made after the restart is left alone.
 A queued brief whose worktree or report already exists never stops the tick. When the host supplies `ahead(repo, branch, trunk)` and the lane branch has commits that are not on the trunk, the brief continues in place with its full cap. Otherwise the tick prints `HELD` with the reason each tick, and `status` lists the brief as `held`.
 A separate `cap: <N>m` or `cap: <N>h` line within the bounds, or `cap: none` when `open` is set, and
@@ -1053,6 +1062,16 @@ worktree is clean and it has not failed that way before, the tick runs `continue
 to tell the worker to rebase its commits onto the trunk, resolve each conflict keeping both sides' intent, rerun its
 brief's checks and enqueue again. Otherwise the tick prints `HELD <lane>` with the reason, and the operator restacks it.
 The tick passes the matching `restack(lane)` function as the seventh argument of `land-queue.drain`.
+When the host supplies `branchCreated(repo, branch)`, the tick passes it for each lane's branch as `born`, so landings
+take the oldest lane branches first. `branch-age.created(run, refs, branch)` dates a branch the way `branch-age.read` does.
+
+Set `relane = { landing, hold }`, two directories under the state directory, with native claims to enable
+`relane LANE`. It refuses a lane with a live worker, uncommitted changes or a landing in progress. It records the lane
+branch's commits ahead of the trunk and withdraws its waiting landing. It writes `queue/<next>.txt` from the claim or
+landing marker's header block, with `verified:` moved to the trunk when the host supplies `revision`. The new brief
+cherry-picks those commits in order and enqueues with the same release reason. It then deletes the worktree and branch unmerged and moves the
+marker to `hold` with a `Relaned as <next>` note naming the commits. `lane-operations.relaneName(lane)` names the next
+lane: `12-name` becomes `12r-name` and `12r-name` becomes `12rr-name`.
 
 Set either limit of `stall = { waiting?, resource? }` in seconds. Each tick prints `STALLED` for a brief that has waited that long since
 it was last written, and for a resource process that old with no open document. Supply `resources` for the second.
@@ -1174,7 +1193,7 @@ A short branch lifetime keeps lanes small and stops abandoned work from drifting
 branch and checkout ages through an injected `run(argv)` that returns Git's standard output, or an empty string on
 failure. `read(run, { trunk, remote })` dates each local branch except the trunk by its oldest reflog entry, falling
 back to its oldest commit ahead of `<remote>/<trunk>` and then its tip, and each remote branch by its oldest commit
-ahead. `checkouts(run, refs)` lists detached worktrees, such as release checkouts, with how far their head is behind
+ahead. `created(run, refs, name)` dates one local branch the same way, or returns nil. `checkouts(run, refs)` lists detached worktrees, such as release checkouts, with how far their head is behind
 the remote trunk in seconds.
 
 Pass `limits = { limit, warn? }` in seconds. `items(entries, now, limits)` returns

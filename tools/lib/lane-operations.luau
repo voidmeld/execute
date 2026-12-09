@@ -47,6 +47,8 @@ export type Policy = {
 	setup: { string }?,
 	restack: { note: string }?,
 	maxBatch: number?,
+	maxWaitingLandings: number?,
+	relane: { landing: string, hold: string }?,
 }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
@@ -127,6 +129,7 @@ export type Deps = {
 	ahead: ((repo: string, branch: string, trunk: string) -> number?)?,
 	revision: ((repo: string, ref: string) -> string?)?,
 	stacked: ((repo: string, branch: string, trunk: string, prefix: string) -> { string })?,
+	branchCreated: ((repo: string, branch: string) -> number?)?,
 }
 
 local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
@@ -1403,8 +1406,118 @@ local function restackAfterConflict(policy: Policy, repo: string, trees: string,
 	)
 end
 
+function Queue.relaneName(name: string): string
+	local number, rest = name:match("^(%d+r*)(%-.+)$")
+	return if number and rest then number .. "r" .. rest else name .. "-r"
+end
+
+local function relane(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps): string
+	local rule = assert(policy.relane, "relane not configured")
+	assert(name:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	local claimed = assert(policy.owners and policy.owners.markers, "native claims not configured")
+	local found: { string } = {}
+	for _, directory in { claimed, rule.landing } do
+		local candidate = root .. "/" .. directory .. "/" .. name .. ".txt"
+		if fs.exists(candidate) then
+			table.insert(found, candidate)
+		end
+	end
+	assert(#found > 0, name .. " has no claim or landing marker")
+	assert(#found == 1, name .. " has both a claim and a landing marker")
+	local marker = found[1]
+	local fresh = Queue.relaneName(name)
+	for _, directory in { "queue", claimed, rule.landing, rule.hold } do
+		assert(
+			not fs.exists(root .. "/" .. directory .. "/" .. fresh .. ".txt"),
+			fresh .. " already exists in " .. directory
+		)
+	end
+	local parked = root .. "/" .. rule.hold .. "/" .. name .. ".txt"
+	assert(not fs.exists(parked), name .. " is already held at " .. parked)
+	assert(deps.helpers(trees)[name] == nil, name .. " has a live helper")
+	for _, run in readRuns(root, policy.legacyHarness or deps.primary.engine) do
+		local pid = run.lane.pid
+		local live = run.lane.name == name and pid ~= nil and run.identity ~= nil and deps.identity(pid) == run.identity
+		assert(not live, name .. " has a live worker")
+	end
+	local land = root .. "/land-queue"
+	for _, entry in if fs.exists(land) then fs.listDirectory(land) else {} do
+		local queued, ext = entry.name:match("^%d+%-(.+)%.(%a+)$")
+		assert(queued ~= name or ext ~= "running", name .. " is landing now; relane it after its batch is decided")
+	end
+	local tree = trees .. "/" .. name
+	local branch = policy.branchPrefix .. name
+	if fs.exists(tree) then
+		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, tree)
+		assert(status == "", name .. " has uncommitted changes in " .. tree)
+	end
+	local commits: { string } = {}
+	local shas: { string } = {}
+	local log =
+		deps.run({ "git", "log", "--reverse", "--format=%H %s", policy.main .. "..refs/heads/" .. branch, "--" }, repo)
+	for line in log:gmatch("[^\n]+") do
+		table.insert(commits, line)
+		table.insert(shas, (line:match("^(%x+)") or line))
+	end
+	local body = fs.readFileToString(marker):gsub("\r\n", "\n")
+	local trunk = if deps.revision then deps.revision(repo, policy.main) else nil
+	local header: { string } = {}
+	for line in (body:match("^(.-)\n\n") or body):gmatch("[^\n]+") do
+		table.insert(header, if trunk and line:match("^verified:") then "verified: " .. trunk else line)
+	end
+	local reason = LandQueue.withdraw(land, name)
+	local steps: { string } = {
+		("Relane: lane %s was retired unmerged to keep its branch inside the age limit, so its worktree and branch were deleted. Carry its work onto fresh %s and land it."):format(
+			name,
+			policy.main
+		),
+	}
+	if #commits > 0 then
+		table.insert(steps, ("- Cherry-pick these commits in order onto %s:"):format(policy.main))
+		for _, line in commits do
+			table.insert(steps, "  - " .. line)
+		end
+		table.insert(
+			steps,
+			"- Resolve each conflict keeping both sides' intent, rerun the original brief's checks and enqueue at once."
+		)
+	else
+		table.insert(steps, ("- It had no commits ahead of %s; do the original brief's work."):format(policy.main))
+	end
+	table.insert(
+		steps,
+		if reason and reason ~= ""
+			then ('- Enqueue with the same release reason: "%s".'):format(reason)
+			else "- Enqueue without a release reason, as the original was."
+	)
+	table.insert(steps, ("- The original brief is %s and its report is %s/reports/%s.txt."):format(parked, root, name))
+	local brief = root .. "/queue/" .. fresh .. ".txt"
+	Files.writeFile(brief, table.concat(header, "\n") .. "\n\n" .. table.concat(steps, "\n") .. "\n")
+	local deleted, problem = pcall(function()
+		if fs.exists(tree) then
+			deps.run({ "git", "worktree", "remove", "--", tree }, repo)
+		end
+		deps.run({ "git", "branch", "-D", branch }, repo)
+	end)
+	if not deleted then
+		fs.remove(brief)
+		if reason then
+			LandQueue.enqueue(land, name, if reason == "" then nil else reason)
+		end
+		error(problem, 0)
+	end
+	local note = ("Relaned as %s: worktree and branch deleted unmerged; carry commits %s\n"):format(
+		fresh,
+		if #shas > 0 then table.concat(shas, " ") else "none"
+	)
+	fs.createDirectory(root .. "/" .. rule.hold, { makeParents = true })
+	Files.writeFile(parked, body .. (if body:sub(-1) == "\n" then "" else "\n") .. note)
+	fs.remove(marker)
+	return ("RELANED %s as %s: %d commits to carry, brief %s"):format(name, fresh, #commits, brief)
+end
+
 local USAGE =
-	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE"
+	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE | relane LANE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
 	if argv[2] == "mode" and (#argv == 2 or #argv == 3) then
@@ -1416,7 +1529,16 @@ function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
 		return "preview", nil, nil
 	end
-	if #argv == 3 and (argv[2] == "admit" or argv[2] == "claim" or argv[2] == "close" or argv[2] == "prompt") then
+	if
+		#argv == 3
+		and (
+			argv[2] == "admit"
+			or argv[2] == "claim"
+			or argv[2] == "close"
+			or argv[2] == "prompt"
+			or argv[2] == "relane"
+		)
+	then
 		return argv[2], argv[3], nil
 	end
 	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status" or argv[2] == "wait"), USAGE)
@@ -1474,7 +1596,10 @@ function Queue.run(
 		assert(not problem, problem)
 		return
 	end
-	assert(action == "tick" or action == "continue" or action == "claim" or action == "mode", USAGE)
+	assert(
+		action == "tick" or action == "continue" or action == "claim" or action == "mode" or action == "relane",
+		USAGE
+	)
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
@@ -1492,7 +1617,12 @@ function Queue.run(
 				end
 				else nil,
 			restack,
-			policy.maxBatch
+			policy.maxBatch,
+			if deps.branchCreated
+				then function(lane: string): number?
+					return assert(deps.branchCreated)(repo, policy.branchPrefix .. lane)
+				end
+				else nil
 		)
 	end
 	local acquired, refusal = pcall(function()
@@ -1541,6 +1671,16 @@ function Queue.run(
 			)
 			local name = assert(target, USAGE)
 			assert(name:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+			local limit = policy.maxWaitingLandings
+			local waiting = if limit then LandQueue.waiting(root .. "/land-queue") else 0
+			assert(
+				not limit or waiting <= limit,
+				("the landing queue holds %d waiting entries, more than %d; let landing absorb them before claiming %s"):format(
+					waiting,
+					limit or 0,
+					name
+				)
+			)
 			local problem = admit(policy, repo, root .. "/queue/" .. name .. ".txt", deps)
 			assert(not problem, problem)
 			cycle(policy, repo, trees, root, action, deps, name)
@@ -1549,6 +1689,10 @@ function Queue.run(
 		end
 		if action == "continue" then
 			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
+			return
+		end
+		if action == "relane" then
+			deps.print(relane(policy, repo, trees, root, assert(target, USAGE), deps))
 			return
 		end
 		drainLandings(if policy.restack

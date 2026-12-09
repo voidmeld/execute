@@ -55,19 +55,82 @@ function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
 	end)
 end
 
-type Entry = { id: string, lane: string, sequence: number, running: boolean }
+type Entry = { id: string, lane: string, sequence: number, running: boolean, hold: boolean, front: boolean }
 export type Request = { name: string, reason: string? }
 export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
 type Identity = (number) -> string?
 export type Tip = (lane: string) -> string?
 export type Restack = (lane: string) -> ()
+export type Born = (lane: string) -> number?
 
 local function clear(path: string)
-	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued" } do
+	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".hold", ".front" } do
 		if fs.exists(path .. ext) then
 			fs.remove(path .. ext)
 		end
 	end
+end
+
+local function queued(dir: string): { { id: string, lane: string, running: boolean } }
+	local found: { { id: string, lane: string, running: boolean } } = {}
+	if fs.exists(dir) then
+		for _, file in fs.listDirectory(dir) do
+			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
+			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
+				table.insert(found, { id = seq .. "-" .. lane, lane = lane, running = ext == "running" })
+			end
+		end
+	end
+	return found
+end
+
+function LandQueue.waiting(dir: string): number
+	local count = 0
+	for _, entry in queued(dir) do
+		if not entry.running then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function mark(dir: string, lane: string, ext: string): string
+	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	return Lock.with(dir .. "/enqueue.lock", lane, function()
+		for _, entry in queued(dir) do
+			if entry.lane == lane then
+				Files.writeFile(dir .. "/" .. entry.id .. ext, "")
+				return entry.id
+			end
+		end
+		error(lane .. " is not in the landing queue", 0)
+	end)
+end
+
+function LandQueue.withdraw(dir: string, lane: string): string?
+	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	if not fs.exists(dir) then
+		return nil
+	end
+	return Lock.with(dir .. "/enqueue.lock", lane, function(): string?
+		local reason: string? = nil
+		for _, entry in queued(dir) do
+			if entry.lane == lane then
+				assert(not entry.running, lane .. " is landing now; wait until its batch is decided")
+				reason = fs.readFileToString(dir .. "/" .. entry.id .. ".txt")
+				clear(dir .. "/" .. entry.id)
+			end
+		end
+		return reason
+	end)
+end
+
+function LandQueue.hold(dir: string, lane: string): string
+	return mark(dir, lane, ".hold")
+end
+
+function LandQueue.front(dir: string, lane: string): string
+	return mark(dir, lane, ".front")
 end
 
 local function snapshot(dir: string): { Entry }
@@ -76,11 +139,14 @@ local function snapshot(dir: string): { Entry }
 		for _, file in fs.listDirectory(dir) do
 			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
 			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
+				local id = seq .. "-" .. lane
 				table.insert(entries, {
-					id = seq .. "-" .. lane,
+					id = id,
 					lane = lane,
 					sequence = assert(tonumber(seq)),
 					running = ext == "running",
+					hold = fs.exists(dir .. "/" .. id .. ".hold"),
+					front = fs.exists(dir .. "/" .. id .. ".front"),
 				})
 			end
 		end
@@ -113,7 +179,8 @@ local function drain(
 	identity: Identity,
 	tip: Tip?,
 	restack: Restack?,
-	maxBatch: number?
+	maxBatch: number?,
+	born: Born?
 )
 	local entries = snapshot(dir)
 	if #entries == 0 then
@@ -180,7 +247,14 @@ local function drain(
 		table.insert(if entry.running then running else pending, entry)
 	end
 	if #running > 0 then
-		local leader = dir .. "/" .. running[1].id
+		local head = running[1]
+		for index = #running, 1, -1 do
+			local path = dir .. "/" .. running[index].id
+			if fs.exists(path .. ".pid") or fs.exists(path .. ".log") then
+				head = running[index]
+			end
+		end
+		local leader = dir .. "/" .. head.id
 		local pid, started = (Files.readFile(leader .. ".pid") or ""):match("^(%d+)\n(.+)$")
 		if pid and identity(assert(tonumber(pid))) == started then
 			local found = outcomes((Files.readFile(leader .. ".log") or ""):match("^(.*)\n") or "")
@@ -222,13 +296,40 @@ local function drain(
 		table.move(pending, 1, #pending, #requeued + 1, requeued)
 		pending = requeued
 	end
+	local created: { [string]: number } = {}
+	local function age(entry: Entry): number
+		local found = created[entry.id]
+		if not found then
+			found = (if born then born(entry.lane) else nil) or math.huge
+			created[entry.id] = found
+		end
+		return found
+	end
+	local function rank(entry: Entry): number
+		return if entry.hold then 0 elseif entry.front then 1 else 2
+	end
+	table.sort(pending, function(a: Entry, b: Entry): boolean
+		if rank(a) ~= rank(b) then
+			return rank(a) < rank(b)
+		end
+		if born and age(a) ~= age(b) then
+			return age(a) < age(b)
+		end
+		return a.sequence < b.sequence
+	end)
+	local alone: Entry? = nil
+	for _, entry in pending do
+		if entry.hold and not recorded[entry.id] and not alone then
+			alone = entry
+		end
+	end
 	local batch: { Entry } = {}
 	local requests: { Request } = {}
 	for _, entry in pending do
 		local path = dir .. "/" .. entry.id
 		if recorded[entry.id] then
 			clear(path)
-		elseif not (maxBatch and #batch >= maxBatch) then
+		elseif (alone == nil or alone == entry) and not (maxBatch and #batch >= maxBatch) then
 			fs.move(path .. ".txt", path .. ".running")
 			local reason = fs.readFileToString(path .. ".running")
 			table.insert(batch, entry)
@@ -262,13 +363,14 @@ function LandQueue.drain(
 	identity: Identity?,
 	tip: Tip?,
 	restack: Restack?,
-	maxBatch: number?
+	maxBatch: number?,
+	born: Born?
 )
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end, tip, restack, maxBatch)
+			end, tip, restack, maxBatch, born)
 			return true
 		end)
 	end
