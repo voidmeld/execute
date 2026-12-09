@@ -50,6 +50,8 @@ return function(suite: Verify.Harness)
 				{ name = "work/young", createdAt = 1000 },
 				{ name = "upstream/work/pushed", createdAt = 2500 },
 			})
+			test.expect(BranchAge.created(run, REFS, "work/young")):toBe(1000)
+			test.expect(BranchAge.created(run, REFS, "work/missing")):toBeNil()
 		end)
 
 		test.it("lets detached checkouts live long but flags one the limit behind the trunk", function()

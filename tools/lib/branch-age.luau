@@ -34,18 +34,21 @@ local function oldestAhead(run: Run, base: string, ref: string): number?
 	return if last ~= nil then tonumber(last) else nil
 end
 
+function BranchAge.created(run: Run, refs: Refs, name: string): number?
+	local reflog = lines(run({ "git", "reflog", "show", "--date=unix", "--format=%gd", "refs/heads/" .. name }))
+	local oldest = reflog[#reflog]
+	local stamp = if oldest ~= nil then oldest:match("@{(%d+)}$") else nil
+	return (if stamp ~= nil then tonumber(stamp) else nil)
+		or oldestAhead(run, refs.remote .. "/" .. refs.trunk, name)
+		or commitTime(run, { "git", "log", "-1", "--format=%ct", name })
+end
+
 function BranchAge.read(run: Run, refs: Refs): { Entry }
 	local base = refs.remote .. "/" .. refs.trunk
 	local entries: { Entry } = {}
 	for _, name in lines(run({ "git", "for-each-ref", "--format=%(refname:short)", "refs/heads" })) do
 		if name ~= refs.trunk then
-			local reflog = lines(run({ "git", "reflog", "show", "--date=unix", "--format=%gd", "refs/heads/" .. name }))
-			local oldest = reflog[#reflog]
-			local stamp = if oldest ~= nil then oldest:match("@{(%d+)}$") else nil
-			local created = (if stamp ~= nil then tonumber(stamp) else nil)
-				or oldestAhead(run, base, name)
-				or commitTime(run, { "git", "log", "-1", "--format=%ct", name })
-			table.insert(entries, { name = name, createdAt = created or 0 })
+			table.insert(entries, { name = name, createdAt = BranchAge.created(run, refs, name) or 0 })
 		end
 	end
 	local remotes = run({ "git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/" .. refs.remote })

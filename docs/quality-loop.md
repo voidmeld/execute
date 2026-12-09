@@ -194,6 +194,12 @@ eligible tick resumes the existing worktree with its commits and local edits, gi
 the original cap from relaunch. The worker must have exited, its tree must exist, and the lane
 must be outside the landing queue and still unlanded.
 
+Use `lanes relane <lane>` when a finished lane's branch nears the branch age limit before it lands. It deletes the
+worktree and branch unmerged and withdraws its waiting landing. It parks the marker in the hold directory with a note
+naming the commits. It queues a fresh brief that cherry-picks those commits onto the trunk and keeps the release reason.
+Use `land hold <lane>` to land one fix alone while every other entry waits, and `land front <lane>` to move a lane
+to the head of the next batch.
+
 - **Measure in parallel.** Keep one runtime per area open and target each by id. Run a scenario in every runtime
   that has one to run, in the background, never inside a call that can time out and leave a runtime playing.
 - **Start where the fault is.** A fault late in a long route gets a scenario start point that seeds the earlier

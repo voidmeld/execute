@@ -1533,6 +1533,118 @@ return function(suite: Verify.Harness)
 			end
 		)
 
+		test.it(
+			"refuses a claim while more landings wait than the limit and relanes a lane onto a fresh brief",
+			function()
+				Temporary.run(Temporary.root(), "lane-relane", function(repo)
+					local root = repo .. "/ops"
+					local trees = repo .. "/trees"
+					local function git(cwd: string, ...: string): string
+						local result = process.run({ "git", ... }, { cwd = cwd })
+						assert(result.ok, result.stderr)
+						return (result.stdout:gsub("%s+$", ""))
+					end
+					git(repo, "init", "-q", "-b", "trunk")
+					git(repo, "config", "user.name", "Fixture")
+					git(repo, "config", "user.email", "fixture@example.invalid")
+					git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+					local trunk = git(repo, "rev-parse", "HEAD")
+					git(repo, "worktree", "add", "-q", "-b", "work/12-job", trees .. "/12-job", "trunk")
+					git(trees .. "/12-job", "commit", "-q", "--allow-empty", "-m", "first step")
+					git(trees .. "/12-job", "commit", "-q", "--allow-empty", "-m", "second step")
+					local first = git(repo, "rev-parse", "work/12-job~1")
+					local second = git(repo, "rev-parse", "work/12-job")
+					for _, directory in { "queue", "doing", "landing" } do
+						fs.createDirectory(root .. "/" .. directory, { makeParents = true })
+					end
+					local brief = "editor: no\ncap: 10m\nverified: 1234567\nmodel: medium\n\nDo the job.\n"
+					fs.writeStringToFile(root .. "/landing/12-job.txt", brief)
+					fs.writeStringToFile(root .. "/doing/busy.txt", brief)
+					fs.writeStringToFile(root .. "/queue/next.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
+					local land = root .. "/land-queue"
+					LandQueue.enqueue(land, "12-job", "publish the job")
+					LandQueue.enqueue(land, "other")
+					local busy = LandQueue.enqueue(land, "busy")
+					fs.move(land .. "/" .. busy, land .. "/" .. busy:gsub("%.txt$", ".running"))
+					local printed: { string } = {}
+					local deps = Queue.host({
+						primary = {
+							engine = "native",
+							models = { heavy = "default", medium = "mid", light = "small" },
+							native = true,
+						},
+						peers = { helpers = {}, resources = {} },
+						executable = function()
+							return nil
+						end,
+						landCommand = { "true" },
+					})
+					deps.print = function(line: string)
+						table.insert(printed, line)
+					end
+					deps.helpers = function(): { [string]: boolean }
+						return {}
+					end
+					local policy: Queue.Policy = {
+						stateDir = "ops",
+						resource = "editor",
+						slots = function()
+							return 1
+						end,
+						caps = { minimum = 60, maximum = 3600 },
+						main = "trunk",
+						branchPrefix = "work/",
+						owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true },
+						maxWaitingLandings = 1,
+						relane = { landing = "landing", hold = "hold" },
+					}
+					local claimed, refusal = pcall(Queue.run, policy, "claim", repo, trees, deps, "next", nil)
+					test.expect(claimed):toBe(false)
+					test.expect(tostring(refusal)):toContain(
+						"the landing queue holds 2 waiting entries, more than 1; let landing absorb them before claiming next"
+					)
+					test.expect(fs.exists(root .. "/queue/next.txt")):toBe(true)
+					local landing, problem = pcall(Queue.run, policy, "relane", repo, trees, deps, "busy", nil)
+					test.expect(landing):toBe(false)
+					test.expect(tostring(problem)):toContain("busy is landing now")
+					test.expect(fs.exists(root .. "/doing/busy.txt")):toBe(true)
+					test.expect(fs.exists(root .. "/queue/busyr.txt") or fs.exists(root .. "/queue/busy-r.txt"))
+						:toBe(false)
+					Queue.run(policy, "relane", repo, trees, deps, "12-job")
+					test.expect(printed[#printed])
+						:toBe("RELANED 12-job as 12r-job: 2 commits to carry, brief " .. root .. "/queue/12r-job.txt")
+					local fresh = fs.readFileToString(root .. "/queue/12r-job.txt")
+					test.expect(
+						fresh:sub(1, #("editor: no\ncap: 10m\nverified: " .. trunk .. "\nmodel: medium\n\nRelane: "))
+					)
+						:toBe("editor: no\ncap: 10m\nverified: " .. trunk .. "\nmodel: medium\n\nRelane: ")
+					test.expect(fresh):toContain("  - " .. first .. " first step\n  - " .. second .. " second step\n")
+					test.expect(fresh):toContain('- Enqueue with the same release reason: "publish the job".')
+					test.expect(fresh):toContain(root .. "/hold/12-job.txt")
+					test.expect(fresh).never:toContain("Do the job.")
+					test.expect(fs.readFileToString(root .. "/hold/12-job.txt")):toBe(
+						brief
+							.. "Relaned as 12r-job: worktree and branch deleted unmerged; carry commits "
+							.. first
+							.. " "
+							.. second
+							.. "\n"
+					)
+					test.expect(fs.exists(root .. "/landing/12-job.txt")):toBe(false)
+					test.expect(fs.exists(trees .. "/12-job")):toBe(false)
+					test.expect(assert(deps.revision)(repo, "refs/heads/work/12-job")):toBeNil()
+					test.expect(LandQueue.held(land)["12-job"]):toBeFalsy()
+					test.expect(LandQueue.held(land).other):toBeTruthy()
+					test.expect(LandQueue.waiting(land)):toBe(1)
+					Queue.run(policy, "claim", repo, trees, deps, "next")
+					test.expect(printed[#printed]):toBe("CLAIMED next")
+					test.expect(Queue.relaneName("12r-job")):toBe("12rr-job")
+					test.expect(Queue.relaneName("plain")):toBe("plain-r")
+					return true
+				end)
+			end
+		)
+
 		test.it("accepts a report summary only with a verdict word and exactly one line of each other kind", function()
 			local Reports = require("./lib/lane-reports")
 			local good = "Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n"

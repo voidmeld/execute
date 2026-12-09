@@ -522,10 +522,29 @@ function Land.settle(policy: Policy, home: string, token: string, commands: Peer
 	end)
 end
 
-Land.USAGE = 'usage: land enqueue <lane> ["release reason"] | [--] <lane> ["reason"] [<lane> "reason"]... | push'
+Land.USAGE =
+	'usage: land enqueue <lane> ["release reason"] | hold <lane> | front <lane> | [--] <lane> ["reason"] [<lane> "reason"]... | push'
 
 function Land.command(policy: Policy, home: string, args: { string }): (boolean, string)
 	local action = args[2]
+	if action == "hold" or action == "front" then
+		local lane = args[3]
+		if #args ~= 3 or not lane:match("^[%w][%w_%.%-]*$") then
+			return false, Land.USAGE
+		end
+		local ok, result = pcall(function(): string
+			local queue = policy.queue(policy.config(home, lane, nil).repo)
+			if action == "hold" then
+				return ("HOLD %s: it lands alone in the next batch, and every other entry waits until it is decided"):format(
+					LandQueue.hold(queue, lane)
+				)
+			end
+			return ("FRONT %s: it goes ahead of every waiting entry that is not held"):format(
+				LandQueue.front(queue, lane)
+			)
+		end)
+		return ok, if ok then result else "FAIL " .. lane .. ": " .. tostring(result)
+	end
 	if action == "release-done" then
 		local token = args[3]
 		if #args ~= 3 or not token:match("^[%w][%w_%.%-]*$") then
