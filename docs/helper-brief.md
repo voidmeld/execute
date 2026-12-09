@@ -22,6 +22,9 @@ Every brief names one tier: `model: heavy`, `model: medium` or `model: light`. T
 | medium | Well-specified code, restacks with conflicts, and scenario runs that need modest judgment. |
 | light | One-step mechanical work. |
 
+A brief may add one `effort: <level>` line to pick this lane's reasoning effort, for example `effort: high` for a hard design call or
+`effort: low` for a mechanical restack. It overrides the harness's per-tier effort. Use a level the harness accepts.
+
 ## Report summary
 
 A helper's report starts with a summary block of at most eight lines, so the operator reads the verdict before

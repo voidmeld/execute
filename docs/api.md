@@ -997,7 +997,7 @@ A `preview` only inventories hygiene and `status` only lists lanes. The `tick` a
 landings, checks identity and reports, reconciles hygiene and launches eligible briefs in order.
 
 With `owners.nativeClaims` and `prompt = { skill, never, neverAddition?, headers? }` configured, `prompt LANE` prints the native helper's
-prompt from the claimed brief alone. Its first line is `model: <the tier's model on the primary harness>`. The rest names
+prompt from the claimed brief alone. Its first line is `model: <the tier's model on the primary harness>`, followed by `, effort: <level>` when the brief or harness names one. The rest names
 the skill, brief, worktree and branch, the assigned resource or headless, each brief line whose name is in `headers`,
 `never` followed by the host's optional `neverAddition`, the report path and the report summary.
 

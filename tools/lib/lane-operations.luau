@@ -68,7 +68,10 @@ function Queue.model(models: Models, tier: string): string
 	return if tier == "medium" then models.medium else models.heavy
 end
 
-function Queue.effort(efforts: Efforts?, tier: string): string?
+function Queue.effort(efforts: Efforts?, tier: string, chosen: string?): string?
+	if chosen then
+		return chosen
+	end
 	if not efforts then
 		return nil
 	end
@@ -102,6 +105,7 @@ type Brief = {
 	objective: string?,
 	rank: number?,
 	model: string,
+	effort: string?,
 }
 type Run = {
 	lane: Lanes.Run,
@@ -202,17 +206,24 @@ local function parseBrief(
 	local objective: string? = nil
 	local rank: number? = nil
 	local weight: string? = nil
+	local effort: string? = nil
 	local assignment = false
 	for line in rest:gmatch("[^\n]+") do
 		local limit = line:match("^cap: *(.-) *$")
 		local anchor = if policy.objectives then line:match("^objective: *(.-) *$") else nil
 		local position = line:match("^rank: *(%d+) *$")
 		local model = line:match("^model: *(.-) *$")
+		local level = line:match("^effort: *(.-) *$")
 		if model then
 			if weight or (model ~= "heavy" and model ~= "medium" and model ~= "light") then
 				return nil, MODEL_RULE
 			end
 			weight = model
+		elseif level then
+			if effort or not level:match("^[%w_%-]+$") then
+				return nil, "use one effort: <level> naming a reasoning effort the harness accepts"
+			end
+			effort = level
 		elseif position then
 			if rank or tonumber(position) == 0 then
 				return nil, "use one rank: <positive number>"
@@ -255,6 +266,7 @@ local function parseBrief(
 		objective = objective,
 		rank = rank,
 		model = weight,
+		effort = effort,
 	},
 		nil
 end
@@ -539,7 +551,7 @@ local function launch(
 				tree,
 				report,
 				Queue.model(harness.models, brief.model),
-				Queue.effort(harness.efforts, brief.model)
+				Queue.effort(harness.efforts, brief.model, brief.effort)
 			)
 		),
 	}, tree)
@@ -1214,7 +1226,7 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
 	end, repo, deps, true)
 	assert(brief, problem)
-	local effort = Queue.effort(deps.primary.efforts, brief.model)
+	local effort = Queue.effort(deps.primary.efforts, brief.model, brief.effort)
 	local lines = {
 		"model: " .. Queue.model(deps.primary.models, brief.model) .. (if effort then ", effort: " .. effort else ""),
 		("Load and follow the `%s` skill."):format(setup.skill),

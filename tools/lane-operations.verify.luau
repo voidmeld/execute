@@ -1338,6 +1338,8 @@ return function(suite: Verify.Harness)
 			test.expect(Queue.effort({ heavy = "xhigh", light = "low" }, "light")):toBe("low")
 			test.expect(Queue.effort({ heavy = "xhigh" }, "medium")):toBe(nil)
 			test.expect(Queue.effort(nil, "heavy")):toBe(nil)
+			test.expect(Queue.effort({ heavy = "xhigh" }, "heavy", "low")):toBe("low")
+			test.expect(Queue.effort(nil, "light", "high")):toBe("high")
 		end)
 		test.it("requires a model tier and prints the native helper prompt from the brief alone", function()
 			Temporary.run(Temporary.root(), "lane-prompt", function(repo)
@@ -1410,6 +1412,17 @@ return function(suite: Verify.Harness)
 				test.expect(printed[1]):toContain("Brief: " .. root .. "/doing/job.txt (read all of it; cap 10m).")
 				test.expect(printed[1]):toContain("Work only in " .. trees .. "/job on branch work/job.")
 				test.expect(printed[1]):toContain("Headless: use no editor.")
+				fs.writeStringToFile(
+					root .. "/doing/deep.txt",
+					"editor: no\ncap: 10m\nmodel: medium\neffort: xhigh\nShards: home\nWork.\n"
+				)
+				Queue.run(policy, "prompt", repo, trees, deps, "deep")
+				test.expect(printed[#printed]:split("\n")[1]):toBe("model: mid, effort: xhigh")
+				fs.writeStringToFile(
+					root .. "/queue/twice.txt",
+					"editor: no\ncap: 10m\nmodel: light\neffort: low\neffort: high\nWork.\n"
+				)
+				test.expect(refusal("admit", root .. "/queue/twice.txt")):toContain("use one effort")
 				test.expect(printed[1]):toContain("Shards: home")
 				test.expect(printed[1]):toContain("Never: push to trunk.")
 				test.expect(printed[1]):toContain("Write the report to " .. root .. "/reports/job.txt")
