@@ -21,6 +21,7 @@ return table.freeze({
 	"extensions/roblox/place-receipt.verify.luau",
 	"extensions/roblox/rojo-endpoint.verify.luau",
 	"tools/agentic.verify.luau",
+	"tools/antigravity-harness.verify.luau",
 	"tools/branch-age.verify.luau",
 	"tools/checklist.verify.luau",
 	"tools/checkout-check.verify.luau",
