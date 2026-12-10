@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.2.1",
+		version = "0.35.0",
 		files = {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
@@ -78,7 +78,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "f1d5f7686ba1d5fd6616d3e6338ceb0291526275",
+				rev = "v0.10.0",
 			},
 		},
 	},
