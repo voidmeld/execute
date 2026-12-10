@@ -784,6 +784,108 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		test.it("falls through to the next secondary harness when the first is exhausted or missing", function()
+			Temporary.run(Temporary.root(), "lane-fallthrough", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				fs.createDirectory(root .. "/reports", { makeParents = true })
+				local live: { [number]: string } = {}
+				local now, pid = os.time(), 10
+				local launched: { string } = {}
+				local printed: { string } = {}
+				local installed: { [string]: boolean } = { first = true, second = true }
+				local function harness(engine: string): Queue.Harness
+					return {
+						engine = engine,
+						models = { heavy = engine .. "-model", medium = "mid", light = "light" },
+						reportOnStdout = false,
+						args = function(_, _, model: string)
+							return { "--model", model }
+						end,
+						exhaustedUntil = quota({ "limit reached" }, {}, 600),
+					}
+				end
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return now
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return live[id]
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "native-model", medium = "mid", light = "native-light" },
+						native = true,
+					},
+					secondaries = { harness("first"), harness("second") },
+					executable = function(name)
+						return if installed[name] then name else nil
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+					run = function(argv, _cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						table.insert(launched, argv[8])
+						pid += 1
+						live[pid] = tostring(pid)
+						return tostring(pid)
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				local function tick()
+					Queue.run(policy, "tick", repo, trees, deps)
+				end
+				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 30m\nmodel: heavy\nWork.\n")
+				tick()
+				test.expect(launched):toEqual({ "first" })
+				live[11] = nil
+				fs.writeStringToFile(root .. "/reports/a.log", "error: limit reached\n")
+				now += 30
+				tick()
+				test.expect(launched):toEqual({ "first", "second" })
+				test.expect(assert(tonumber(fs.readFileToString(root .. "/first-exhausted-until"))) > now):toBe(true)
+				test.expect(fs.exists(root .. "/second-exhausted-until")):toBe(false)
+				installed.second = false
+				fs.writeStringToFile(root .. "/queue/b.txt", "editor: no\ncap: 30m\nmodel: heavy\nWork.\n")
+				Queue.run(policy, "status", repo, trees, deps)
+				local waiting = ""
+				for _, line in printed do
+					if string.find(line, "WAITING", 1, true) then
+						waiting = line
+					end
+				end
+				test.expect(waiting):toContain("first exhausted until")
+				test.expect(waiting):toContain("second is not installed")
+				deps.secondaries = { harness("first"), harness("first") }
+				test.expect(pcall(tick)):toBe(false)
+				deps.secondaries = { harness("second") }
+				deps.secondary = harness("first")
+				test.expect(pcall(tick)):toBe(false)
+				return true
+			end)
+		end)
+
 		test.it("keeps objective lanes going on the secondary", function()
 			Temporary.run(Temporary.root(), "lane-objectives", function(repo)
 				local root = repo .. "/ops"

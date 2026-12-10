@@ -24,6 +24,7 @@ export type Harness = {
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
+type Exhaustion = { marker: string, untilTime: number, previous: number, lastExhausted: number, recovered: boolean }
 export type Memory = { availableBytes: number, swapFraction: number, hold: string? }
 export type Policy = {
 	stateDir: string,
@@ -81,6 +82,11 @@ function Queue.effort(efforts: Efforts?, tier: string, chosen: string?): string?
 	return if tier == "medium" then efforts.medium else efforts.heavy
 end
 
+function Queue.secondaries(deps: { secondary: Harness?, secondaries: { Harness }? }): { Harness }
+	assert(deps.secondary == nil or deps.secondaries == nil, "give either secondary or secondaries, not both")
+	return deps.secondaries or (if deps.secondary then { deps.secondary } else {})
+end
+
 function Queue.capRule(caps: Caps): string
 	return ("use one cap: <minutes>m or <hours>h between %s and %s%s"):format(
 		span(caps.minimum),
@@ -129,6 +135,7 @@ export type Deps = {
 	helpers: (trees: string) -> { [string]: boolean },
 	primary: NativeHarness,
 	secondary: Harness?,
+	secondaries: { Harness }?,
 	executable: (string) -> string?,
 	run: ({ string }, string) -> string,
 	print: (string) -> (),
@@ -727,17 +734,22 @@ local function cycle(
 	local resource: { [string]: boolean } = {}
 	local light: { [string]: boolean } = {}
 	local resumes: { [string]: Brief } = {}
-	local secondary = deps.secondary
-	local marker = if secondary then root .. "/" .. secondary.engine .. "-exhausted-until" else nil
-	local untilTime = assert(tonumber((if marker then Files.readFile(marker) else nil) or "0"))
-	local previousUntil = untilTime
-	local lastExhausted = 0
+	local secondaries = Queue.secondaries(deps)
+	local byEngine: { [string]: Harness } = {}
+	local exhausted: { [string]: Exhaustion } = {}
+	for _, harness in secondaries do
+		local marker = root .. "/" .. harness.engine .. "-exhausted-until"
+		local untilTime = assert(tonumber(Files.readFile(marker) or "0"))
+		byEngine[harness.engine] = harness
+		exhausted[harness.engine] =
+			{ marker = marker, untilTime = untilTime, previous = untilTime, lastExhausted = 0, recovered = false }
+	end
 	for _, run in runs do
-		if run.exhaustedUntil then
-			lastExhausted = math.max(lastExhausted, run.lane.startedAt)
+		local entry = exhausted[run.engine]
+		if entry and run.exhaustedUntil then
+			entry.lastExhausted = math.max(entry.lastExhausted, run.lane.startedAt)
 		end
 	end
-	local recovered = false
 	local deaths: { [string]: number } = {}
 	for _, run in runs do
 		if run.requested then
@@ -756,7 +768,7 @@ local function cycle(
 			continue
 		end
 		local alive = lane.pid ~= nil and run.identity ~= nil and deps.identity(lane.pid) == run.identity
-		local cli = if secondary and run.engine == secondary.engine then secondary else nil
+		local cli = byEngine[run.engine]
 		local status = Lanes.classify({
 			startedAt = deadlines[lane.name] - run.cap,
 			alive = alive,
@@ -787,14 +799,15 @@ local function cycle(
 			if cli and status == "exited without a report" then
 				run.exhaustedUntil = exhaustion(root .. "/reports/" .. lane.name .. ".log", cli, now)
 				if run.exhaustedUntil then
-					untilTime = math.max(untilTime, run.exhaustedUntil)
+					local entry = exhausted[cli.engine]
+					entry.untilTime = math.max(entry.untilTime, run.exhaustedUntil)
 				end
 			end
 			lane.pid = nil
 			changed = true
 		end
-		if cli and status == "reported" and lane.startedAt > lastExhausted then
-			recovered = true
+		if cli and status == "reported" and lane.startedAt > exhausted[cli.engine].lastExhausted then
+			exhausted[cli.engine].recovered = true
 		end
 		if lane.status ~= status then
 			lane.status = status
@@ -837,11 +850,14 @@ local function cycle(
 			lane.name .. "\t" .. (if run.requested then "continuation queued" else status) .. "\t" .. lane.report
 		)
 	end
-	if recovered and untilTime == previousUntil and untilTime > now then
-		untilTime = 0
-	end
-	if tick and marker and untilTime ~= previousUntil then
-		Files.writeFile(marker, tostring(untilTime) .. "\n")
+	for _, harness in secondaries do
+		local entry = exhausted[harness.engine]
+		if entry.recovered and entry.untilTime == entry.previous and entry.untilTime > now then
+			entry.untilTime = 0
+		end
+		if tick and entry.untilTime ~= entry.previous then
+			Files.writeFile(entry.marker, tostring(entry.untilTime) .. "\n")
+		end
 	end
 	if tick and changed then
 		saveRuns(root, runs)
@@ -996,16 +1012,26 @@ local function cycle(
 			)
 		end
 	end
+	local secondary: Harness? = nil
 	local binary: string? = nil
-	local reason: string? = nil
-	if not secondary then
-		reason = "no secondary harness"
-	elseif now < untilTime then
-		reason = secondary.engine .. " exhausted until " .. os.date("%Y-%m-%d %H:%M", untilTime)
-	else
-		binary = deps.executable(secondary.command or secondary.engine)
-		reason = if binary then nil else secondary.engine .. " is not installed"
+	local unavailable: { string } = {}
+	for _, harness in secondaries do
+		local untilTime = exhausted[harness.engine].untilTime
+		if now < untilTime then
+			table.insert(unavailable, harness.engine .. " exhausted until " .. os.date("%Y-%m-%d %H:%M", untilTime))
+		else
+			local found = deps.executable(harness.command or harness.engine)
+			if found then
+				secondary, binary = harness, found
+				break
+			end
+			table.insert(unavailable, harness.engine .. " is not installed")
+		end
 	end
+	local reason: string? = if binary
+		then nil
+		elseif #secondaries == 0 then "no secondary harness"
+		else table.concat(unavailable, "; ")
 	if not tick and not claim then
 		if solo then
 			table.insert(listing, "SOLO: claim eligible briefs directly")
@@ -1586,13 +1612,14 @@ function Queue.run(
 	target: string?,
 	note: string?
 )
-	local secondary = deps.secondary
 	assert(deps.primary.engine:match("^[%w][%w_%.%-]*$"), "expected a primary harness name")
-	if secondary then
+	local named: { [string]: boolean } = { [deps.primary.engine] = true }
+	for _, harness in Queue.secondaries(deps) do
 		assert(
-			secondary.engine:match("^[%w][%w_%.%-]*$") and secondary.engine ~= deps.primary.engine,
+			harness.engine:match("^[%w][%w_%.%-]*$") and not named[harness.engine],
 			"expected a distinct secondary harness name"
 		)
+		named[harness.engine] = true
 	end
 	assert(policy.resource:match("^[%w_]+$"), "invalid brief resource header")
 	local caps = policy.caps
@@ -1776,6 +1803,7 @@ end
 export type HostConfig = {
 	primary: NativeHarness,
 	secondary: Harness?,
+	secondaries: { Harness }?,
 	memory: (() -> Memory?)?,
 	resources: (() -> { ResourceProcess })?,
 	peers: Peers.Policy,
@@ -1794,6 +1822,7 @@ function Queue.host(config: HostConfig): Deps
 		end,
 		primary = config.primary,
 		secondary = config.secondary,
+		secondaries = config.secondaries,
 		idle = config.idle,
 		executable = config.executable,
 		memory = config.memory,
