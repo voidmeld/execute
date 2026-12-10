@@ -109,7 +109,7 @@ function LandQueue.held(dir: string): { [string]: boolean }
 	return held
 end
 
-local function batchOwner(dir: string, entries: { Queued }, identity: Identity): (string?, boolean)
+local function batchOwner(dir: string, entries: { read [number]: Queued }, identity: Identity): (string?, boolean)
 	local first: string? = nil
 	for _, entry in entries do
 		if entry.running then
