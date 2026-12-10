@@ -197,7 +197,7 @@ must be outside the landing queue and still unlanded.
 Use `lanes relane <lane>` when a finished lane's branch nears the branch age limit before it lands. It deletes the
 worktree and branch unmerged and withdraws its waiting landing. It parks the marker in the hold directory with a note
 naming the commits. The fresh brief asks the worker to carry the work onto the trunk, rerun checks and write a report
-with any release reason. The reviewer enqueues after review.
+with any release reason. The reviewer enqueues the new lane after reviewing the report.
 Use `land hold <lane>` to land one fix alone while every other entry waits, and `land front <lane>` to move a lane
 to the head of the next batch.
 
@@ -235,7 +235,7 @@ to the head of the next batch.
   lane whose worktree holds `<file>-e` beside a tracked `<file>`, which BSD `sed -i -e` leaves behind.
 - A product that sets `restack` has the tick continue a lane whose landing failed on a rebase conflict, once, if its
   worktree is clean. The note tells the worker to rebase onto the trunk, keep both sides' intent, rerun its checks and
-  write a report with any release reason. The reviewer enqueues after review. Admit warns, and the operator brief
+  write a report with any release reason for the reviewer to use when enqueueing. Admit warns, and the operator brief
   lists, a lane based on another lane's branch.
 - After a host restart, the tick resumes in place each claimed lane that has a worktree, no report and no live
   worker. A queued brief whose worktree already exists continues when its branch has commits and is otherwise held.
