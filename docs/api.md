@@ -950,8 +950,8 @@ A failed group is the one its `command(group)` ran. With merged `commands`, it i
 `groups.failed(detail)` names in the command's complete standard output and error, by default the `Shard <name> failed:` lines
 (`land-failure`), or every selected group when none is named. The group step records these failed groups as the
 command fails, and attribution maps only them to lanes. A failure outside the group commands is not attributed.
-Set `groups.impacted(worktree, paths)` to add the groups a change can affect, for example from
-[impacted groups](#impacted-groups). Execute calls it with the candidate worktree and the changed paths, and adds its
+Set `groups.impacted(worktree, paths, from, tip)` to add the groups a change can affect, for example from
+[impacted groups](#impacted-groups). Execute calls it with the candidate worktree, changed paths and their exact base and tip commit IDs, and adds its
 names after the rule groups. Set `groups.commands(names)` to return the argument vectors for the whole selection, such as
 one command that runs every selected group in parallel. Without it, Execute runs `command(group)` once per group.
 Custom batch drivers receive the lanes the candidate adds as the second argument to `steps.check` and the verified

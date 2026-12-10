@@ -818,7 +818,9 @@ return function(suite: Verify.Harness)
 							command = function()
 								error("merged commands replace per-group commands")
 							end,
-							impacted = function(worktree, paths)
+							impacted = function(worktree, paths, from, tip)
+								test.expect(git(worktree, "diff", "--no-renames", "--name-only", from, tip))
+									:toBe(table.concat(paths, "\n"))
 								test.expect(fs.exists(worktree .. "/base")):toBeTruthy()
 								table.insert(asked, table.concat(paths, ","))
 								return if table.find(paths, "core") then { "deep", "ui" } else {}

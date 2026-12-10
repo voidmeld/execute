@@ -20,7 +20,7 @@ export type Policy = {
 		rules: { { pattern: string, groups: { string } } },
 		named: (repo: string, lane: string) -> { string },
 		command: (group: string) -> { string },
-		impacted: ((worktree: string, paths: { string }) -> { string })?,
+		impacted: ((worktree: string, paths: { string }, from: string, tip: string) -> { string })?,
 		commands: ((groups: { string }) -> { { string } })?,
 		failed: ((detail: string) -> { string })?,
 	}?,
@@ -211,7 +211,8 @@ local function landBatch(
 		return paths
 	end
 
-	local function selectGroups(names: { string }, paths: { string }, worktree: string): { string }
+	local function selectGroups(names: { string }, from: string, tip: string, worktree: string): { string }
+		local paths = changed(from, tip, worktree)
 		local groups = assert(policy.groups)
 		local selected: { string } = {}
 		local function add(found: { string })
@@ -233,7 +234,7 @@ local function landBatch(
 			end
 		end
 		if groups.impacted then
-			add(groups.impacted(worktree, paths))
+			add(groups.impacted(worktree, paths, from, tip))
 		end
 		return selected
 	end
@@ -288,7 +289,7 @@ local function landBatch(
 		step("check", first.check, lane.worktree)
 		local groups = policy.groups
 		if groups then
-			local selected = selectGroups(included, changed(from, tip, lane.worktree), lane.worktree)
+			local selected = selectGroups(included, from, tip, lane.worktree)
 			progress("groups " .. (if #selected > 0 then table.concat(selected, ", ") else "none"))
 			local commands: { { string } } = {}
 			local covers: { { string } } = {}
@@ -316,7 +317,7 @@ local function landBatch(
 		local found = laneGroups[lane.head]
 		if not found then
 			local worktree = lane.config.worktree
-			found = selectGroups({ name }, changed(lane.upstream, lane.head, worktree), worktree)
+			found = selectGroups({ name }, lane.upstream, lane.head, worktree)
 			laneGroups[lane.head] = found
 		end
 		return found
