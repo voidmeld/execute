@@ -86,19 +86,16 @@ local function queued(dir: string): { Queued }
 		for _, file in fs.listDirectory(dir) do
 			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
 			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
-				table.insert(
-					entries,
-					{
-						id = seq .. "-" .. lane,
-						lane = lane,
-						sequence = assert(tonumber(seq)),
-						running = ext == "running",
-					}
-				)
+				table.insert(entries, {
+					id = seq .. "-" .. lane,
+					lane = lane,
+					sequence = assert(tonumber(seq)),
+					running = ext == "running",
+				})
 			end
 		end
 	end
-	table.sort(entries, function(a, b)
+	table.sort(entries, function(a: Queued, b: Queued)
 		return a.sequence < b.sequence
 	end)
 	return entries
@@ -112,7 +109,7 @@ function LandQueue.held(dir: string): { [string]: boolean }
 	return held
 end
 
-local function batchOwner(dir: string, entries: { readQueued }, identity: Identity): (string?, boolean)
+local function batchOwner(dir: string, entries: { Queued }, identity: Identity): (string?, boolean)
 	local first: string? = nil
 	for _, entry in entries do
 		if entry.running then
