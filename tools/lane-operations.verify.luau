@@ -985,6 +985,83 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		test.it("passes the brief as the value of a harness's prompt flag", function()
+			Temporary.run(Temporary.root(), "lane-prompt-flag", function(repo)
+				local root = repo .. "/ops"
+				local trees = repo .. "/trees"
+				fs.createDirectory(root .. "/queue", { makeParents = true })
+				local live: { [number]: string } = {}
+				local pid = 10
+				local launched: { { string } } = {}
+				local deps: Queue.Deps = {
+					land = function()
+						error("unexpected landing")
+					end,
+					now = function()
+						return 1000
+					end,
+					hygiene = function() end,
+					identity = function(id)
+						return live[id]
+					end,
+					helpers = function()
+						return {}
+					end,
+					primary = {
+						engine = "native",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						native = true,
+					},
+					secondary = {
+						engine = "prompted",
+						models = { heavy = "m", medium = "mid", light = "s" },
+						reportOnStdout = true,
+						promptFlag = "--print",
+						args = function(_tree, _report, model)
+							return { "--model", model }
+						end,
+						exhaustedUntil = quota({ "usage limit" }, {}, 600),
+					},
+					executable = function(name)
+						return name
+					end,
+					print = function() end,
+					run = function(argv, _cwd)
+						if argv[1] == "git" then
+							fs.createDirectory(argv[#argv - 1], { makeParents = true })
+							return ""
+						end
+						table.insert(launched, argv)
+						pid += 1
+						live[pid] = tostring(pid)
+						return tostring(pid)
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600, open = 7200 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				fs.writeStringToFile(
+					root .. "/queue/asked.txt",
+					"editor: no\ncap: 10m\nmodel: heavy\nWork the brief.\n"
+				)
+				Queue.run(policy, "tick", repo, trees, deps)
+				test.expect(#launched):toBe(1)
+				local argv = launched[1]
+				test.expect(argv[#argv - 3]):toBe("--model")
+				test.expect(argv[#argv - 2]):toBe("m")
+				test.expect(argv[#argv - 1]):toBe("--print")
+				test.expect(argv[#argv]):toContain("Work the brief.")
+				return true
+			end)
+		end)
+
 		test.it("closes resources left by gone or idle lanes and counts live-lane resources against slots", function()
 			Temporary.run(Temporary.root(), "lane-orphans", function(repo)
 				local root = repo .. "/ops"
