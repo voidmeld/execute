@@ -437,6 +437,7 @@ return function(suite: Verify.Harness)
 				end
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
+				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
 				test.expect(table.concat(printed, "\n")):toContain("HELD e: total helper cap (2)")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
@@ -451,10 +452,8 @@ return function(suite: Verify.Harness)
 					return 1
 				end
 				policy.helperSlots = nil
-				table.clear(printed)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f" })
-				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f" })
 				policy.lightSlots = nil
