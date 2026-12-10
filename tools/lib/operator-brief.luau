@@ -326,43 +326,20 @@ end
 function Brief.landings(config: Lanes, host: Host, branches: { Branch }): { Item }
 	local directory = config.repo .. "/" .. config.stateDir .. "/land-queue"
 	local items: { Item } = {}
-	if fs.exists(directory) then
-		local queued: { string } = {}
-		for _, entry in fs.listDirectory(directory) do
-			if
-				entry.type == "file"
-				and (entry.name:match("^%d+%-.+%.txt$") or entry.name:match("^%d+%-.+%.running$"))
-			then
-				table.insert(queued, entry.name)
-			end
-		end
-		table.sort(queued)
-		for _, name in queued do
-			local base, lane, kind = name:match("^((%d+%-.+))%.(%a+)$")
-			lane = assert(base):match("^%d+%-(.+)$")
-			if kind == "txt" then
-				table.insert(items, { text = assert(lane) .. ": waits to land" })
-				continue
-			end
-			local owner = Files.readFile(directory .. "/" .. base .. ".pid")
-			local pid = tonumber((owner or ""):match("%d+") or "")
-			local alive = pid ~= nil and host.identity(pid) ~= nil
+	local state = LandQueue.inspect(directory, host.identity)
+	for _, entry in state.entries do
+		if entry.running then
 			table.insert(items, {
-				text = assert(lane) .. (if alive then ": landing now" else ": its landing process is gone"),
-				move = if alive then nil else fill(config.moves.landing, assert(lane)),
-				broken = not alive,
+				text = entry.lane .. (if state.alive then ": landing now" else ": its landing process is gone"),
+				move = if state.alive then nil else fill(config.moves.landing, entry.lane),
+				broken = not state.alive,
 			})
-		end
-	end
-	local detail: { [string]: string } = {}
-	for line in (Files.readFile(directory .. "/results") or ""):gmatch("[^\n]+") do
-		local result, lane, rest = line:match("^[^\t]+\t(%u+) (%S+) (.*)$")
-		if lane then
-			detail[lane] = if result == "FAIL" then rest or "" else ""
+		else
+			table.insert(items, { text = entry.lane .. ": waits to land" })
 		end
 	end
 	for _, branch in branches do
-		local problem = detail[branch.lane]
+		local problem = state.failed[branch.lane]
 		if problem and problem ~= "" then
 			table.insert(items, {
 				text = branch.lane .. ": landing failed: " .. problem,

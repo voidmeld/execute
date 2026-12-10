@@ -1427,15 +1427,9 @@ local function requestContinuation(
 	local tree = trees .. "/" .. name
 	assert(fs.exists(tree) and fs.type(tree) == "dir", "missing lane worktree")
 	local land = root .. "/land-queue"
-	for landed in (Files.readFile(land .. "/results") or ""):gmatch("\tLANDED ([^ ]+) ") do
-		assert(landed ~= name, "lane has landed")
-	end
-	if fs.exists(land) then
-		for _, entry in fs.listDirectory(land) do
-			local queued, ext = entry.name:match("^%d+%-(.+)%.(%a+)$")
-			assert(queued ~= name or (ext ~= "txt" and ext ~= "running"), "lane is queued for landing")
-		end
-	end
+	local landing = LandQueue.laneState(land, name)
+	assert(not landing.landed, "lane has landed")
+	assert(not landing.waiting and not landing.running, "lane is queued for landing")
 	assert(not marker or not fs.exists(brief), "conflicting lane briefs")
 	local body = fs.readFileToString(marker or brief)
 	local n = 1
@@ -1543,10 +1537,7 @@ local function relane(policy: Policy, repo: string, trees: string, root: string,
 		assert(not live, name .. " has a live worker")
 	end
 	local land = root .. "/land-queue"
-	for _, entry in if fs.exists(land) then fs.listDirectory(land) else {} do
-		local queued, ext = entry.name:match("^%d+%-(.+)%.(%a+)$")
-		assert(queued ~= name or ext ~= "running", name .. " is landing now; relane it after its batch is decided")
-	end
+	assert(not LandQueue.laneState(land, name).running, name .. " is landing now; relane it after its batch is decided")
 	local tree = trees .. "/" .. name
 	local branch = policy.branchPrefix .. name
 	if fs.exists(tree) then
