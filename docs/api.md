@@ -861,7 +861,9 @@ slot while it waits. A failed landing that pushed nothing moves it back for the 
 does one move and returns false when there is no marker or the destination already holds one.
 Use `land-queue.inspect(dir, identity)` to read numbered queue entries in sequence order, the running batch leader's verified liveness (`alive`), and the latest failure detail per lane (`failed`). The result's `entries` carry `id`, `lane`, `sequence` and `running`. For one lane, `land-queue.laneState(dir, lane)` returns `waiting`, `running` and whether its history contains a successful landing (`landed`).
 
-`land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
+`land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Enqueueing a waiting lane again replaces
+its release reason in place and keeps its queue position and priority. Omit the reason to clear it.
+Enqueue refuses a lane whose batch has started. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
 Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch.
@@ -875,9 +877,11 @@ and `land front <lane>` call them and print `HOLD <entry>` or `FRONT <entry>`. `
 entries not yet in a batch, and `land-queue.withdraw(dir, lane)` removes a waiting lane's entry and returns its release
 reason, refusing one that is landing now. `landing.run(policy, home, entries)` fetches
 the trunk, rebases each lane in queue order onto the combined tip and fails only an entry whose rebase
-conflicts beyond the configured rules. The check runs once on the combined tip. If it fails, the batch first
-attributes the failure: with `policy.groups`, the failing groups are mapped to the lanes whose brief or changed
-paths select them. Those suspects are checked alone first, then the other lanes are checked and landed as one group.
+conflicts beyond the configured rules. If the combined check fails, the batch logs a short failure summary before
+attribution. Optional `policy.suspects(problem, lanes)` receives the full error and each candidate's
+`{ name, paths }` diff and returns the matching lane names. When it finds none, `policy.groups` maps the failing
+groups to the lanes whose brief or changed paths select them. Suspects are checked alone first, then the other lanes
+are checked and landed as one group.
 When no lane, or every lane, is attributed, the batch is split in halves until the failing lanes are isolated; the rest
 still land. Each verified prefix is pushed as soon as its check passes, so a failure later in the search never delays
 or undoes an earlier push. Each push whose lanes carry reasons is followed by one release with the distinct reasons joined by `; `.

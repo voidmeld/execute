@@ -48,19 +48,6 @@ function LandQueue.conflicted(history: string, lane: string): boolean
 	return false
 end
 
-function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
-	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
-	return Lock.with(dir .. "/enqueue.lock", lane, function()
-		local counter = dir .. "/sequence"
-		local last = Files.readFile(counter) or "0"
-		local seq = assert(tonumber(last:match("^%d+$")), "invalid landing queue sequence") + 1
-		local entry = ("%012d-%s.txt"):format(seq, lane)
-		Files.writeFile(counter, tostring(seq))
-		Files.writeFile(dir .. "/" .. entry, reason or "")
-		return entry
-	end)
-end
-
 type Entry = { id: string, lane: string, sequence: number, running: boolean, hold: boolean, front: boolean }
 export type Request = { name: string, reason: string? }
 export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
@@ -99,6 +86,32 @@ local function queued(dir: string): { Queued }
 		return a.sequence < b.sequence
 	end)
 	return entries
+end
+
+function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
+	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	return Lock.with(dir .. "/enqueue.lock", lane, function()
+		local waiting: { string } = {}
+		for _, item in queued(dir) do
+			if item.lane == lane then
+				assert(not item.running, lane .. " is landing now; wait until its batch is decided")
+				table.insert(waiting, item.id .. ".txt")
+			end
+		end
+		for _, entry in waiting do
+			Files.writeFile(dir .. "/" .. entry, reason or "")
+		end
+		if #waiting > 0 then
+			return waiting[1]
+		end
+		local counter = dir .. "/sequence"
+		local last = Files.readFile(counter) or "0"
+		local seq = assert(tonumber(last:match("^%d+$")), "invalid landing queue sequence") + 1
+		local entry = ("%012d-%s.txt"):format(seq, lane)
+		Files.writeFile(counter, tostring(seq))
+		Files.writeFile(dir .. "/" .. entry, reason or "")
+		return entry
+	end)
 end
 
 function LandQueue.held(dir: string): { [string]: boolean }
@@ -391,18 +404,25 @@ local function drain(
 		end
 	end
 	local batch: { Entry } = {}
-	local requests: { Request } = {}
-	for _, entry in pending do
-		local path = dir .. "/" .. entry.id
-		if recorded[entry.id] then
-			clear(path)
-		elseif (alone == nil or alone == entry) and not (maxBatch and #batch >= maxBatch) then
-			fs.move(path .. ".txt", path .. ".running")
-			local reason = fs.readFileToString(path .. ".running")
-			table.insert(batch, entry)
-			table.insert(requests, { name = entry.lane, reason = if reason == "" then nil else reason })
+	local limit = maxBatch or math.huge
+	local requests = Lock.with(dir .. "/enqueue.lock", "tick", function(): { Request }
+		local selected: { Request } = {}
+		for _, entry in pending do
+			local path = dir .. "/" .. entry.id
+			if not fs.exists(path .. ".txt") then
+				continue
+			end
+			if recorded[entry.id] then
+				clear(path)
+			elseif (alone == nil or alone == entry) and #batch < limit then
+				fs.move(path .. ".txt", path .. ".running")
+				local reason = fs.readFileToString(path .. ".running")
+				table.insert(batch, entry)
+				table.insert(selected, { name = entry.lane, reason = if reason == "" then nil else reason })
+			end
 		end
-	end
+		return selected
+	end)
 	if #batch == 0 then
 		return
 	end
