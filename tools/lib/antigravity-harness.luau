@@ -23,11 +23,13 @@ export type Request = {
 }
 export type Result = { conversation: string, outcome: Outcome, report: string }
 export type Models = { heavy: string, medium: string, light: string }
+export type Efforts = { heavy: string?, medium: string?, light: string? }
 export type Harness = {
 	engine: string,
 	command: string?,
 	models: Models,
-	args: (string, string, string) -> { string },
+	efforts: Efforts?,
+	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
 	exhaustedUntil: (string, number) -> number?,
 }
@@ -532,7 +534,7 @@ function Antigravity.harness(options: HarnessOptions): Harness
 		command = options.command or "lute",
 		models = { heavy = models.heavy, medium = models.medium, light = models.light },
 		reportOnStdout = false,
-		args = function(tree: string, report: string, model: string): { string }
+		args = function(tree: string, report: string, model: string, _effort: string?): { string }
 			local args = { "run", options.script, tree, report, model }
 			for _, value in if options.extra then options.extra(tree) else {} do
 				table.insert(args, value)

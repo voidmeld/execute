@@ -1,7 +1,9 @@
 --!strict
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
+local Antigravity = require("./lib/antigravity-harness")
 local CliHarnesses = require("./lib/cli-harnesses")
+local Queue = require("./lib/lane-operations")
 
 local MODELS = { heavy = "deep", medium = "mid", light = "quick" }
 
@@ -50,6 +52,21 @@ return function(suite: Verify.Harness)
 				"--add-dir",
 				"/trees/a",
 			})
+		end)
+
+		test.it("fits every built-in harness in one ordered secondaries list", function()
+			local secondaries: { Queue.Harness } = {
+				CliHarnesses.codex({ models = MODELS }),
+				Antigravity.harness({ script = "/tools/antigravity-helper.luau" }),
+				CliHarnesses.claude({ models = MODELS }),
+			}
+			local engines: { string } = {}
+			for _, harness in Queue.secondaries({ secondaries = secondaries }) do
+				table.insert(engines, harness.engine)
+			end
+			test.expect(engines):toEqual({ "codex", "antigravity", "claude-cli" })
+			test.expect(secondaries[2].args("/trees/a", "/ops/a.txt", "pro", "high")[2])
+				:toBe("/tools/antigravity-helper.luau")
 		end)
 
 		test.it("reads a usage limit as exhaustion and ignores ordinary failures", function()
