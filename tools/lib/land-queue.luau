@@ -60,7 +60,7 @@ export type Request = { name: string, reason: string? }
 export type Land = (repo: string, entries: { Request }, logPath: string) -> string | number
 type Identity = (number) -> string?
 export type Tip = (lane: string) -> string?
-export type Restack = (lane: string) -> ()
+export type Restack = (lane: string, reason: string?) -> ()
 export type Born = (lane: string) -> number?
 export type Clean = (lane: string) -> string?
 
@@ -211,7 +211,7 @@ local function drain(
 		return false
 	end
 	local function finish(batch: { Entry }, found: { [string]: string }, problems: { [string]: string }?)
-		local conflicted: { string } = {}
+		local conflicted: { Request } = {}
 		for _, entry in batch do
 			local path = dir .. "/" .. entry.id
 			if not recorded[entry.id] then
@@ -228,13 +228,14 @@ local function drain(
 			end
 			local result = recorded[entry.id]
 			if found[entry.lane] and result and rebaseConflict(result) and not conflictedBefore(entry) then
-				table.insert(conflicted, entry.lane)
+				local reason = Files.readFile(path .. ".running")
+				table.insert(conflicted, { name = entry.lane, reason = if reason == "" then nil else reason })
 			end
 			clear(path)
 		end
 		if restack then
-			for _, lane in conflicted do
-				restack(lane)
+			for _, entry in conflicted do
+				restack(entry.name, entry.reason)
 			end
 		end
 	end

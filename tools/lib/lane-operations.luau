@@ -1478,12 +1478,25 @@ local function requestContinuation(
 	end
 end
 
-local function restackAfterConflict(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps)
+local function releaseReasonNote(reason: string): string
+	return ('Keep the release reason in your report for the reviewer: "%s".'):format(reason)
+end
+
+local function restackAfterConflict(
+	policy: Policy,
+	repo: string,
+	trees: string,
+	root: string,
+	name: string,
+	deps: Deps,
+	reason: string?
+)
 	local rule = assert(policy.restack)
 	local ok, problem = pcall(function()
 		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, trees .. "/" .. name)
 		assert(status == "", "its worktree has changes")
-		requestContinuation(policy, repo, trees, root, name, rule.note, deps)
+		local note = if reason then rule.note .. " " .. releaseReasonNote(reason) else rule.note
+		requestContinuation(policy, repo, trees, root, name, note, deps)
 	end)
 	deps.print(
 		if ok
@@ -1556,7 +1569,7 @@ local function relane(policy: Policy, repo: string, trees: string, root: string,
 	end
 	local reason = LandQueue.withdraw(land, name)
 	local steps: { string } = {
-		("Relane: lane %s was retired unmerged to keep its branch inside the age limit, so its worktree and branch were deleted. Carry its work onto fresh %s and land it."):format(
+		("Relane: lane %s was retired unmerged to keep its branch inside the age limit, so its worktree and branch were deleted. Carry its work onto fresh %s."):format(
 			name,
 			policy.main
 		),
@@ -1566,20 +1579,16 @@ local function relane(policy: Policy, repo: string, trees: string, root: string,
 		for _, line in commits do
 			table.insert(steps, "  - " .. line)
 		end
-		table.insert(
-			steps,
-			"- Resolve each conflict keeping both sides' intent, rerun the original brief's checks and enqueue at once."
-		)
+		table.insert(steps, "- Resolve each conflict keeping both sides' intent.")
 	else
 		table.insert(steps, ("- It had no commits ahead of %s; do the original brief's work."):format(policy.main))
 	end
-	table.insert(
-		steps,
-		if reason and reason ~= ""
-			then ('- Enqueue with the same release reason: "%s".'):format(reason)
-			else "- Enqueue without a release reason, as the original was."
-	)
 	table.insert(steps, ("- The original brief is %s and its report is %s/reports/%s.txt."):format(parked, root, name))
+	table.insert(steps, "- Rerun the original brief's checks and write your report.")
+	if reason and reason ~= "" then
+		table.insert(steps, "- " .. releaseReasonNote(reason))
+	end
+	table.insert(steps, "- The reviewer enqueues after review.")
 	local brief = root .. "/queue/" .. fresh .. ".txt"
 	Files.writeFile(brief, table.concat(header, "\n") .. "\n\n" .. table.concat(steps, "\n") .. "\n")
 	local deleted, problem = pcall(function()
@@ -1693,7 +1702,7 @@ function Queue.run(
 	fs.createDirectory(root .. "/queue", { makeParents = true })
 	fs.createDirectory(root .. "/reports", { makeParents = true })
 	local lock = root .. "/tick.lock"
-	local function drainLandings(restack: ((lane: string) -> ())?)
+	local function drainLandings(restack: LandQueue.Restack?)
 		local revision = deps.revision
 		LandQueue.drain(
 			root .. "/land-queue",
@@ -1796,8 +1805,8 @@ function Queue.run(
 			return
 		end
 		drainLandings(if policy.restack
-			then function(lane: string)
-				restackAfterConflict(policy, repo, trees, root, lane, deps)
+			then function(lane: string, reason: string?)
+				restackAfterConflict(policy, repo, trees, root, lane, deps, reason)
 			end
 			else nil)
 		cycle(policy, repo, trees, root, action, deps)

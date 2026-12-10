@@ -267,12 +267,12 @@ return function(suite: Verify.Harness)
 					main = "trunk",
 					branchPrefix = "work/",
 					restack = {
-						note = "Rebase onto trunk, keep both sides' intent, rerun your checks and enqueue again.",
+						note = "Rebase onto trunk, keep both sides' intent, rerun your checks and write your report. The reviewer enqueues after review.",
 					},
 				}
 				local function land(name: string, text: string)
 					failure = text
-					LandQueue.enqueue(root .. "/land-queue", name)
+					LandQueue.enqueue(root .. "/land-queue", name, "publish the change")
 					Queue.run(policy, "tick", repo, trees, deps)
 				end
 				fs.createDirectory(root .. "/land-queue", { makeParents = true })
@@ -290,6 +290,8 @@ return function(suite: Verify.Harness)
 				test.expect(fs.readFileToString(root .. "/reports/clean.1.txt")):toBe("Verdict: ready\n")
 				test.expect(fs.readFileToString(root .. "/queue/clean.txt"))
 					:toContain("Operator note: Rebase onto trunk")
+				test.expect(fs.readFileToString(root .. "/queue/clean.txt"))
+					:toContain('Keep the release reason in your report for the reviewer: "publish the change".')
 				printed = {}
 				fs.writeStringToFile(root .. "/reports/clean.txt", "Verdict: ready\n")
 				land("clean", conflict)
@@ -1833,7 +1835,11 @@ return function(suite: Verify.Harness)
 					)
 						:toBe("editor: no\ncap: 10m\nverified: " .. trunk .. "\nmodel: medium\n\nRelane: ")
 					test.expect(fresh):toContain("  - " .. first .. " first step\n  - " .. second .. " second step\n")
-					test.expect(fresh):toContain('- Enqueue with the same release reason: "publish the job".')
+					test.expect(fresh):toContain("Rerun the original brief's checks and write your report.")
+					test.expect(fresh):toContain("The reviewer enqueues after review.")
+					test.expect(fresh)
+						:toContain('Keep the release reason in your report for the reviewer: "publish the job".')
+					test.expect(fresh).never:toContain("enqueue at once")
 					test.expect(fresh):toContain(root .. "/hold/12-job.txt")
 					test.expect(fresh).never:toContain("Do the job.")
 					test.expect(fs.readFileToString(root .. "/hold/12-job.txt")):toBe(
