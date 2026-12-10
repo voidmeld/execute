@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.36.0",
+		version = "0.36.1",
 		files = {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
