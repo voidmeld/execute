@@ -16,6 +16,36 @@ local Lanes = require("../extensions/luau/lanes")
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("reviewed landings", function()
+		test.it("updates a waiting lane's release reason before it lands alone", function()
+			Temporary.run(Temporary.root(), "landing-reason", function(dir)
+				local entry = Queue.enqueue(dir, "fix", "release")
+				Queue.hold(dir, "fix")
+				Queue.enqueue(dir, "next")
+				test.expect(Queue.enqueue(dir, "fix", "fix: recover live entry")):toBe(entry)
+				local published: { string } = {}
+				Queue.drain(dir, dir, function(_, entries)
+					test.expect(#entries):toBe(1)
+					local updated, problem = pcall(Queue.enqueue, dir, "fix", "release again")
+					test.expect(updated):toBe(false)
+					test.expect(tostring(problem)):toContain("is landing now")
+					local outcome = Batch("main", entries, {
+						apply = function(name, tip)
+							return tip .. "+" .. name
+						end,
+						check = function() end,
+						publish = function(_, reason)
+							table.insert(published, reason or "")
+							return nil
+						end,
+					})
+					test.expect(outcome.landed):toEqual({ "fix" })
+					return "LANDED fix abc"
+				end, function() end)
+				test.expect(published):toEqual({ "fix: recover live entry" })
+				test.expect(Queue.waiting(dir)):toBe(1)
+				return true
+			end)
+		end)
 		test.it("lands each queued snapshot as one batch and holds interrupted work for review", function()
 			Temporary.run(Temporary.root(), "landing", function(dir)
 				Queue.enqueue(dir, "first", "first change")
@@ -343,10 +373,11 @@ return function(suite: Verify.Harness)
 				end,
 			}
 			local outcome = Batch("main", {
-				{ name = "a", reason = "One" },
+				{ name = "a", reason = "Superseded" },
 				{ name = "b", reason = "Two" },
 				{ name = "c" },
 				{ name = "d", reason = "Bad" },
+				{ name = "a", reason = "One" },
 			}, steps)
 			test.expect(outcome.landed):toEqual({ "a", "b", "c" })
 			test.expect(outcome.tip):toBe("main+a+b+c")
@@ -380,6 +411,11 @@ return function(suite: Verify.Harness)
 		test.it("checks the lanes a failure is attributed to alone and lands the rest as one group", function()
 			local events: { string } = {}
 			local lines: { string } = {}
+			local problem = "Shard ui failed: exit 1\n"
+			for index = 1, 6 do
+				problem ..= ("✗ panel case %d (1.00ms)\n"):format(index)
+			end
+			problem ..= "full diagnostic"
 			local function steps(broken: string, blamed: { string }): Batch.Steps
 				return {
 					apply = function(name, tip)
@@ -387,14 +423,19 @@ return function(suite: Verify.Harness)
 					end,
 					check = function(tip, lanes, from)
 						table.insert(events, ("check %s since %s"):format(table.concat(lanes, ","), from))
-						assert(not tip:find("+" .. broken, 1, true), "Shard ui failed: exit 1")
+						if tip:find("+" .. broken, 1, true) then
+							error(problem, 0)
+						end
 					end,
 					publish = function(tip)
 						table.insert(events, "publish " .. tip)
 						return nil
 					end,
-					suspects = function(problem, lanes)
-						test.expect(problem):toContain("Shard ui failed")
+					suspects = function(detail, lanes)
+						test.expect(detail):toBe(problem)
+						test.expect(lines[#lines]):toBe(
+							"check problem: failed shards ui; failed cases panel case 1 | panel case 2 | panel case 3 | panel case 4 and 2 more"
+						)
 						table.insert(events, "attribute " .. table.concat(lanes, ","))
 						return blamed
 					end,
@@ -422,15 +463,20 @@ return function(suite: Verify.Harness)
 				"LANDED b",
 				"LANDED d",
 			})
-			test.expect(lines[1]):toBe("check failed for a, b, c, d; suspects c are checked alone before a, b, d")
+			test.expect(lines[2]):toBe("check failed for a, b, c, d; suspects c are checked alone before a, b, d")
 			events = {}
+			lines = {}
 			local everyone = Batch("main", entries, steps("c", { "a", "b", "c", "d" }))
 			test.expect(everyone.landed):toEqual({ "a", "b", "d" })
 			test.expect(events[3]):toBe("check a,b since main")
-			test.expect(lines[#lines - 4]):toContain("no lane is attributed, so bisecting a, b then c, d")
+			test.expect(lines[2]):toContain("no lane is attributed, so bisecting a, b then c, d")
 			events = {}
 			local flaked = false
 			local interaction = steps("none", { "a" })
+			interaction.suspects = function(_, lanes)
+				table.insert(events, "attribute " .. table.concat(lanes, ","))
+				return { "a" }
+			end
 			interaction.check = function(_tip, lanes, from)
 				table.insert(events, ("check %s since %s"):format(table.concat(lanes, ","), from))
 				if #lanes > 1 and not flaked then
@@ -1423,6 +1469,13 @@ return function(suite: Verify.Harness)
 				many ..= ("✗ case %d (1.00ms)\n"):format(index)
 			end
 			test.expect(Failure.summary(many, nil)):toBe("failed cases case 1 | case 2 | case 3 | case 4 and 2 more")
+			test.expect(
+				Failure.names(
+					"case src/panel.verify.luau::opens: failed expected a panel\n"
+						.. "case src/input.verify.luau::handles keys: timed_out after 1s\n"
+						.. "case src/menu.verify.luau::closes: passed \n"
+				).cases
+			):toEqual({ "src/panel.verify.luau::opens", "src/input.verify.luau::handles keys" })
 		end)
 		test.it("names each failing shard with the cases printed before its failure line", function()
 			local many = "[c]\n"

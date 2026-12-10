@@ -1,4 +1,6 @@
 --!strict
+local Failure = require("./land-failure")
+
 export type Entry = { name: string, reason: string? }
 export type Decision = { name: string, tip: string?, note: string?, failure: string? }
 export type Steps = {
@@ -25,9 +27,7 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	local reasonOf: { [string]: string } = {}
 	for _, entry in entries do
 		local reason = entry.reason
-		if reason and reason ~= "" and not reasonOf[entry.name] then
-			reasonOf[entry.name] = reason
-		end
+		reasonOf[entry.name] = if reason ~= "" then reason else nil
 	end
 	local published = base
 	local landed: { string } = {}
@@ -114,7 +114,9 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			fail(applied[1], tostring(problem))
 			return from
 		end
-		local suspects = attribute(tostring(problem), applied)
+		local detail = tostring(problem)
+		progress("check problem: " .. Failure.brief(detail))
+		local suspects = attribute(detail, applied)
 		if #suspects > 0 and #suspects < #applied then
 			local rest: { string } = {}
 			for _, name in applied do

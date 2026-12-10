@@ -222,9 +222,10 @@ to the head of the next batch.
 
 ## Landing
 
-- Enqueue each change with its user-facing release reason, if any. One batch landing rebases onto the combined
-  trunk tip, runs the checks once, pushes once and runs one release with the reasons joined. A failing check is
-  first attributed to the lanes that select the failing groups; those are checked alone and the rest land together.
+- Enqueue each change with its user-facing release reason, if any. Re-enqueue a waiting lane to correct its reason.
+  One batch landing rebases onto the combined trunk tip, runs the checks once, pushes once and runs one release
+  with the reasons joined. A failing check is summarized before attribution. Suspect lanes are checked alone
+  and the rest land together.
   Only an unattributed failure is split in halves. The batch log shows each step and each lane's result as it is
   decided. The release walks its channels in order and pauses only where the product's `admit` holds one.
 - Make no direct pushes to the trunk while a landing runs; queue them behind it. When a landing process ends

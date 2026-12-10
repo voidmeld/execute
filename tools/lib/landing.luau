@@ -15,6 +15,7 @@ local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
 export type Decision = Batch.Decision
+export type LaneDiff = { name: string, paths: { string } }
 export type Policy = {
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
@@ -24,6 +25,7 @@ export type Policy = {
 		commands: ((groups: { string }) -> { { string } })?,
 		failed: ((detail: string) -> { string })?,
 	}?,
+	suspects: ((problem: string, lanes: { LaneDiff }) -> { string })?,
 	progress: ((line: string) -> ())?,
 	config: (string, string, string?) -> Lanes.Landing,
 	lock: (string) -> string,
@@ -119,11 +121,6 @@ local function output(result: Peers.Result): string
 		then result.stdout
 		elseif result.stdout == "" then result.stderr
 		else result.stdout .. "\n" .. result.stderr
-end
-
-local function brief(detail: string): string
-	local line = Failure.summary(detail, nil)
-	return if #line <= 400 then line else line:sub(1, 397) .. "..."
 end
 
 local function landBatch(
@@ -243,7 +240,7 @@ local function landBatch(
 		progress(("run %s: %s"):format(label, table.concat(argv, " ")))
 		local ok, problem = pcall(run, argv, cwd)
 		if not ok then
-			progress(("failed %s: %s"):format(label, brief(tostring(problem))))
+			progress(("failed %s: %s"):format(label, Failure.brief(tostring(problem))))
 			error(problem, 0)
 		end
 		progress("passed " .. label)
@@ -273,7 +270,7 @@ local function landBatch(
 		end
 		local detail = if ran then output(result) else tostring(result)
 		failing = failedGroups(detail, covered)
-		progress(("failed %s: %s"):format(label, brief(detail)))
+		progress(("failed %s: %s"):format(label, Failure.brief(detail)))
 		for _, entry in Failure.shardLines(detail) do
 			progress(entry)
 		end
@@ -323,7 +320,18 @@ local function landBatch(
 		return found
 	end
 
-	local function suspects(_: string, included: { string }): { string }
+	local function suspects(problem: string, included: { string }): { string }
+		if policy.suspects then
+			local diffs: { LaneDiff } = {}
+			for _, name in included do
+				local lane = lanes[name]
+				table.insert(diffs, { name = name, paths = changed(lane.upstream, lane.head, lane.config.worktree) })
+			end
+			local matched = policy.suspects(problem, diffs)
+			if #matched > 0 then
+				return matched
+			end
+		end
 		local broken = failing
 		if not policy.groups or not broken then
 			return {}

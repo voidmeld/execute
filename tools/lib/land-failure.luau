@@ -6,6 +6,10 @@ local Failure = {}
 local MAX_CASES = 4
 
 local function caseOf(line: string): string?
+	local name, status = line:match("^case (.-): ([%a_]+)%s")
+	if status == "failed" or status == "timed_out" or status == "cancelled" then
+		return name
+	end
 	return line:match("^%s*✗ (.-) %(%d[%d%.]*ms%)%s*$")
 end
 
@@ -83,6 +87,11 @@ function Failure.summary(detail: string, log: string?): string
 		return if line == "" then flat else line .. "; " .. flat
 	end
 	return line
+end
+
+function Failure.brief(detail: string): string
+	local line = Failure.summary(detail, nil)
+	return if #line <= 400 then line else line:sub(1, 397) .. "..."
 end
 
 function Failure.record(dir: string, lane: string, detail: string): string?
