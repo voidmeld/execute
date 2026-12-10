@@ -404,8 +404,9 @@ local function drain(
 		end
 	end
 	local batch: { Entry } = {}
-	local requests: { Request } = {}
-	Lock.with(dir .. "/enqueue.lock", "tick", function()
+	local limit = maxBatch or math.huge
+	local requests = Lock.with(dir .. "/enqueue.lock", "tick", function(): { Request }
+		local selected: { Request } = {}
 		for _, entry in pending do
 			local path = dir .. "/" .. entry.id
 			if not fs.exists(path .. ".txt") then
@@ -413,13 +414,14 @@ local function drain(
 			end
 			if recorded[entry.id] then
 				clear(path)
-			elseif (alone == nil or alone == entry) and not (maxBatch and #batch >= maxBatch) then
+			elseif (alone == nil or alone == entry) and #batch < limit then
 				fs.move(path .. ".txt", path .. ".running")
 				local reason = fs.readFileToString(path .. ".running")
 				table.insert(batch, entry)
-				table.insert(requests, { name = entry.lane, reason = if reason == "" then nil else reason })
+				table.insert(selected, { name = entry.lane, reason = if reason == "" then nil else reason })
 			end
 		end
+		return selected
 	end)
 	if #batch == 0 then
 		return
