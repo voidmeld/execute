@@ -41,6 +41,7 @@ return {
 			"/tools/merge-rows.luau",
 			"/tools/antigravity-helper.luau",
 			"/tools/lib/antigravity-harness.luau",
+			"/tools/lib/cli-harnesses.luau",
 			"/tools/lib/row-merge.luau",
 			"/.agents/**",
 			"/.claude/**",
