@@ -859,6 +859,8 @@ BSD `sed -i -e` leaves behind. Set `markers(repo)` to return `{ claimed, landing
 and a landing directory. A queued lane's `<claimed>/<lane>.txt` then moves to `landing`, so its claim stops holding a
 slot while it waits. A failed landing that pushed nothing moves it back for the fix. `lane-markers.move(from, to, lane)`
 does one move and returns false when there is no marker or the destination already holds one.
+Use `land-queue.inspect(dir, identity)` to read numbered queue entries in sequence order, the running batch leader's verified liveness (`alive`), and the latest failure detail per lane (`failed`). The result's `entries` carry `id`, `lane`, `sequence` and `running`. For one lane, `land-queue.laneState(dir, lane)` returns `waiting`, `running` and whether its history contains a successful landing (`landed`).
+
 `land-queue.enqueue(dir, lane, reason)` returns the durable entry name. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 

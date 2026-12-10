@@ -256,7 +256,7 @@ return function(suite: Verify.Harness)
 				local f = fixture(dir)
 				f.put("land-queue/000000000004-alpha.txt")
 				f.put("land-queue/000000000003-beta.running")
-				f.put("land-queue/000000000003-beta.pid", "7\n")
+				f.put("land-queue/000000000003-beta.pid", "7\nalive")
 				f.put("land-queue/000000000002-gamma.running")
 				f.put(
 					"land-queue/results",
@@ -264,9 +264,13 @@ return function(suite: Verify.Harness)
 				)
 				local shown = text(Brief.landings(f.config, f.host, Brief.branches(f.config, f.host)))
 				expect(shown):toBe(
-					"! gamma: its landing process is gone -> recover gamma\nbeta: landing now\nalpha: waits to land\n"
+					"gamma: landing now\nbeta: landing now\nalpha: waits to land\n"
 						.. "! delta: landing failed: conflict in x -> retry delta"
 				)
+				f.put("land-queue/000000000003-beta.pid", "7\nprevious")
+				local recycled = text(Brief.landings(f.config, f.host, {}))
+				expect(recycled):toContain("gamma: its landing process is gone")
+				expect(recycled):toContain("beta: its landing process is gone")
 				return true
 			end)
 		end)

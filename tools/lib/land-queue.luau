@@ -5,11 +5,30 @@ local Files = require("./ops-files")
 
 local LandQueue = {}
 
+type History = { failed: { [string]: string }, landed: { [string]: boolean } }
+
+local function history(dir: string): History
+	local failed, landed = {}, {}
+	for line in (Files.readFile(dir .. "/results") or ""):gmatch("[^\n]+") do
+		local result, lane, detail = line:match("^[^\t]+\t(%u+) (%S+) (.*)$")
+		if lane then
+			failed[lane] = if result == "FAIL" then detail else nil
+			if result == "LANDED" then
+				landed[lane] = true
+			end
+		end
+	end
+	return { failed = failed, landed = landed }
+end
+
 function LandQueue.failed(dir: string): { [string]: boolean }
+	local states = history(dir)
 	local failed: { [string]: boolean } = {}
-	local history = Files.readFile(dir .. "/results") or ""
-	for result, lane in history:gmatch("[^\t\n]+\t(%u+) ([^ ]+) [^\n]*\n") do
-		failed[assert(lane)] = result == "FAIL"
+	for lane in states.landed do
+		failed[lane] = false
+	end
+	for lane in states.failed do
+		failed[lane] = true
 	end
 	return failed
 end
@@ -27,19 +46,6 @@ function LandQueue.conflicted(history: string, lane: string): boolean
 		end
 	end
 	return false
-end
-
-function LandQueue.held(dir: string): { [string]: boolean }
-	local held = LandQueue.failed(dir)
-	if fs.exists(dir) then
-		for _, file in fs.listDirectory(dir) do
-			local lane, ext = file.name:match("^%d+%-([%w][%w_%.%-]*)%.(%a+)$")
-			if lane and file.type == "file" and (ext == "txt" or ext == "running") then
-				held[lane] = true
-			end
-		end
-	end
-	return held
 end
 
 function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
@@ -72,17 +78,71 @@ local function clear(path: string)
 	end
 end
 
-local function queued(dir: string): { { id: string, lane: string, running: boolean } }
-	local found: { { id: string, lane: string, running: boolean } } = {}
+type Queued = { id: string, lane: string, sequence: number, running: boolean }
+
+local function queued(dir: string): { Queued }
+	local entries: { Queued } = {}
 	if fs.exists(dir) then
 		for _, file in fs.listDirectory(dir) do
 			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
 			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
-				table.insert(found, { id = seq .. "-" .. lane, lane = lane, running = ext == "running" })
+				table.insert(entries, {
+					id = seq .. "-" .. lane,
+					lane = lane,
+					sequence = assert(tonumber(seq)),
+					running = ext == "running",
+				})
 			end
 		end
 	end
-	return found
+	table.sort(entries, function(a: Queued, b: Queued)
+		return a.sequence < b.sequence
+	end)
+	return entries
+end
+
+function LandQueue.held(dir: string): { [string]: boolean }
+	local held = LandQueue.failed(dir)
+	for _, entry in queued(dir) do
+		held[entry.lane] = true
+	end
+	return held
+end
+
+local function batchOwner(dir: string, entries: { read [number]: Queued }, identity: Identity): (string?, boolean)
+	local first: string? = nil
+	for _, entry in entries do
+		if entry.running then
+			local path = dir .. "/" .. entry.id
+			first = first or path
+			local owner = Files.readFile(path .. ".pid")
+			if owner or fs.exists(path .. ".log") then
+				local pid, started = (owner or ""):match("^(%d+)\n(.+)$")
+				return path, pid ~= nil and identity(assert(tonumber(pid))) == started
+			end
+		end
+	end
+	return first, false
+end
+
+function LandQueue.inspect(dir: string, identity: Identity)
+	local entries = queued(dir)
+	local _, alive = batchOwner(dir, entries, identity)
+	return { entries = entries, alive = alive, failed = history(dir).failed }
+end
+
+function LandQueue.laneState(dir: string, lane: string)
+	local waiting, running = false, false
+	for _, entry in queued(dir) do
+		if entry.lane == lane then
+			if entry.running then
+				running = true
+			else
+				waiting = true
+			end
+		end
+	end
+	return { waiting = waiting, running = running, landed = history(dir).landed[lane] == true }
 end
 
 function LandQueue.waiting(dir: string): number
@@ -137,23 +197,17 @@ end
 local function snapshot(dir: string): { Entry }
 	return Lock.with(dir .. "/enqueue.lock", "tick", function()
 		local entries: { Entry } = {}
-		for _, file in fs.listDirectory(dir) do
-			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
-			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
-				local id = seq .. "-" .. lane
-				table.insert(entries, {
-					id = id,
-					lane = lane,
-					sequence = assert(tonumber(seq)),
-					running = ext == "running",
-					hold = fs.exists(dir .. "/" .. id .. ".hold"),
-					front = fs.exists(dir .. "/" .. id .. ".front"),
-				})
-			end
+		for _, item in queued(dir) do
+			local path = dir .. "/" .. item.id
+			table.insert(entries, {
+				id = item.id,
+				lane = item.lane,
+				sequence = item.sequence,
+				running = item.running,
+				hold = fs.exists(path .. ".hold"),
+				front = fs.exists(path .. ".front"),
+			})
 		end
-		table.sort(entries, function(a: Entry, b: Entry)
-			return a.sequence < b.sequence
-		end)
 		return entries
 	end)
 end
@@ -252,16 +306,9 @@ local function drain(
 		table.insert(if entry.running then running else pending, entry)
 	end
 	if #running > 0 then
-		local head = running[1]
-		for index = #running, 1, -1 do
-			local path = dir .. "/" .. running[index].id
-			if fs.exists(path .. ".pid") or fs.exists(path .. ".log") then
-				head = running[index]
-			end
-		end
-		local leader = dir .. "/" .. head.id
-		local pid, started = (Files.readFile(leader .. ".pid") or ""):match("^(%d+)\n(.+)$")
-		if pid and identity(assert(tonumber(pid))) == started then
+		local owner, alive = batchOwner(dir, running, identity)
+		local leader = assert(owner)
+		if alive then
 			local found = outcomes((Files.readFile(leader .. ".log") or ""):match("^(.*)\n") or "")
 			for _, entry in running do
 				local result = found[entry.lane]
