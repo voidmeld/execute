@@ -1107,8 +1107,10 @@ reason makes the brief `INVALID` and fails `admit`, so a bad brief is refused be
 Set `restack = { note }` to restack a lane automatically. When a landing fails on a rebase conflict, the lane's
 worktree is clean and it has not failed that way before, the tick runs `continue` for it with `note`. Write the note
 to tell the worker to rebase its commits onto the trunk, resolve each conflict keeping both sides' intent, rerun its
-brief's checks and enqueue again. Otherwise the tick prints `HELD <lane>` with the reason, and the operator restacks it.
-The tick passes the matching `restack(lane)` function as the seventh argument of `land-queue.drain`.
+brief's checks and write its report. The reviewer enqueues after reviewing the report. Otherwise the tick prints
+`HELD <lane>` with the reason, and the operator restacks it. The tick passes the matching `restack(lane, reason)`
+function as the seventh argument of `land-queue.drain`. The second argument carries the optional release
+reason, which the tick asks the worker to include in its report.
 When the host supplies `branchCreated(repo, branch)`, the tick passes it for each lane's branch as `born`, so landings
 take the oldest lane branches first. `branch-age.created(run, refs, branch)` dates a branch the way `branch-age.read` does.
 
@@ -1116,7 +1118,8 @@ Set `relane = { landing, hold }`, two directories under the state directory, wit
 `relane LANE`. It refuses a lane with a live worker, uncommitted changes or a landing in progress. It records the lane
 branch's commits ahead of the trunk and withdraws its waiting landing. It writes `queue/<next>.txt` from the claim or
 landing marker's header block, with `verified:` moved to the trunk when the host supplies `revision`. The new brief
-cherry-picks those commits in order and enqueues with the same release reason. It then deletes the worktree and branch unmerged and moves the
+asks the worker to cherry-pick those commits in order, rerun checks and report the results with any release reason.
+The reviewer enqueues after review. The command then deletes the worktree and branch unmerged and moves the
 marker to `hold` with a `Relaned as <next>` note naming the commits. `lane-operations.relaneName(lane)` names the next
 lane: `12-name` becomes `12r-name` and `12r-name` becomes `12rr-name`.
 
