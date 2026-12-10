@@ -1017,11 +1017,19 @@ available and its quota permits. A confirmed exhaustion on exit records the rese
 `<stateDir>/<secondary>-exhausted-until`; delete it to retry sooner. New starts are held until the reset,
 then the unfinished lane resumes in the same worktree on the secondary, preserving the original deadline and
 reserving capacity before continuing. A completed report, unrelated failure or expired cap never triggers
-a continuation. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
+a continuation.
+
+Give `secondaries = { first, second, ... }` instead of `secondary` to keep several command-line harnesses in order.
+The tick launches on the first one that is installed and not exhausted, so a lane falls through to the next harness
+when the first runs out of quota. Each harness keeps its own `<stateDir>/<engine>-exhausted-until` marker and recovers
+on its own. A lane that exhausted one harness resumes on the next available one in the same worktree. Give either
+field, not both; `secondary` alone behaves as a one-item list. Engine names must differ from each other and from the
+primary. `lane-quota` builds a terminal diagnostic detector from configured patterns and a retry
 interval. It accepts relative delays, epoch resets and local clock hints.
 
 While no secondary is configured, installed or within quota, the tick starts nothing and prints
-`WAITING for native <primary> (<reason>): <lane> (<model>), ...`. The line lists each brief that would otherwise
+`WAITING for native <primary> (<reason>): <lane> (<model>), ...`. With several secondaries the reason lists each one,
+separated by semicolons. The line lists each brief that would otherwise
 start, with the primary model it asks for and `in place` for a continuation. `status` prints the same line
 without the briefs. The orchestrator starts those lanes natively and moves their briefs out of the queue,
 for example into the `owners` marker directory.
@@ -1036,6 +1044,14 @@ harness that writes its final report to stdout. Other harnesses receive their re
 Either harness may set `efforts = { heavy?, medium?, light? }`, a reasoning effort per tier. The secondary
 receives it as the fourth argument, and the native helper prompt prints it after the model. A harness whose models
 encode their thinking level in the id, such as Antigravity's Gemini models, needs none.
+
+`cli-harnesses.codex(options)` and `cli-harnesses.claude(options)` return ready secondaries for the Codex and Claude Code
+command lines. Both take `{ models, efforts?, command?, worktree?, retrySeconds? }`. Codex runs `exec` in the worktree,
+passes a tier's effort as `model_reasoning_effort`, and writes its last message to the report path. Claude Code runs
+headless with `-p`, uses the engine name `claude-cli` so it can sit beside a native Claude primary, and writes its
+final message to stdout as the report. `worktree(tree)` maps the ledger's worktree path to the directory the tool
+should open, for example a physical path behind a symlink. Both detect usage limits, rate limits and HTTP 429 as
+exhaustion and retry after `retrySeconds`, one hour by default, unless the message names an earlier reset.
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).

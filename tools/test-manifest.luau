@@ -25,6 +25,7 @@ return table.freeze({
 	"tools/branch-age.verify.luau",
 	"tools/checklist.verify.luau",
 	"tools/checkout-check.verify.luau",
+	"tools/cli-harnesses.verify.luau",
 	"tools/landing.verify.luau",
 	"tools/lane-markers.verify.luau",
 	"tools/lane-operations.verify.luau",
