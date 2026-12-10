@@ -431,9 +431,13 @@ return function(suite: Verify.Harness)
 				test.expect(pcall(Queue.run, policy, "claim", repo, repo .. "/trees", deps, "c", nil)):toBe(false)
 				test.expect(fs.exists(root .. "/queue/c.txt")):toBe(true)
 				fs.move(root .. "/doing/a.txt", root .. "/queue/a.txt")
+				fs.writeStringToFile(root .. "/queue/e.txt", "editor: no\ncap: 1h\nmodel: heavy\nWork.\n")
+				policy.helperSlots = function()
+					return 2
+				end
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b" })
-				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
+				test.expect(table.concat(printed, "\n")):toContain("HELD e: total helper cap (2)")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
 				test.expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
 				local light: { [string]: string } = { e = "", f = "rank: 1\n" }
@@ -446,11 +450,23 @@ return function(suite: Verify.Harness)
 				policy.lightSlots = function()
 					return 1
 				end
+				policy.helperSlots = nil
+				table.clear(printed)
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f" })
+				test.expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f" })
 				policy.lightSlots = nil
+				policy.helperSlots = function()
+					return 2
+				end
+				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+				test.expect(starts):toEqual({ "c", "b", "f" })
+				test.expect(table.concat(printed, "\n")):toContain("HELD e: total helper cap (2)")
+				policy.helperSlots = function()
+					return 4
+				end
 				Queue.run(policy, "tick", repo, repo .. "/trees", deps)
 				test.expect(starts):toEqual({ "c", "b", "f", "e" })
 				fs.writeStringToFile(root .. "/reports/b.txt", "ready")

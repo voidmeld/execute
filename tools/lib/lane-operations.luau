@@ -34,6 +34,7 @@ export type Policy = {
 	slots: () -> number,
 	memory: { minimumBytes: number, maximumSwap: number, units: ((body: string) -> number)? }?,
 	lightSlots: (() -> number)?,
+	helperSlots: ((stateDirectory: string) -> number?)?,
 	reportedIdleSeconds: number?,
 	caps: Caps,
 	main: string,
@@ -1079,6 +1080,24 @@ local function cycle(
 		resource[name] = true
 	end
 	local selected: { [string]: boolean } = {}
+	local helperSlots = if not solo and policy.helperSlots then policy.helperSlots(root) else nil
+	assert(
+		not helperSlots or (helperSlots >= 0 and helperSlots % 1 == 0),
+		"expected a nonnegative whole number of helper slots"
+	)
+	local helpersRemaining = helperSlots or math.huge
+	for _, active in known do
+		if active then
+			helpersRemaining -= 1
+		end
+	end
+	local function holdForHelpers(name: string): boolean
+		if helpersRemaining > 0 then
+			return false
+		end
+		deps.print(("HELD %s: total helper cap (%d) reached"):format(name, assert(helperSlots)))
+		return true
+	end
 	local slots = policy.slots()
 	local reserved = 0
 	local rule = policy.memory
@@ -1126,6 +1145,9 @@ local function cycle(
 		if resource[brief.name] ~= nil then
 			continue
 		end
+		if holdForHelpers(brief.name) then
+			continue
+		end
 		local cost, warm, keys = demand(brief.brief)
 		local blocked: string? = nil
 		for _, key in keys do
@@ -1161,6 +1183,7 @@ local function cycle(
 			end
 		end
 		selected[brief.name] = true
+		helpersRemaining -= 1
 		for _, key in keys do
 			owners[key] = brief.name
 		end
@@ -1173,11 +1196,15 @@ local function cycle(
 		else lightBriefs
 	local lightHolders = table.clone(light)
 	for _, brief in lightStarts do
+		if light[brief.name] ~= nil or helpersRemaining <= 0 then
+			continue
+		end
 		selected[brief.name] = true
+		helpersRemaining -= 1
 		lightHolders[brief.name] = true
 	end
 	for _, brief in lightBriefs do
-		if not selected[brief.name] and light[brief.name] == nil then
+		if not selected[brief.name] and light[brief.name] == nil and not holdForHelpers(brief.name) then
 			deps.print("HELD " .. brief.name .. ": " .. slotHolders(lightHolders))
 		end
 	end
