@@ -72,6 +72,18 @@ return function(suite: Verify.Harness)
 			})
 			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[8]):toBe("high")
 			test.expect(CliHarnesses.antigravity({ models = MODELS }).engine):toBe("antigravity-cli")
+			local suffixed = CliHarnesses.antigravity({ effortInModel = true, models = MODELS })
+			test.expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", "low")):toEqual({
+				"--model",
+				"deep-low",
+				"--output-format",
+				"text",
+				"--dangerously-skip-permissions",
+				"--disable-slash-commands",
+				"--add-dir",
+				"/trees/a",
+			})
+			test.expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", nil)[2]):toBe("deep-medium")
 			test.expect(harness.exhaustedUntil("error: RESOURCE_EXHAUSTED for model\n", 1000)):toBe(4600)
 			test.expect(harness.exhaustedUntil("error: unknown flag\n", 1000)):toBeNil()
 		end)

@@ -15,6 +15,7 @@ export type Harness = {
 }
 export type Options = {
 	engine: string?,
+	effortInModel: boolean?,
 	command: string?,
 	models: Models,
 	efforts: Efforts?,
@@ -101,15 +102,16 @@ function CliHarnesses.antigravity(options: Options): Harness
 		reportOnStdout = true,
 		promptFlag = "--print",
 		args = function(tree: string, _report: string, model: string, effort: string?): { string }
+			local id = if options.effortInModel then model .. "-" .. (effort or "medium") else model
 			local args = {
 				"--model",
-				model,
+				id,
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
 				"--disable-slash-commands",
 			}
-			if effort then
+			if effort and not options.effortInModel then
 				table.insert(args, "--effort")
 				table.insert(args, effort)
 			end

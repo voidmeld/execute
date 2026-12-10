@@ -1059,6 +1059,8 @@ exhaustion and retry after `retrySeconds`, one hour by default, unless the messa
 prompt, the worktree added as a workspace directory and its final message on stdout as the report. It also takes
 `engine`, so one host can list it twice with different model families, each with its own quota marker, for example
 `antigravity-claude` and `antigravity-gemini`. It reads rate limits, quota and `RESOURCE_EXHAUSTED` errors as exhaustion.
+Antigravity names a model's reasoning level in its id (`claude-opus-5-5-high`); with `effortInModel`, give each tier a
+model stem (`claude-opus-5-5`) and the harness appends the lane's effort, `medium` when none is chosen, instead of passing `--effort`.
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).
