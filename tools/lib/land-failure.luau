@@ -6,7 +6,7 @@ local Failure = {}
 local MAX_CASES = 4
 
 local function caseOf(line: string): string?
-	local name, status = line:match("^case (.-): ([%a_]+)%s")
+	local name, status = line:match("^case (.-::.-): ([%a_]+)%s")
 	if status == "failed" or status == "timed_out" or status == "cancelled" then
 		return name
 	end

@@ -1471,7 +1471,8 @@ return function(suite: Verify.Harness)
 			test.expect(Failure.summary(many, nil)):toBe("failed cases case 1 | case 2 | case 3 | case 4 and 2 more")
 			test.expect(
 				Failure.names(
-					"case src/panel.verify.luau::opens: failed expected a panel\n"
+					"case opens: failed expected a panel\n"
+						.. "case src/panel.verify.luau::opens: failed expected a panel\n"
 						.. "case src/input.verify.luau::handles keys: timed_out after 1s\n"
 						.. "case src/menu.verify.luau::closes: passed \n"
 				).cases
