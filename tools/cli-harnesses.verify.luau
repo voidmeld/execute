@@ -54,17 +54,54 @@ return function(suite: Verify.Harness)
 			})
 		end)
 
+		test.it("runs the Antigravity CLI with the brief as its print prompt under a chosen engine name", function()
+			local harness = CliHarnesses.antigravity({ engine = "antigravity-claude", models = MODELS })
+			test.expect(harness.engine):toBe("antigravity-claude")
+			test.expect(harness.command):toBe("agy")
+			test.expect(harness.reportOnStdout):toBe(true)
+			test.expect(harness.promptFlag):toBe("--print")
+			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", nil)):toEqual({
+				"--model",
+				"deep",
+				"--output-format",
+				"text",
+				"--dangerously-skip-permissions",
+				"--disable-slash-commands",
+				"--add-dir",
+				"/trees/a",
+			})
+			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[8]):toBe("high")
+			test.expect(CliHarnesses.antigravity({ models = MODELS }).engine):toBe("antigravity-cli")
+			local suffixed = CliHarnesses.antigravity({ effortInModel = true, models = MODELS })
+			test.expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", "low")):toEqual({
+				"--model",
+				"deep-low",
+				"--output-format",
+				"text",
+				"--dangerously-skip-permissions",
+				"--disable-slash-commands",
+				"--add-dir",
+				"/trees/a",
+			})
+			test.expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", nil)[2]):toBe("deep-medium")
+			test.expect(harness.exhaustedUntil("error: RESOURCE_EXHAUSTED for model\n", 1000)):toBe(4600)
+			test.expect(harness.exhaustedUntil("error: unknown flag\n", 1000)):toBeNil()
+		end)
+
 		test.it("fits every built-in harness in one ordered secondaries list", function()
 			local secondaries: { Queue.Harness } = {
 				CliHarnesses.codex({ models = MODELS }),
 				Antigravity.harness({ script = "/tools/antigravity-helper.luau" }),
+				CliHarnesses.antigravity({ engine = "antigravity-claude", models = MODELS }),
+				CliHarnesses.antigravity({ engine = "antigravity-gemini", models = MODELS }),
 				CliHarnesses.claude({ models = MODELS }),
 			}
 			local engines: { string } = {}
 			for _, harness in Queue.secondaries({ secondaries = secondaries }) do
 				table.insert(engines, harness.engine)
 			end
-			test.expect(engines):toEqual({ "codex", "antigravity", "claude-cli" })
+			test.expect(engines)
+				:toEqual({ "codex", "antigravity", "antigravity-claude", "antigravity-gemini", "claude-cli" })
 			test.expect(secondaries[2].args("/trees/a", "/ops/a.txt", "pro", "high")[2])
 				:toBe("/tools/antigravity-helper.luau")
 		end)

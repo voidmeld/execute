@@ -23,7 +23,8 @@ Every brief names one tier: `model: heavy`, `model: medium` or `model: light`. T
 | light | One-step mechanical work. |
 
 A brief may add one `effort: <level>` line to pick this lane's reasoning effort, for example `effort: high` for a hard design call or
-`effort: low` for a mechanical restack. It overrides the harness's per-tier effort. Use a level the harness accepts.
+`effort: low` for a mechanical restack. It overrides the harness's per-tier effort. `high`, `medium` and `low` work on every
+built-in harness, so a host that falls through several harnesses keeps the lane's choice; other levels only reach harnesses that accept them.
 
 ## Report summary
 

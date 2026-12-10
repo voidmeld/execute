@@ -31,6 +31,7 @@ export type Harness = {
 	efforts: Efforts?,
 	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
+	promptFlag: string?,
 	exhaustedUntil: (string, number) -> number?,
 }
 export type HarnessOptions = {

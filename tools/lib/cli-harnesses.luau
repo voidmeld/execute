@@ -10,9 +10,12 @@ export type Harness = {
 	efforts: Efforts?,
 	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
+	promptFlag: string?,
 	exhaustedUntil: (string, number) -> number?,
 }
 export type Options = {
+	engine: string?,
+	effortInModel: boolean?,
 	command: string?,
 	models: Models,
 	efforts: Efforts?,
@@ -32,6 +35,16 @@ CliHarnesses.LIMITS = table.freeze({
 	"429",
 })
 CliHarnesses.IGNORED = table.freeze({ "^warning:", "^tokens used$", "^[%d,]+$" })
+CliHarnesses.ANTIGRAVITY_LIMITS = table.freeze({
+	"usage limit",
+	"rate limit",
+	"quota exceeded",
+	"quota exhausted",
+	"out of quota",
+	"resource_exhausted",
+	"resource exhausted",
+	"429",
+})
 
 local function worktreeOf(options: Options, tree: string): string
 	return if options.worktree then options.worktree(tree) else tree
@@ -77,6 +90,36 @@ function CliHarnesses.claude(options: Options): Harness
 			return args
 		end,
 		exhaustedUntil = Quota(CliHarnesses.LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
+	}
+end
+
+function CliHarnesses.antigravity(options: Options): Harness
+	return {
+		engine = options.engine or "antigravity-cli",
+		command = options.command or "agy",
+		models = options.models,
+		efforts = options.efforts,
+		reportOnStdout = true,
+		promptFlag = "--print",
+		args = function(tree: string, _report: string, model: string, effort: string?): { string }
+			local id = if options.effortInModel then model .. "-" .. (effort or "medium") else model
+			local args = {
+				"--model",
+				id,
+				"--output-format",
+				"text",
+				"--dangerously-skip-permissions",
+				"--disable-slash-commands",
+			}
+			if effort and not options.effortInModel then
+				table.insert(args, "--effort")
+				table.insert(args, effort)
+			end
+			table.insert(args, "--add-dir")
+			table.insert(args, worktreeOf(options, tree))
+			return args
+		end,
+		exhaustedUntil = Quota(CliHarnesses.ANTIGRAVITY_LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}
 end
 

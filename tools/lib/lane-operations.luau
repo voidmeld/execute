@@ -22,6 +22,7 @@ export type Harness = {
 	efforts: Efforts?,
 	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
+	promptFlag: string?,
 	exhaustedUntil: (string, number) -> number?,
 }
 type Exhaustion = { marker: string, untilTime: number, previous: number, lastExhausted: number, recovered: boolean }
@@ -539,6 +540,16 @@ local function launch(
 		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
 		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
 	end
+	local argv = harness.args(
+		tree,
+		report,
+		Queue.model(harness.models, brief.model),
+		Queue.effort(harness.efforts, brief.model, brief.effort)
+	)
+	if harness.promptFlag then
+		table.insert(argv, harness.promptFlag)
+		table.insert(argv, fs.readFileToString(input))
+	end
 	local started = deps.now()
 	local redirect = if harness.reportOnStdout
 		then [[nohup sh -c 'report=$1; shift; if "$@" >"$report.partial"; then mv "$report.partial" "$report"; else cat "$report.partial"; exit 1; fi' report "$report" "$@" <"$brief" >>"$log" 2>&1]]
@@ -553,14 +564,7 @@ local function launch(
 		base .. ".log",
 		report,
 		executable,
-		table.unpack(
-			harness.args(
-				tree,
-				report,
-				Queue.model(harness.models, brief.model),
-				Queue.effort(harness.efforts, brief.model, brief.effort)
-			)
-		),
+		table.unpack(argv),
 	}, tree)
 	local pid = LaneProcess.parsePid(pidText:match("^%s*(%d+)%s*$") or "")
 	local identity = deps.identity(pid)

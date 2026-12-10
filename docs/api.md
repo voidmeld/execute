@@ -1040,6 +1040,8 @@ The host launches each secondary worker in its own worktree, passes the brief on
 Give each harness a stable `engine` name for the ledger. Set `command` when the secondary's executable differs from that
 name, for example an absolute path. Its argument builder receives the worktree, report path, model and the tier's effort, if any. Set `reportOnStdout` for a
 harness that writes its final report to stdout. Other harnesses receive their report path as an argument.
+Set `promptFlag` for a command line that takes its prompt as an argument rather than on stdin: the host appends
+that flag and the brief's text after the harness's own arguments.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
 Either harness may set `efforts = { heavy?, medium?, light? }`, a reasoning effort per tier. The secondary
 receives it as the fourth argument, and the native helper prompt prints it after the model. A harness whose models
@@ -1052,6 +1054,13 @@ headless with `-p`, uses the engine name `claude-cli` so it can sit beside a nat
 final message to stdout as the report. `worktree(tree)` maps the ledger's worktree path to the directory the tool
 should open, for example a physical path behind a symlink. Both detect usage limits, rate limits and HTTP 429 as
 exhaustion and retry after `retrySeconds`, one hour by default, unless the message names an earlier reset.
+
+`cli-harnesses.antigravity(options)` runs the Antigravity command line (`agy`) headless with the brief as its `--print`
+prompt, the worktree added as a workspace directory and its final message on stdout as the report. It also takes
+`engine`, so one host can list it twice with different model families, each with its own quota marker, for example
+`antigravity-claude` and `antigravity-gemini`. It reads rate limits, quota and `RESOURCE_EXHAUSTED` errors as exhaustion.
+Antigravity names a model's reasoning level in its id (`claude-opus-5-5-high`); with `effortInModel`, give each tier a
+model stem (`claude-opus-5-5`) and the harness appends the lane's effort, `medium` when none is chosen, instead of passing `--effort`.
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).
