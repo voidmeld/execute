@@ -31,5 +31,6 @@ return function(pool: Slots.Pool, names: { string }, check: (string) -> (), fail
 		if reportProblem then
 			error(reportProblem, 0)
 		end
+		return true
 	end, pool.identity)
 end

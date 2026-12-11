@@ -4,6 +4,7 @@ local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
+local Slots = require("./lib/ops-slots")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
@@ -38,7 +39,7 @@ return function(suite: Verify.Harness)
 		git(repo, "commit", "-qm", "advance trunk")
 		git(repo, "push", "-q", "origin", "HEAD:main")
 		local base = git(repo, "rev-parse", "HEAD")
-		local pool = {
+		local pool: Slots.Pool = {
 			directory = home .. "/slots",
 			limit = 2,
 			identity = function()
@@ -111,7 +112,7 @@ return function(suite: Verify.Harness)
 			commands = function()
 				return host
 			end,
-			peers = function()
+			peers = function(): Peers.Source
 				return {
 					processes = function()
 						return {}
@@ -152,7 +153,7 @@ return function(suite: Verify.Harness)
 		test.expect(#decisions):toBe(4)
 		for _, name in names do
 			if allFail or name == "a" then
-				local log = assert(message:match("FAIL " .. name .. ": full output in ([^;\n]+)"))
+				local log = assert((message:match("FAIL " .. name .. ": full output in ([^;\n]+)")))
 				test.expect(fs.readFileToString(log)):toContain("invalid design " .. name)
 				test.expect(git(home .. "/" .. name, "rev-parse", "HEAD")):toBe(original[name])
 			else
