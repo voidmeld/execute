@@ -1088,7 +1088,9 @@ encode their thinking level in the id, such as Antigravity's Gemini models, need
 
 `cli-harnesses.codex(options)` and `cli-harnesses.claude(options)` return ready secondaries for the Codex and Claude Code
 command lines. Both take `{ models, efforts?, command?, worktree?, retrySeconds? }`. Codex runs `exec` in the worktree,
-passes a tier's effort as `model_reasoning_effort`, and writes its last message to the report path. Claude Code runs
+passes a tier's effort as `model_reasoning_effort`, and saves the final chat message to `<lane>.last-message` beside
+the helper's `<lane>.txt` report. If Codex exits with a missing or incomplete report, the tick and lane status
+identify the problem and show both paths. The host preserves the files the helper produced. Claude Code runs
 headless with `-p`, uses the engine name `claude-cli` so it can sit beside a native Claude primary, and writes its
 final message to stdout as the report. `worktree(tree)` maps the ledger's worktree path to the directory the tool
 should open, for example a physical path behind a symlink. Both detect usage limits, rate limits and HTTP 429 as

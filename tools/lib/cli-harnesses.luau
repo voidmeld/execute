@@ -1,5 +1,6 @@
 --!strict
 local Quota = require("./lane-quota")
+local Reports = require("./lane-reports")
 
 export type Models = { heavy: string, medium: string, light: string }
 export type Efforts = { heavy: string?, medium: string?, light: string? }
@@ -63,7 +64,9 @@ function CliHarnesses.codex(options: Options): Harness
 				table.insert(args, "-c")
 				table.insert(args, "model_reasoning_effort=" .. effort)
 			end
-			for _, word in { "-C", worktreeOf(options, tree), "--output-last-message", report, "-" } do
+			for _, word in
+				{ "-C", worktreeOf(options, tree), "--output-last-message", Reports.lastMessagePath(report), "-" }
+			do
 				table.insert(args, word)
 			end
 			return args

@@ -774,12 +774,17 @@ local function cycle(
 		end
 		local alive = lane.pid ~= nil and run.identity ~= nil and deps.identity(lane.pid) == run.identity
 		local cli = byEngine[run.engine]
+		local lastMessage = if cli and cli.engine == "codex" then Reports.lastMessagePath(lane.report) else nil
+		local hasReport = (not alive or (cli ~= nil and not cli.reportOnStdout))
+			and LaneProcess.reported(lane.report)
+			and fs.metadata(lane.report).size > 0
+		local incomplete = lastMessage ~= nil
+			and hasReport
+			and Reports.summaryProblem(Files.readFile(lane.report)) ~= nil
 		local status = Lanes.classify({
 			startedAt = deadlines[lane.name] - run.cap,
 			alive = alive,
-			reported = (not alive or (cli ~= nil and not cli.reportOnStdout))
-				and LaneProcess.reported(lane.report)
-				and fs.metadata(lane.report).size > 0,
+			reported = hasReport and not incomplete,
 		}, now, run.cap)
 		if tick and alive and lane.pid and status == "reported" and policy.reportedIdleSeconds then
 			reapReported(root, run, policy.reportedIdleSeconds, deps)
@@ -814,11 +819,21 @@ local function cycle(
 		if cli and status == "reported" and lane.startedAt > exhausted[cli.engine].lastExhausted then
 			exhausted[cli.engine].recovered = true
 		end
+		local lastMessageSaved = false
+		local displayStatus: string = status
+		local paths = lane.report
+		if lastMessage and status == "exited without a report" then
+			lastMessageSaved = LaneProcess.reported(lastMessage)
+			paths ..= "\tlast message: " .. lastMessage .. (if lastMessageSaved then "" else " (missing)")
+			if incomplete then
+				displayStatus = "exited with a report missing a summary block"
+			end
+		end
 		if lane.status ~= status then
 			lane.status = status
 			changed = true
 			if tick then
-				deps.print(lane.name .. "\t" .. status .. "\t" .. lane.report)
+				deps.print(lane.name .. "\t" .. displayStatus .. "\t" .. paths)
 			end
 		end
 		known[lane.name] = alive
@@ -830,6 +845,8 @@ local function cycle(
 			end
 		end
 		local retry = status == "exited without a report"
+			and not incomplete
+			and not lastMessageSaved
 			and (
 				run.exhaustedUntil ~= nil
 				or (boot ~= nil and lane.startedAt < boot)
@@ -852,7 +869,7 @@ local function cycle(
 		end
 		table.insert(
 			listing,
-			lane.name .. "\t" .. (if run.requested then "continuation queued" else status) .. "\t" .. lane.report
+			lane.name .. "\t" .. (if run.requested then "continuation queued" else displayStatus) .. "\t" .. paths
 		)
 	end
 	for _, harness in secondaries do
