@@ -90,8 +90,8 @@ return function(suite: Verify.Harness)
 		local policy: Landing.Policy = {
 			precheck = {
 				pool = pool,
-				commands = function(config, name, paths)
-					assert(git(config.worktree, "rev-parse", "HEAD^") == base)
+				commands = function(config, name, paths, fetched)
+					assert(fetched == base and git(config.worktree, "rev-parse", "HEAD^") == fetched)
 					assert(#paths == 1 and paths[1] == name)
 					return { { "design-check", name }, { "focused-spec", name } }
 				end,

@@ -21,7 +21,7 @@ export type LaneDiff = { name: string, paths: { string } }
 export type Policy = {
 	precheck: {
 		pool: Slots.Pool,
-		commands: (config: Lanes.Landing, name: string, paths: { string }) -> { { string } },
+		commands: (config: Lanes.Landing, name: string, paths: { string }, base: string) -> { { string } },
 	}?,
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
@@ -453,7 +453,7 @@ local function landBatch(
 			local tip = apply(name, base)
 			local config = lanes[name].config
 			local paths = changed(base, tip, config.worktree)
-			for _, command in precheck.commands(config, name, paths) do
+			for _, command in precheck.commands(config, name, paths, base) do
 				step("precheck " .. name, command, config.worktree)
 			end
 			assert(clean(config) == tip, "precheck changed the lane commit: " .. name)

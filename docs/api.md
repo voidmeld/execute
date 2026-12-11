@@ -919,7 +919,7 @@ or undoes an earlier push. Each push whose lanes carry reasons is followed by on
 Once a push succeeds its lanes have landed, even when its release then fails: each lane's `LANDED`
 line names the tip it landed at and ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
 To screen lanes first, set `policy.precheck.pool` to the shared headless slot pool and supply
-`precheck.commands(config, name, paths)`. Each lane rebases independently onto the same fetched trunk.
+`precheck.commands(config, name, paths, base)`. Each lane rebases independently onto the same fetched trunk commit, `base`.
 The callback receives its changed paths, including deletions, and returns ordered argument arrays to run in its worktree.
 Include any preparation those checks require. Each lane holds one priority slot through its rebase and commands.
 Use serial commands that can finish inside that slot. The first failing command returns that lane for review.
