@@ -1,6 +1,6 @@
 --!strict
 local fs = require("@std/fs")
-local Files = require("./ops-files")
+type FileSystem = typeof(fs)
 
 local Skills = {}
 local ROOTS = { ".agents/skills", ".claude/skills" }
@@ -19,6 +19,15 @@ end
 local function description(source: string, name: string): string
 	local header = source:gsub("\r\n", "\n"):match("^%-%-%-\n(.-)\n%-%-%-")
 	local line = ("\n" .. (header or "")):match("\ndescription: +([^\n]+)")
+	if line and line:match("^[|>][-+]?%s*$") and header then
+		local block = ("\n" .. header .. "\n"):match("\ndescription:[^\n]*\n( [^\n]*.*)")
+		line = if block then block:match("^%s*(.-)\n%S") or block else nil
+		if line then
+			line = line:gsub("%s+", " "):match("^%s*(.-)%s*$")
+		end
+	elseif line then
+		line = line:match('^"(.*)"%s*$') or line:match("^'(.*)'%s*$") or line
+	end
 	if not line or not line:match("^%a") then
 		return "Use when the task calls for " .. name:gsub("-", " ") .. "."
 	end
@@ -33,28 +42,28 @@ local function description(source: string, name: string): string
 	return sentence:gsub(":%s", " — "):gsub(" #", " "):gsub("[.!?]+$", "") .. "."
 end
 
-local function directories(path: string): { fs.DirectoryEntry }
-	return if fs.exists(path) then fs.listDirectory(path) else {}
+local function entries(host: FileSystem, path: string): { fs.DirectoryEntry }
+	return if host.exists(path) then host.listDirectory(path) else {}
 end
 
 local function owned(body: string): boolean
 	return body:sub(-#MARK) == MARK
 end
 
-local function readPointer(directory: string): string?
-	for _, entry in directories(directory) do
+local function readPointer(host: FileSystem, directory: string): string?
+	for _, entry in entries(host, directory) do
 		if entry.name == "SKILL.md" then
-			return if entry.type == "file" then fs.readFileToString(directory .. "/SKILL.md") else ""
+			return if entry.type == "file" then host.readFileToString(directory .. "/SKILL.md") else ""
 		end
 	end
 	return nil
 end
 
-function Skills.prompt(root: string): string?
+function Skills.prompt(host: FileSystem, root: string): string?
 	local names = {}
-	for _, entry in directories(root .. "/" .. ROOTS[1]) do
+	for _, entry in entries(host, root .. "/" .. ROOTS[1]) do
 		if entry.type == "dir" then
-			local body = readPointer(root .. "/" .. ROOTS[1] .. "/" .. entry.name)
+			local body = readPointer(host, root .. "/" .. ROOTS[1] .. "/" .. entry.name)
 			if body and owned(body) then
 				table.insert(names, entry.name)
 			end
@@ -66,9 +75,9 @@ function Skills.prompt(root: string): string?
 		else nil
 end
 
-type Skill = { source: string, location: string, description: string, direct: boolean }
+type Skill = { package: string, skill: string, source: string, location: string, description: string, direct: boolean }
 
-local function discover(lock: Lock, store: string): { [string]: Skill }
+local function discover(host: FileSystem, lock: Lock, store: string): { [string]: Skill }
 	local skills: { [string]: Skill } = {}
 	local direct: { [string]: boolean } = {}
 	for _, group in { lock.dependencies or {}, lock.devDependencies or {} } do
@@ -98,26 +107,33 @@ local function discover(lock: Lock, store: string): { [string]: Skill }
 			root = store .. "/" .. folder
 			location = "`store/" .. folder .. "/skills/%s/SKILL.md` under `LOOM_HOME` (default `~/.loom`)"
 		end
-		assert(fs.exists(root), root .. " is missing; run lute pkg install --vendor")
-		for _, child in directories(root .. "/skills") do
+		assert(host.exists(root), root .. " is missing; run lute pkg install --vendor")
+		for _, child in entries(host, root .. "/skills") do
 			local source = root .. "/skills/" .. child.name .. "/SKILL.md"
-			if child.type ~= "dir" or not fs.exists(source) then
+			if child.type ~= "dir" or not host.exists(source) then
 				continue
 			end
 			local name = slug(entry.name .. "-" .. child.name)
 			local existing = skills[name]
 			if existing and existing.source ~= source then
-				if existing.direct and not direct[key] then
+				if
+					existing.direct
+					and not direct[key]
+					and existing.package == entry.name
+					and existing.skill == child.name
+				then
 					continue
 				end
 				error("multiple installed skills named " .. name .. ": " .. existing.source .. " and " .. source)
 			end
 			skills[name] = {
+				package = entry.name,
+				skill = child.name,
 				source = source,
 				location = location:gsub("%%s", function()
 					return child.name
 				end),
-				description = description(fs.readFileToString(source), name),
+				description = description(host.readFileToString(source), name),
 				direct = direct[key] == true,
 			}
 		end
@@ -125,20 +141,26 @@ local function discover(lock: Lock, store: string): { [string]: Skill }
 	return skills
 end
 
-function Skills.sync(lock: Lock, store: string, check: boolean): { string }
-	local skills = discover(lock, store)
+function Skills.sync(
+	host: FileSystem,
+	write: (string, string) -> (),
+	lock: Lock,
+	store: string,
+	check: boolean
+): { string }
+	local skills = discover(host, lock, store)
 	local changes: { [string]: string } = {}
 	local paths = {}
 	for _, root in ROOTS do
 		local present: { [string]: string } = {}
-		for _, entry in directories(root) do
+		for _, entry in entries(host, root) do
 			local directory = root .. "/" .. entry.name
 			local skill = skills[entry.name]
 			if entry.type ~= "dir" then
 				assert(not skill, directory .. " is occupied; move it before installing this skill")
 				continue
 			end
-			local body = readPointer(directory)
+			local body = readPointer(host, directory)
 			if body and owned(body) then
 				present[entry.name] = body
 				changes[directory] = ""
@@ -165,13 +187,13 @@ function Skills.sync(lock: Lock, store: string, check: boolean): { string }
 		for _, directory in paths do
 			local path = directory .. "/SKILL.md"
 			if changes[directory] == "" then
-				fs.remove(path)
-				if #fs.listDirectory(directory) == 0 then
-					fs.removeDirectory(directory)
+				host.remove(path)
+				if #host.listDirectory(directory) == 0 then
+					host.removeDirectory(directory)
 				end
 			else
-				fs.createDirectory(directory, { makeParents = true })
-				Files.writeFile(path, changes[directory])
+				host.createDirectory(directory, { makeParents = true })
+				write(path, changes[directory])
 			end
 		end
 	end

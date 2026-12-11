@@ -533,7 +533,7 @@ local function launch(
 		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
 		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
 	end
-	local skills = PackageSkills.prompt(tree)
+	local skills = PackageSkills.prompt(fs, tree)
 	if skills then
 		instruction ..= "\n" .. skills .. "\n"
 	end
@@ -1295,7 +1295,7 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 	}
 	local body = fs.readFileToString(file)
 	local tree = trees .. "/" .. name
-	local skills = PackageSkills.prompt(if fs.exists(tree) then tree else repo)
+	local skills = PackageSkills.prompt(fs, if fs.exists(tree) then tree else repo)
 	if skills then
 		table.insert(lines, skills)
 	end

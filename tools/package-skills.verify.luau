@@ -35,6 +35,13 @@ return function(suite: Verify.Harness)
 					)
 				end
 				pin("old")
+				local handmade = repo .. "/.claude/skills/drawing-design"
+				fs.createDirectory(handmade, { makeParents = true })
+				fs.writeStringToFile(handmade .. "/SKILL.md", "local design")
+				test.expect(run().ok):toBe(false)
+				test.expect(fs.exists(repo .. "/.agents/skills/drawing-design")):toBe(false)
+				test.expect(fs.readFileToString(handmade .. "/SKILL.md")):toBe("local design")
+				fs.remove(handmade .. "/SKILL.md")
 				local installed = run()
 				assert(installed.ok, installed.stderr)
 				local roots = { ".agents/skills", ".claude/skills" }
