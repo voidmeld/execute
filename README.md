@@ -49,6 +49,8 @@ End your package installer with `lute run .lpm/execute@<commit>/tools/package-sk
 Commit the generated pointers with the lock so helpers discover them on their first turn in a fresh worktree.
 See [package skills](docs/api.md#package-skills) for discovery and cleanup.
 
+Run the optional [package notices](docs/api.md#package-notices) step to carry full dependency notices into a redistributed build.
+
 The package includes a [Markdown link checker](tools/check-links.luau).
 To check your project's links, run `lute run .lpm/execute@<commit>/tools/check-links.luau` from your project root.
 
