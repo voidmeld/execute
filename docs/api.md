@@ -896,10 +896,12 @@ Enqueue refuses a lane whose batch has started. Call
 `land-queue.drain(dir, repo, land, log)` from the tick. A process-identity lock serializes consumers.
 
 Each drain hands the queued entries to one batch landing, at most `maxBatch` of them when the operations policy sets it (the eighth argument of `land-queue.drain`); the rest wait for the next batch.
-Waiting entries go in enqueue order. Pass an optional ninth `born(lane)` argument returning when the lane's branch was
+A waiting entry whose current release reason matches `release-outcome.namesFix` lands alone before held, fronted or ordinary work.
+Updating the reason while the entry waits changes its eligibility. Multiple fixes take separate batches in queue priority order.
+Ordinary waiting entries go in enqueue order. Pass an optional ninth `born(lane)` argument returning when the lane's branch was
 created, or nil, to take the oldest branches first. A lane that failed and enqueued again, or waited behind slow
 batches, then does not fall to the back while its branch ages. Unknown ages go last, and enqueue order breaks ties.
-`land-queue.front(dir, lane)` moves a queued lane ahead of every other waiting entry, and `land-queue.hold(dir, lane)`
+`land-queue.front(dir, lane)` moves a queued lane ahead of ordinary waiting entries, and `land-queue.hold(dir, lane)`
 lands it alone: the next batch holds only that lane, and every other entry, including later ones, waits until it is
 decided. Both return the entry name, fail for a lane that is not queued, and are cleared with the entry. `land hold <lane>`
 and `land front <lane>` call them and print `HOLD <entry>` or `FRONT <entry>`. `land-queue.waiting(dir)` counts the
