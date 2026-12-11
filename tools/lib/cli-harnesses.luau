@@ -109,7 +109,6 @@ function CliHarnesses.antigravity(options: Options): Harness
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
-				"--disable-slash-commands",
 			}
 			if effort and not options.effortInModel then
 				table.insert(args, "--effort")

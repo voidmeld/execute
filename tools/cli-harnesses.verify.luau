@@ -66,7 +66,6 @@ return function(suite: Verify.Harness)
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
-				"--disable-slash-commands",
 				"--add-dir",
 				"/trees/a",
 			})
@@ -79,7 +78,6 @@ return function(suite: Verify.Harness)
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
-				"--disable-slash-commands",
 				"--add-dir",
 				"/trees/a",
 			})
