@@ -66,11 +66,10 @@ return function(suite: Verify.Harness)
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
-				"--disable-slash-commands",
 				"--add-dir",
 				"/trees/a",
 			})
-			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[8]):toBe("high")
+			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[7]):toBe("high")
 			test.expect(CliHarnesses.antigravity({ models = MODELS }).engine):toBe("antigravity-cli")
 			local suffixed = CliHarnesses.antigravity({ effortInModel = true, models = MODELS })
 			test.expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", "low")):toEqual({
@@ -79,7 +78,6 @@ return function(suite: Verify.Harness)
 				"--output-format",
 				"text",
 				"--dangerously-skip-permissions",
-				"--disable-slash-commands",
 				"--add-dir",
 				"/trees/a",
 			})

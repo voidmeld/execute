@@ -10,6 +10,7 @@ local waitForLane = require("./lane-wait")
 local Lanes = require("../../extensions/luau/lanes")
 local Objectives = require("./lane-objectives")
 local Reports = require("./lane-reports")
+local PackageSkills = require("./package-skills")
 local task = require("@std/task")
 
 export type Models = { heavy: string, medium: string, light: string }
@@ -522,24 +523,23 @@ local function launch(
 	if deadline then
 		assert(fs.exists(tree), "missing worktree for continuation: " .. tree)
 		assert(not fs.exists(report) or fs.metadata(report).size == 0, "report already exists: " .. report)
-		input = base .. ".resume"
-		Files.writeFile(
-			input,
-			fs.readFileToString(brief.brief)
-				.. instruction
-				.. "\nContinue from the commits and uncommitted work in this worktree. The original lane cap ends at "
-				.. os.date("!%Y-%m-%d %H:%M:%S UTC", deadline)
-				.. ".\n"
-		)
+		instruction ..= "\nContinue from the commits and uncommitted work in this worktree. The original lane cap ends at " .. os.date(
+			"!%Y-%m-%d %H:%M:%S UTC",
+			deadline
+		) .. ".\n"
 	else
 		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
 		assert(not fs.exists(report), "report already exists: " .. report)
-		if instruction ~= "" then
-			input = base .. ".brief"
-			Files.writeFile(input, fs.readFileToString(brief.brief) .. instruction)
-		end
 		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
 		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
+	end
+	local skills = PackageSkills.prompt(fs, tree)
+	if skills then
+		instruction ..= "\n" .. skills .. "\n"
+	end
+	if instruction ~= "" then
+		input = base .. (if deadline then ".resume" else ".brief")
+		Files.writeFile(input, fs.readFileToString(brief.brief) .. instruction)
 	end
 	local argv = harness.args(
 		tree,
@@ -1294,6 +1294,11 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 			else "Headless: use no " .. policy.resource .. ".",
 	}
 	local body = fs.readFileToString(file)
+	local tree = trees .. "/" .. name
+	local skills = PackageSkills.prompt(fs, if fs.exists(tree) then tree else repo)
+	if skills then
+		table.insert(lines, skills)
+	end
 	local headers: { string } = setup.headers or {}
 	for _, header in headers do
 		local value = ("\n" .. body):match("\n" .. header .. ": *([^\n]*)")

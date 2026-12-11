@@ -10,6 +10,8 @@ When you assign part of a backlog item to a helper, choose a part you can check 
 The project's `AGENTS.md` says who may push and who may release. Before running the fast check, the lead
 reviews the helper's change together with the rest of the changes for that item.
 
+Lane prompts list the installed package skills. Load the matching skill and follow its pointer to the instructions at the consumer's pin.
+
 A helper never merges or approves a pull request in any repository and never grades its own art or visual candidate. The operator reviews the evidence, grades the candidate, and handles pull request approval and merge under the repository's grants.
 
 ## Model tier

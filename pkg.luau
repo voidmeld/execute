@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.39.1",
+		version = "0.40.0",
 		files = {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
@@ -21,6 +21,8 @@ return {
 			"/extensions/**",
 			"/tools/check-links.luau",
 			"/tools/check-agentic.luau",
+			"/tools/package-skills.luau",
+			"/tools/lib/package-skills.luau",
 			"/tools/lib/markdown-destination.luau",
 			"/tools/agentic.policy",
 			"/docs/AGENTIC-STANDARD.md",
@@ -67,6 +69,7 @@ return {
 			commands = {
 				CheckLinks = "tools/check-links.luau",
 				CheckAgentic = "tools/check-agentic.luau",
+				PackageSkills = "tools/package-skills.luau",
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",

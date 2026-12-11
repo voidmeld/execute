@@ -21,6 +21,17 @@ exported member and type.
 
 The examples use the `execute` alias from the [package install instructions](../README.md#optional-package-install).
 
+### Package skills
+
+Run `lute run .lpm/execute@<commit>/tools/package-skills.luau` from the consumer root after installing packages.
+It reads every package in `pkg.lock.luau`, including transitive dependencies. It discovers both `.agents/skills/*/SKILL.md` and `skills/*/SKILL.md` at each pinned repository root. Within a package, the first layout wins when both contain the same skill.
+It writes a portable `<package>-<skill>` pointer into both repository skill directories, adding the package prefix only if needed. [Codex](https://learn.chatgpt.com/docs/build-skills) and [Antigravity](https://antigravity.google/docs/skills/) use `.agents/skills`. [Claude](https://code.claude.com/docs/en/skills) uses `.claude/skills`.
+
+Run it again to update pins and delete retired pointers. It preserves hand-authored skills and other files in the same directory.
+If two versions publish the same skill, the direct dependency takes precedence. Resolve other name collisions before installing.
+When a package republishes another installed package's namesake guide with matching frontmatter, the catalog keeps the owning package's copy.
+Use `--check` to report drift without writing files. Commit the generated pointers with the lock.
+
 ```luau
 local CallScanner = require("@execute/extensions/luau/call-scanner")
 local Lanes = require("@execute/extensions/luau/lanes")

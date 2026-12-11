@@ -45,6 +45,10 @@ Use Lute `1.0.1-nightly.20261120` or newer. Run `lute pkg install --vendor` and 
 In `.config.luau`, set the `execute` alias to `"./.lpm/execute@<commit>"` using the same commit.
 You can then load a module with `require("@execute/extensions/luau/scoped-checks")`.
 
+End your package installer with `lute run .lpm/execute@<commit>/tools/package-skills.luau`.
+Commit the generated pointers with the lock so helpers discover them on their first turn in a fresh worktree.
+See [package skills](docs/api.md#package-skills) for discovery and cleanup.
+
 The package includes a [Markdown link checker](tools/check-links.luau).
 To check your project's links, run `lute run .lpm/execute@<commit>/tools/check-links.luau` from your project root.
 
