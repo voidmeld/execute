@@ -7,7 +7,9 @@ local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
 local Markers = require("./lane-markers")
 local Peers = require("./lane-peers")
+local Precheck = require("./land-precheck")
 local Reports = require("./lane-reports")
+local Slots = require("./ops-slots")
 local fs = require("@std/fs")
 local io = require("@std/io")
 local json = require("@std/json")
@@ -17,6 +19,10 @@ export type Outcome = Batch.Outcome
 export type Decision = Batch.Decision
 export type LaneDiff = { name: string, paths: { string } }
 export type Policy = {
+	precheck: {
+		pool: Slots.Pool,
+		commands: (config: Lanes.Landing, name: string, paths: { string }) -> { { string } },
+	}?,
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
 		named: (repo: string, lane: string) -> { string },
@@ -192,6 +198,12 @@ local function landBatch(
 			local original = clean(config)
 			lane = { config = config, original = original, upstream = base, head = original }
 			lanes[name] = lane
+		else
+			assert(clean(lane.config) == lane.head, "lane moved during landing: " .. name)
+			if lane.upstream == tip then
+				holders[lane.head] = name
+				return lane.head
+			end
 		end
 		local cwd = lane.config.worktree
 		local rebase = { "git", "rebase", "--no-update-refs", "--no-autostash", "--onto", tip, lane.upstream }
@@ -361,6 +373,7 @@ local function landBatch(
 		return found
 	end
 
+	local releaseLane = entries[1].name
 	local function publish(tip: string, reason: string?): string?
 		run(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
@@ -374,20 +387,20 @@ local function landBatch(
 				local combined = joinReasons(pending and pending.reason, reason)
 				local running = detached.current()
 				if running then
-					writePending(detached.state, { lane = entries[1].name, tip = tip, reason = combined or "" })
+					writePending(detached.state, { lane = releaseLane, tip = tip, reason = combined or "" })
 					detached.record("PENDING " .. tip)
 					return "release pending: " .. tip .. " (running: " .. running.log .. ")"
 				end
 				if pending then
 					fs.remove(detached.state .. "/pending")
 				end
-				local started = launch(policy, home, entries[1].name, tip, combined, host, injected)
+				local started = launch(policy, home, releaseLane, tip, combined, host, injected)
 				return if started ~= "" then started else nil
 			end)
 			return if released then note else "release held: " .. tostring(note):gsub("%s+", " ")
 		end
 		local released, problem = pcall(function()
-			local config = policy.config(home, entries[1].name, reason)
+			local config = policy.config(home, releaseLane, reason)
 			local command = table.clone(assert(config.release, "supply a release command"))
 			table.insert(command, tip)
 			invoke(if injected or not reason then host else policy.commands(config), command, first.repo)
@@ -406,7 +419,9 @@ local function landBatch(
 			detail = failure
 			if lane and not failure:find("^Pushed ") then
 				local ok, problem = pcall(function()
-					if clean(lane.config) ~= lane.original then
+					local current = clean(lane.config)
+					if current ~= lane.original then
+						assert(current == lane.head, "lane moved during landing: " .. name)
 						run({ "git", "reset", "--hard", "--quiet", lane.original }, lane.config.worktree)
 					end
 				end)
@@ -431,7 +446,33 @@ local function landBatch(
 		end
 	end
 
-	local outcome = Batch(base, entries, {
+	local candidates = entries
+	local precheck = policy.precheck
+	if precheck then
+		Precheck(precheck.pool, queued, function(name)
+			local tip = apply(name, base)
+			local config = lanes[name].config
+			local paths = changed(base, tip, config.worktree)
+			for _, command in precheck.commands(config, name, paths) do
+				step("precheck " .. name, command, config.worktree)
+			end
+			assert(clean(config) == tip, "precheck changed the lane commit: " .. name)
+		end, function(name, detail)
+			settle(failedDecision(name, detail))
+			settled[name] = settled[name] or detail
+		end)
+		candidates = {}
+		for _, entry in entries do
+			if not settled[entry.name] then
+				table.insert(candidates, entry)
+			end
+		end
+		if candidates[1] then
+			releaseLane = candidates[1].name
+		end
+	end
+
+	local outcome = Batch(base, candidates, {
 		apply = apply,
 		check = check,
 		publish = publish,
