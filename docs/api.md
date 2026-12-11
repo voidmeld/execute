@@ -918,6 +918,13 @@ still land. Each verified prefix is pushed as soon as its check passes, so a fai
 or undoes an earlier push. Each push whose lanes carry reasons is followed by one release with the distinct reasons joined by `; `.
 Once a push succeeds its lanes have landed, even when its release then fails: each lane's `LANDED`
 line names the tip it landed at and ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
+To screen lanes first, set `policy.precheck.pool` to the shared headless slot pool and supply
+`precheck.commands(config, name, paths, base)`. Each lane rebases independently onto the same fetched trunk commit, `base`.
+The callback receives its changed paths, including deletions, and returns ordered argument arrays to run in its worktree.
+Include any preparation those checks require. Each lane holds one priority slot through its rebase and commands.
+Use serial commands that can finish inside that slot. The first failing command returns that lane for review.
+Survivors keep their queue order and run the combined setup, checks and groups.
+
 A landed lane's worktree and branch are removed as soon as its push and release step finish. A failed lane is reset to its
 reviewed commit as soon as it fails.
 `land-batch(base, entries, steps)` is the pure planning core for custom drivers. Its `steps.publish` runs once per verified prefix and raises

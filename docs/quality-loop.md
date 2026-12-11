@@ -224,6 +224,8 @@ and runs its checks before other waiting work. For other entries, `land hold <la
 ## Landing
 
 - Enqueue each change with its user-facing release reason, if any. Re-enqueue a waiting lane to correct its reason.
+  With a [precheck policy](api.md#reviewed-landings-on-a-posix-host), each lane first runs its cheap checks alone
+  on the fetched trunk in a shared headless slot. A failure returns that lane for review immediately.
   One batch landing rebases onto the combined trunk tip, runs the checks once, pushes once and runs one release
   with the reasons joined. A failing check is summarized before attribution. Suspect lanes are checked alone
   and the rest land together.
