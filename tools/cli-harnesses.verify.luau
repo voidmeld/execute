@@ -1,6 +1,8 @@
 --!strict
+local fs = require("@std/fs")
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
+local Temporary = require("@verify/src/checks").temporaryDirectory
 local Antigravity = require("./lib/antigravity-harness")
 local CliHarnesses = require("./lib/cli-harnesses")
 local Queue = require("./lib/lane-operations")
@@ -10,7 +12,7 @@ local MODELS = { heavy = "deep", medium = "mid", light = "quick" }
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("cli harnesses", function()
-		test.it("runs codex in the lane's worktree and writes the last message to the report", function()
+		test.it("runs codex in the lane's worktree and writes the last message beside the report", function()
 			local harness = CliHarnesses.codex({
 				models = MODELS,
 				worktree = function(tree: string): string
@@ -27,12 +29,95 @@ return function(suite: Verify.Harness)
 				"-C",
 				"/trees/a.real",
 				"--output-last-message",
-				"/ops/reports/a.txt",
+				"/ops/reports/a.last-message",
 				"-",
 			})
 			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[5]):toBe("-c")
 			test.expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[6])
 				:toBe("model_reasoning_effort=high")
+		end)
+
+		test.it("identifies missing and incomplete Codex reports at exit while preserving the evidence", function()
+			Temporary.run(Temporary.root(), "codex-reports", function(repo)
+				local root = repo .. "/ops"
+				local reports = root .. "/reports/"
+				local trees = repo .. "/trees"
+				fs.createDirectory(reports, { makeParents = true })
+				local valid =
+					"Verdict: ready\nCommits: none\nChecks: none\nFrames: none\nUnproven: none\nNext: review\n"
+				fs.writeStringToFile(reports .. "incomplete.txt", "Verdict: ready\n")
+				fs.writeStringToFile(reports .. "complete.txt", valid)
+				local runs = {}
+				for index, name in { "missing", "incomplete", "complete" } do
+					table.insert(runs, ("%s\tno\t600\t900\t%d\tworker\trunning\tcodex\n"):format(name, index + 10))
+					fs.writeStringToFile(reports .. name .. ".last-message", "Final chat")
+				end
+				fs.writeStringToFile(root .. "/runs.tsv", table.concat(runs))
+				local printed: { string } = {}
+				local deps: Queue.Deps = {
+					primary = { engine = "native", models = MODELS, native = true },
+					secondary = CliHarnesses.codex({ models = MODELS }),
+					now = function()
+						return 1000
+					end,
+					identity = function()
+						return nil
+					end,
+					helpers = function()
+						return {}
+					end,
+					hygiene = function() end,
+					executable = function()
+						return nil
+					end,
+					land = function()
+						error("unexpected landing")
+					end,
+					run = function()
+						error("unexpected command")
+					end,
+					print = function(line)
+						table.insert(printed, line)
+					end,
+				}
+				local policy: Queue.Policy = {
+					stateDir = "ops",
+					resource = "editor",
+					slots = function()
+						return 1
+					end,
+					caps = { minimum = 60, maximum = 3600 },
+					main = "trunk",
+					branchPrefix = "work/",
+				}
+				for _, action in { "tick", "status" } do
+					table.clear(printed)
+					Queue.run(policy, action, repo, trees, deps)
+					local output = table.concat(printed, "\n")
+					test.expect(output):toContain(
+						"missing\texited without a report\t"
+							.. reports
+							.. "missing.txt\tlast message: "
+							.. reports
+							.. "missing.last-message"
+					)
+					test.expect(output):toContain(
+						"incomplete\texited with a report missing a summary block\t"
+							.. reports
+							.. "incomplete.txt\tlast message: "
+							.. reports
+							.. "incomplete.last-message"
+					)
+					test.expect(output):toContain("complete\treported\t" .. reports .. "complete.txt")
+				end
+				test.expect(fs.exists(reports .. "missing.txt")):toBe(false)
+				test.expect(fs.readFileToString(reports .. "incomplete.txt")):toBe("Verdict: ready\n")
+				test.expect(fs.readFileToString(reports .. "complete.txt")):toBe(valid)
+				for _, name in { "missing", "incomplete", "complete" } do
+					test.expect(fs.readFileToString(reports .. name .. ".last-message")):toBe("Final chat")
+				end
+				return true
+			end)
 		end)
 
 		test.it("runs claude headless with the report on stdout under its own engine name", function()
