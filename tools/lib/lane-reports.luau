@@ -32,6 +32,10 @@ end
 Reports.SUMMARY =
 	"a summary block of at most 8 lines: a Verdict: line holding exactly one of the words ready, blocked or finding, then exactly one each of the Commits:, Checks: (with exit codes), Frames:, Unproven: and Next: lines"
 
+function Reports.lastMessagePath(report: string): string
+	return report:gsub("%.txt$", "") .. ".last-message"
+end
+
 local KEYS = { "Commits", "Checks", "Frames", "Unproven", "Next" }
 
 function Reports.summaryProblem(report: string?): string?
