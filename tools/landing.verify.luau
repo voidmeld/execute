@@ -880,6 +880,115 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it("keeps the fetched trunk tip when another fetch rewrites FETCH_HEAD mid-batch", function()
+			Temporary.run(Temporary.root(), "landing-fetch-head-race", function(home)
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				local origin, repo, tree = home .. "/origin.git", home .. "/repo", home .. "/tree"
+				git(home, "init", "-q", "--bare", "-b", "main", origin)
+				git(home, "clone", "-q", origin, repo)
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				fs.writeStringToFile(repo .. "/base", "base\n")
+				git(repo, "add", ".")
+				git(repo, "commit", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				git(repo, "switch", "-qc", "decoy")
+				fs.writeStringToFile(repo .. "/decoy", "decoy\n")
+				git(repo, "add", ".")
+				git(repo, "commit", "-qm", "decoy")
+				git(repo, "push", "-q", "origin", "HEAD:decoy")
+				git(repo, "switch", "-q", "main")
+				local trunk = git(repo, "rev-parse", "HEAD")
+				git(repo, "worktree", "add", "-q", "-b", "work/lane", tree, "main")
+				fs.writeStringToFile(tree .. "/lane", "lane\n")
+				git(tree, "add", ".")
+				git(tree, "commit", "-qm", "lane")
+				local raced = false
+				local commands: Peers.Commands = {
+					run = function(argv, cwd)
+						local result = process.run(argv, { cwd = cwd })
+						if
+							argv[1] == "git"
+							and argv[2] == "fetch"
+							and argv[#argv] == "+refs/heads/main:refs/execute/landing/trunk"
+						then
+							local interloper = process.run(
+								{ "git", "fetch", "--no-tags", "--", "origin", "refs/heads/decoy" },
+								{ cwd = repo }
+							)
+							assert(interloper.ok, interloper.stderr)
+							raced = true
+						end
+						return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					end,
+					releaseRunning = function()
+						return false
+					end,
+					waitForPoll = function() end,
+				}
+				local policy: Landing.Policy = {
+					groups = {
+						rules = {},
+						named = function()
+							return {}
+						end,
+						command = function()
+							return { "true" }
+						end,
+					},
+					config = function()
+						return {
+							repo = repo,
+							worktree = tree,
+							branch = "work/lane",
+							main = "main",
+							remote = "origin",
+							setup = { "true" },
+							check = { "true" },
+							release = { "git", "merge", "--ff-only" },
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return home .. "/land.lock"
+					end,
+					queue = function()
+						return home .. "/queue"
+					end,
+					commands = function()
+						return commands
+					end,
+					peers = function()
+						return {
+							processes = function()
+								return {}
+							end,
+							pause = function()
+								return nil
+							end,
+						}
+					end,
+				}
+				local outcome = Landing.run(policy, home, { { name = "lane" } }, commands, {
+					processes = function()
+						return {}
+					end,
+					pause = function()
+						return nil
+					end,
+				})
+				test.expect(raced):toBe(true)
+				test.expect(outcome.landed):toEqual({ "lane" })
+				test.expect(git(origin, "rev-parse", "main~1")):toBe(trunk)
+				test.expect(git(origin, "ls-tree", "-r", "--name-only", "main"):find("decoy", 1, true)):toBe(nil)
+				test.expect(git(origin, "show", "main:lane")):toBe("lane")
+				return true
+			end)
+		end)
 		test.it(
 			"adds groups impacted by the candidate's changed paths and runs the adopter's merged commands",
 			function()

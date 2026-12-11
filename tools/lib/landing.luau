@@ -167,8 +167,15 @@ local function landBatch(
 		host.waitForPoll()
 	end
 	local repoDir = run(commonDir, first.repo)
-	run({ "git", "fetch", "--no-tags", "--", first.remote, "refs/heads/" .. first.main }, first.repo)
-	local base = run({ "git", "rev-parse", "--verify", "FETCH_HEAD^{commit}" }, first.repo)
+	run({
+		"git",
+		"fetch",
+		"--no-tags",
+		"--",
+		first.remote,
+		"+refs/heads/" .. first.main .. ":refs/execute/landing/trunk",
+	}, first.repo)
+	local base = run({ "git", "rev-parse", "--verify", "refs/execute/landing/trunk^{commit}" }, first.repo)
 	local queued: { string } = {}
 	for _, entry in entries do
 		if not table.find(queued, entry.name) then
