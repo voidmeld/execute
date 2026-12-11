@@ -42,7 +42,7 @@ return function(suite: Verify.Harness)
 					},
 					devDependencies = { verify = "direct" },
 				}]]
-				local expected = {
+				local expected: { [string]: string } = {
 					compose = "compose-pin/.agents/skills/compose",
 					["execute-operate"] = "execute-pin/.agents/skills/execute-operate",
 					["facet-critique-ui"] = "facet-pin/skills/critique-ui",
