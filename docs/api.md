@@ -17,7 +17,7 @@ exported member and type.
 | Prepare an isolated checkout | [Worker setup](#worker-setup) |
 | Merge Markdown tables row by row when branches change different rows | [Row merge driver](#row-merge-driver) |
 
-### Package notices
+## Package notices
 
 From the consumer root, run this after `lute pkg install --vendor`:
 

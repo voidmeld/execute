@@ -1,6 +1,7 @@
 --!strict
 
 local Path = require("@std/path")
+local json = require("@std/json")
 
 type Entry = { name: string, rev: string?, sourceKind: string, source: string, installPath: string }
 type Lock = {
@@ -78,15 +79,16 @@ function Notices.render(host: Host, lock: Lock, store: string): string
 	return table.concat(lines, "\n")
 end
 
-local function child(node: unknown, key: string): unknown
-	return if type(node) == "table" then node[key] else nil
+local function child(node: json.Value?, key: string): json.Value?
+	local object = if node ~= nil then json.asObject(node) else nil
+	return if object then object[key] else nil
 end
 
 local function relative(root: string, dir: string, file: string): string
 	return (Path.format(Path.relative(root, Path.resolve(dir, (file:gsub("\\", "/"))))):gsub("\\", "/"))
 end
 
-function Notices.checkProject(lock: Lock, project: unknown, file: string, output: string, mirror: string?)
+function Notices.checkProject(lock: Lock, project: json.Value, file: string, output: string, mirror: string?)
 	local root = Path.format(Path.resolve("."))
 	local directory = Path.dirname(Path.resolve(root, file))
 	local tree = child(project, "tree")
@@ -114,16 +116,17 @@ function Notices.checkProject(lock: Lock, project: unknown, file: string, output
 			aliases[alias] = key
 		end
 	end
-	local function inspect(node: unknown)
-		if type(node) ~= "table" then
+	local function inspect(node: json.Value?)
+		local object = if node ~= nil then json.asObject(node) else nil
+		if object == nil then
 			return
 		end
-		local path = node["$path"]
+		local path = object["$path"]
 		if type(path) == "string" then
 			local normalized = relative(root, directory, path)
 			local packageDirectory, name = normalized:match("^([^/]+)/([^/]+)")
 			assert(normalized ~= ".lpm" and normalized ~= mirror, file .. " must mount packages individually")
-			if packageDirectory == ".lpm" or packageDirectory == mirror and mirror ~= nil then
+			if name and (packageDirectory == ".lpm" or packageDirectory == mirror) then
 				local key = if packageDirectory == ".lpm" then packageKeys[name] else aliases[name]
 				assert(
 					key and lock.packages[key],
@@ -135,7 +138,7 @@ function Notices.checkProject(lock: Lock, project: unknown, file: string, output
 				)
 			end
 		end
-		for name, instance in node do
+		for name, instance in object do
 			if type(name) == "string" and name:sub(1, 1) ~= "$" then
 				inspect(instance)
 			end
