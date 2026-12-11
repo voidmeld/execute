@@ -964,10 +964,10 @@ return function(suite: Verify.Harness)
 					end,
 					peers = function()
 						return {
-							processes = function()
+							processes = function(): { { pid: number, command: string } }
 								return {}
 							end,
-							pause = function()
+							pause = function(_pid: number): (() -> ())?
 								return nil
 							end,
 						}
