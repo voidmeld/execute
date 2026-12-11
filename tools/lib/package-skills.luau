@@ -16,8 +16,7 @@ local function slug(name: string): string
 	return result
 end
 
-local function description(source: string, name: string): string
-	local header = source:gsub("\r\n", "\n"):match("^%-%-%-\n(.-)\n%-%-%-")
+local function description(header: string?, name: string): string
 	local line = ("\n" .. (header or "")):match("\ndescription: +([^\n]+)")
 	if line and line:match("^[|>][-+]?%s*$") and header then
 		local block = ("\n" .. header .. "\n"):match("\ndescription:[^\n]*\n( [^\n]*.*)")
@@ -75,7 +74,47 @@ function Skills.prompt(host: FileSystem, root: string): string?
 		else nil
 end
 
-type Skill = { package: string, skill: string, source: string, location: string, description: string, direct: boolean }
+type Skill = {
+	package: string,
+	skill: string,
+	header: string?,
+	source: string,
+	location: string,
+	description: string,
+	direct: boolean,
+}
+
+local function pointerName(packageName: string, skillName: string): string
+	local package = slug(packageName)
+	local skill = slug(skillName)
+	if skill == package or skill:sub(1, #package + 1) == package .. "-" then
+		return skill
+	end
+	return package .. "-" .. skill
+end
+
+local function packageRoot(entry: Entry, key: string, store: string): (string, string, string)
+	if entry.sourceKind == "path" then
+		local root = assert(entry.source, key .. " needs a path source")
+		return root, root, "`"
+	end
+	local folder = assert(entry.installPath:match("^@pkg/([^/]+)"), key .. " has an invalid pkg.lock.luau installPath")
+	assert(folder ~= "." and folder ~= "..", "invalid package store folder " .. folder)
+	return store .. "/" .. folder, "store/" .. folder, "` under `LOOM_HOME` (default `~/.loom`)"
+end
+
+local function sources(host: FileSystem, root: string): { [string]: string }
+	local paths: { [string]: string } = {}
+	for _, directory in { "skills", ".agents/skills" } do
+		for _, child in entries(host, root .. "/" .. directory) do
+			local path = directory .. "/" .. child.name .. "/SKILL.md"
+			if child.type == "dir" and host.exists(root .. "/" .. path) then
+				paths[child.name] = path
+			end
+		end
+	end
+	return paths
+end
 
 local function discover(host: FileSystem, lock: Lock, store: string): { [string]: Skill }
 	local skills: { [string]: Skill } = {}
@@ -94,48 +133,46 @@ local function discover(host: FileSystem, lock: Lock, store: string): { [string]
 	end)
 	for _, key in keys do
 		local entry = lock.packages[key]
-		local localPath = entry.sourceKind == "path"
-		local root: string
-		local location: string
-		if localPath then
-			root = assert(entry.source, key .. " needs a path source")
-			location = "`" .. root .. "/skills/%s/SKILL.md`"
-		else
-			local folder =
-				assert(entry.installPath:match("^@pkg/([^/]+)"), key .. " has an invalid pkg.lock.luau installPath")
-			assert(folder ~= "." and folder ~= "..", "invalid package store folder " .. folder)
-			root = store .. "/" .. folder
-			location = "`store/" .. folder .. "/skills/%s/SKILL.md` under `LOOM_HOME` (default `~/.loom`)"
-		end
+		local root, location, suffix = packageRoot(entry, key, store)
 		assert(host.exists(root), root .. " is missing; run lute pkg install --vendor")
-		for _, child in entries(host, root .. "/skills") do
-			local source = root .. "/skills/" .. child.name .. "/SKILL.md"
-			if child.type ~= "dir" or not host.exists(source) then
-				continue
-			end
-			local name = slug(entry.name .. "-" .. child.name)
+		for skill, path in sources(host, root) do
+			local source = root .. "/" .. path
+			local name = pointerName(entry.name, skill)
 			local existing = skills[name]
 			if existing and existing.source ~= source then
 				if
 					existing.direct
 					and not direct[key]
 					and existing.package == entry.name
-					and existing.skill == child.name
+					and existing.skill == skill
 				then
 					continue
 				end
 				error("multiple installed skills named " .. name .. ": " .. existing.source .. " and " .. source)
 			end
+			local header = host.readFileToString(source):gsub("\r\n", "\n"):match("^%-%-%-\n(.-)\n%-%-%-")
 			skills[name] = {
 				package = entry.name,
-				skill = child.name,
+				skill = skill,
 				source = source,
-				location = location:gsub("%%s", function()
-					return child.name
-				end),
-				description = description(host.readFileToString(source), name),
+				location = "`" .. location .. "/" .. path .. suffix,
+				header = header,
+				description = description(header, name),
 				direct = direct[key] == true,
 			}
+		end
+	end
+	for name, skill in skills do
+		local owner = skills[slug(skill.skill)]
+		if
+			owner
+			and owner ~= skill
+			and owner.package == owner.skill
+			and owner.skill == skill.skill
+			and owner.header ~= nil
+			and owner.header == skill.header
+		then
+			skills[name] = nil
 		end
 	end
 	return skills

@@ -24,11 +24,12 @@ The examples use the `execute` alias from the [package install instructions](../
 ### Package skills
 
 Run `lute run .lpm/execute@<commit>/tools/package-skills.luau` from the consumer root after installing packages.
-It reads every package in `pkg.lock.luau`, including transitive dependencies, and discovers `skills/*/SKILL.md` at the installed package root.
-It writes a portable `<package>-<skill>` pointer into both repository skill directories. [Codex](https://learn.chatgpt.com/docs/build-skills) and [Antigravity](https://antigravity.google/docs/skills/) use `.agents/skills`. [Claude](https://code.claude.com/docs/en/skills) uses `.claude/skills`.
+It reads every package in `pkg.lock.luau`, including transitive dependencies. It discovers both `.agents/skills/*/SKILL.md` and `skills/*/SKILL.md` at each pinned repository root. Within a package, the first layout wins when both contain the same skill.
+It writes a portable `<package>-<skill>` pointer into both repository skill directories, adding the package prefix only if needed. [Codex](https://learn.chatgpt.com/docs/build-skills) and [Antigravity](https://antigravity.google/docs/skills/) use `.agents/skills`. [Claude](https://code.claude.com/docs/en/skills) uses `.claude/skills`.
 
 Run it again to update pins and delete retired pointers. It preserves hand-authored skills and other files in the same directory.
 If two versions publish the same skill, the direct dependency takes precedence. Resolve other name collisions before installing.
+When a package republishes another installed package's namesake guide with matching frontmatter, the catalog keeps the owning package's copy.
 Use `--check` to report drift without writing files. Commit the generated pointers with the lock.
 
 ```luau
