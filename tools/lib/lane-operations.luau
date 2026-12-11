@@ -23,7 +23,6 @@ export type Harness = {
 	efforts: Efforts?,
 	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
-	lastMessagePath: ((string) -> string)?,
 	promptFlag: string?,
 	exhaustedUntil: (string, number) -> number?,
 }
@@ -775,7 +774,7 @@ local function cycle(
 		end
 		local alive = lane.pid ~= nil and run.identity ~= nil and deps.identity(lane.pid) == run.identity
 		local cli = byEngine[run.engine]
-		local lastMessage = if cli and cli.lastMessagePath then cli.lastMessagePath(lane.report) else nil
+		local lastMessage = if cli and cli.engine == "codex" then Reports.lastMessagePath(lane.report) else nil
 		local hasReport = (not alive or (cli ~= nil and not cli.reportOnStdout))
 			and LaneProcess.reported(lane.report)
 			and fs.metadata(lane.report).size > 0

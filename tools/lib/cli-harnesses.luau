@@ -1,5 +1,6 @@
 --!strict
 local Quota = require("./lane-quota")
+local Reports = require("./lane-reports")
 
 export type Models = { heavy: string, medium: string, light: string }
 export type Efforts = { heavy: string?, medium: string?, light: string? }
@@ -10,7 +11,6 @@ export type Harness = {
 	efforts: Efforts?,
 	args: (string, string, string, string?) -> { string },
 	reportOnStdout: boolean,
-	lastMessagePath: ((string) -> string)?,
 	promptFlag: string?,
 	exhaustedUntil: (string, number) -> number?,
 }
@@ -51,10 +51,6 @@ local function worktreeOf(options: Options, tree: string): string
 	return if options.worktree then options.worktree(tree) else tree
 end
 
-local function lastMessagePath(report: string): string
-	return report:gsub("%.txt$", "") .. ".last-message"
-end
-
 function CliHarnesses.codex(options: Options): Harness
 	return {
 		engine = "codex",
@@ -62,14 +58,15 @@ function CliHarnesses.codex(options: Options): Harness
 		models = options.models,
 		efforts = options.efforts,
 		reportOnStdout = false,
-		lastMessagePath = lastMessagePath,
 		args = function(tree: string, report: string, model: string, effort: string?): { string }
 			local args = { "exec", "--dangerously-bypass-approvals-and-sandbox", "-m", model }
 			if effort then
 				table.insert(args, "-c")
 				table.insert(args, "model_reasoning_effort=" .. effort)
 			end
-			for _, word in { "-C", worktreeOf(options, tree), "--output-last-message", lastMessagePath(report), "-" } do
+			for _, word in
+				{ "-C", worktreeOf(options, tree), "--output-last-message", Reports.lastMessagePath(report), "-" }
+			do
 				table.insert(args, word)
 			end
 			return args
