@@ -1,5 +1,6 @@
 --!strict
 local Lock = require("./land-lock")
+local Outcome = require("./release-outcome")
 local fs = require("@std/fs")
 local Files = require("./ops-files")
 
@@ -397,15 +398,21 @@ local function drain(
 		end
 		return a.sequence < b.sequence
 	end)
-	local alone: Entry? = nil
-	for _, entry in pending do
-		if entry.hold and not recorded[entry.id] and not alone then
-			alone = entry
-		end
-	end
 	local batch: { Entry } = {}
 	local limit = maxBatch or math.huge
 	local requests = Lock.with(dir .. "/enqueue.lock", "tick", function(): { Request }
+		local alone: Entry? = nil
+		for _, entry in pending do
+			local reason = Files.readFile(dir .. "/" .. entry.id .. ".txt")
+			if reason ~= nil and not recorded[entry.id] then
+				if Outcome.namesFix(reason) then
+					alone = entry
+					break
+				elseif entry.hold and not alone then
+					alone = entry
+				end
+			end
+		end
 		local selected: { Request } = {}
 		for _, entry in pending do
 			local path = dir .. "/" .. entry.id

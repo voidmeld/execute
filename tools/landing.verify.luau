@@ -19,7 +19,6 @@ return function(suite: Verify.Harness)
 		test.it("updates a waiting lane's release reason before it lands alone", function()
 			Temporary.run(Temporary.root(), "landing-reason", function(dir)
 				local entry = Queue.enqueue(dir, "fix", "release")
-				Queue.hold(dir, "fix")
 				Queue.enqueue(dir, "next")
 				test.expect(Queue.enqueue(dir, "fix", "fix: recover live entry")):toBe(entry)
 				local published: { string } = {}
@@ -43,6 +42,58 @@ return function(suite: Verify.Harness)
 				end, function() end)
 				test.expect(published):toEqual({ "fix: recover live entry" })
 				test.expect(Queue.waiting(dir)):toBe(1)
+				return true
+			end)
+		end)
+		test.it("gives named fixes separate landings ahead of held and fronted work", function()
+			Temporary.run(Temporary.root(), "queue-named-fixes", function(dir)
+				Queue.enqueue(dir, "held")
+				Queue.hold(dir, "held")
+				Queue.enqueue(dir, "front", "prefix: rename")
+				Queue.front(dir, "front")
+				Queue.enqueue(dir, "ordinary", "fix: ")
+				Queue.enqueue(dir, "first", "Production fix: restore entry")
+				Queue.enqueue(dir, "second", "FIX: restore loading")
+				local batches: { string } = {}
+				local function land(_: string, entries: { Queue.Request }): string
+					local names, results = {}, {}
+					for _, entry in entries do
+						table.insert(names, entry.name)
+						table.insert(results, "LANDED " .. entry.name .. " abc")
+					end
+					table.insert(batches, table.concat(names, " "))
+					return table.concat(results, "\n")
+				end
+				while Queue.waiting(dir) > 0 do
+					Queue.drain(dir, dir, land, function() end)
+				end
+				test.expect(batches):toEqual({ "first", "second", "held", "front ordinary" })
+				return true
+			end)
+		end)
+		test.it("uses the current release reason when claiming the batch", function()
+			Temporary.run(Temporary.root(), "queue-edit-fix", function(dir)
+				Queue.enqueue(dir, "former", "fix: restored")
+				Queue.enqueue(dir, "current", "release")
+				local selected: { Queue.Request } = {}
+				Queue.drain(
+					dir,
+					dir,
+					function(_, entries)
+						selected = entries
+						return "LANDED current abc"
+					end,
+					function() end,
+					nil,
+					nil,
+					nil,
+					nil,
+					function(name)
+						Queue.enqueue(dir, name, if name == "former" then "ordinary" else "Production fix: recover")
+						return 1
+					end
+				)
+				test.expect(selected):toEqual({ { name = "current", reason = "Production fix: recover" } })
 				return true
 			end)
 		end)

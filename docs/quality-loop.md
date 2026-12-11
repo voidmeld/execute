@@ -198,8 +198,9 @@ Use `lanes relane <lane>` when a finished lane's branch nears the branch age lim
 worktree and branch unmerged and withdraws its waiting landing. It parks the marker in the hold directory with a note
 naming the commits. The fresh brief asks the worker to carry the work onto the trunk, rerun checks and write a report
 with any release reason. The reviewer enqueues the new lane after reviewing the report.
-Use `land hold <lane>` to land one fix alone while every other entry waits, and `land front <lane>` to move a lane
-to the head of the next batch.
+Give a repair a release reason such as `Production fix: restore sign-in`. The next batch takes one named fix alone
+and runs its checks before other waiting work. For other entries, `land hold <lane>` requests a solo landing and
+`land front <lane>` moves the entry ahead of ordinary work.
 
 - **Measure in parallel.** Keep one runtime per area open and target each by id. Run a scenario in every runtime
   that has one to run, in the background, never inside a call that can time out and leave a runtime playing.
