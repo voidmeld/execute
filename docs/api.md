@@ -17,6 +17,24 @@ exported member and type.
 | Prepare an isolated checkout | [Worker setup](#worker-setup) |
 | Merge Markdown tables row by row when branches change different rows | [Row merge driver](#row-merge-driver) |
 
+### Package notices
+
+From the consumer root, run this after `lute pkg install --vendor`:
+
+```sh
+lute run .lpm/execute@<commit>/tools/package-notices.luau build/ThirdPartyNotices.luau
+```
+
+The generated module returns a table keyed by the package keys in `pkg.lock.luau`, including dev and transitive packages.
+Each entry has `name`, the locked `version` (tag or commit), `license` (the manifest ID), `licenseText` and `thirdPartyNotices`.
+Local path packages use their declared version. Notices named `THIRD_PARTY_NOTICES` with or without an extension are keyed by file path.
+The tool reads the pinned package root in the Loom store and its content root, so a source-only mount can still carry root notices.
+An absent license file or ID fails the step. Keep the generated file alongside your build outputs.
+
+Repeat the command with `--check` to fail if the generated file differs from the installed pins.
+Pass Rojo project filenames after `--check` to also verify that each mounts the module under `ReplicatedStorage.ThirdPartyNotices`.
+The project check rejects unlocked `.lpm` package mounts. For a top-level mirror with one directory per dependency alias, pass `--mirror <directory>` before the filenames.
+
 ## Shared setup
 
 The examples use the `execute` alias from the [package install instructions](../README.md#optional-package-install).
