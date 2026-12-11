@@ -933,7 +933,7 @@ return function(suite: Verify.Harness)
 				local policy: Landing.Policy = {
 					groups = {
 						rules = {},
-						named = function()
+						named = function(_repo: string, _lane: string): { string }
 							return {}
 						end,
 						command = function()
