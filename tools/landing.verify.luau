@@ -291,7 +291,7 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-		test.it("records each lane's result while its batch still runs and restacks a conflict once it ends", function()
+		test.it("releases each settled lane and restacks a conflict while its batch still runs", function()
 			Temporary.run(Temporary.root(), "streamed-results", function(dir)
 				local first = Queue.enqueue(dir, "early")
 				Queue.enqueue(dir, "conflict")
@@ -299,11 +299,17 @@ return function(suite: Verify.Harness)
 				local owner: string? = nil
 				local restacked: { string } = {}
 				local logged: { string } = {}
+				local startedBatches: { string } = {}
 				local function tick()
 					Queue.drain(
 						dir,
 						dir,
-						function()
+						function(_, entries)
+							local names: { string } = {}
+							for _, entry in entries do
+								table.insert(names, entry.name)
+							end
+							table.insert(startedBatches, table.concat(names, " "))
 							owner = "running"
 							return 77
 						end,
@@ -321,6 +327,7 @@ return function(suite: Verify.Harness)
 				end
 				tick()
 				local log = dir .. "/" .. first:gsub("%.txt$", ".log")
+				local pidFile = dir .. "/" .. first:gsub("%.txt$", ".pid")
 				local conflict = "FAIL conflict: git rebase --onto abc: could not apply 1234... change\n"
 				fs.writeStringToFile(
 					log,
@@ -332,11 +339,24 @@ return function(suite: Verify.Harness)
 				test.expect(results)
 					:toContain("\tFAIL conflict git rebase --onto abc: could not apply 1234... change\n")
 				test.expect(results:find("late", 1, true)):toBe(nil)
-				test.expect(restacked):toEqual({})
+				test.expect(restacked):toEqual({ "conflict" })
+				test.expect(Queue.laneState(dir, "early").running):toBe(false)
+				test.expect(Queue.laneState(dir, "conflict").running):toBe(false)
+				test.expect(Queue.laneState(dir, "late").running):toBe(true)
+				test.expect(Queue.inspect(dir, function()
+					return owner
+				end).alive):toBe(true)
+				Queue.enqueue(dir, "conflict")
+				test.expect(Queue.laneState(dir, "conflict").waiting):toBe(true)
+				tick()
+				test.expect(startedBatches):toEqual({ "early conflict late" })
 				fs.writeStringToFile(
 					log,
 					fs.readFileToString(log) .. "f456\nLANDED early abc123\n" .. conflict .. "LANDED late def456\n"
 				)
+				tick()
+				test.expect(Queue.laneState(dir, "late").running):toBe(false)
+				test.expect(startedBatches):toEqual({ "early conflict late" })
 				owner = nil
 				tick()
 				results = fs.readFileToString(dir .. "/results")
@@ -345,6 +365,9 @@ return function(suite: Verify.Harness)
 				test.expect(restacked):toEqual({ "conflict" })
 				test.expect(Queue.held(dir).early):toBeFalsy()
 				test.expect(Queue.held(dir).conflict):toBeTruthy()
+				test.expect(fs.exists(pidFile)):toBe(false)
+				test.expect(fs.exists(log)):toBe(false)
+				test.expect(startedBatches):toEqual({ "early conflict late", "conflict" })
 				test.expect(#logged):toBe(3)
 				return true
 			end)

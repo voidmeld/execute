@@ -58,8 +58,19 @@ export type Restack = (lane: string, reason: string?) -> ()
 export type Born = (lane: string) -> number?
 export type Clean = (lane: string) -> string?
 
-local function clear(path: string)
-	for _, ext in { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".hold", ".front" } do
+local function clearLeaderFiles(path: string)
+	for _, ext in { ".pid", ".log" } do
+		if fs.exists(path .. ext) then
+			fs.remove(path .. ext)
+		end
+	end
+end
+
+local function clear(path: string, keepLeader: boolean?)
+	local extensions = if keepLeader
+		then { ".running", ".txt", ".tip", ".requeued", ".hold", ".front" }
+		else { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".hold", ".front" }
+	for _, ext in extensions do
 		if fs.exists(path .. ext) then
 			fs.remove(path .. ext)
 		end
@@ -123,18 +134,53 @@ function LandQueue.held(dir: string): { [string]: boolean }
 	return held
 end
 
+type PidFile = { id: string, sequence: number }
+
+local function pidFiles(dir: string): { PidFile }
+	local files: { PidFile } = {}
+	if fs.exists(dir) then
+		for _, file in fs.listDirectory(dir) do
+			local seq, lane = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.pid$")
+			if file.type == "file" and seq and lane then
+				table.insert(files, {
+					id = seq .. "-" .. lane,
+					sequence = assert(tonumber(seq)),
+				})
+			end
+		end
+	end
+	table.sort(files, function(a: PidFile, b: PidFile)
+		return a.sequence < b.sequence
+	end)
+	return files
+end
+
+local function pidAlive(path: string, identity: Identity): boolean
+	local owner = Files.readFile(path .. ".pid")
+	local pid, started = (owner or ""):match("^(%d+)\n(.+)$")
+	return pid ~= nil and identity(assert(tonumber(pid))) == started
+end
+
 local function batchOwner(dir: string, entries: { read [number]: Queued }, identity: Identity): (string?, boolean)
+	local pids = pidFiles(dir)
+	for _, item in pids do
+		local path = dir .. "/" .. item.id
+		if pidAlive(path, identity) then
+			return path, true
+		end
+	end
 	local first: string? = nil
 	for _, entry in entries do
 		if entry.running then
 			local path = dir .. "/" .. entry.id
 			first = first or path
-			local owner = Files.readFile(path .. ".pid")
-			if owner or fs.exists(path .. ".log") then
-				local pid, started = (owner or ""):match("^(%d+)\n(.+)$")
-				return path, pid ~= nil and identity(assert(tonumber(pid))) == started
+			if fs.exists(path .. ".pid") or fs.exists(path .. ".log") then
+				return path, pidAlive(path, identity)
 			end
 		end
+	end
+	if #pids > 0 then
+		return dir .. "/" .. pids[#pids].id, false
 	end
 	return first, false
 end
@@ -253,7 +299,8 @@ local function drain(
 	clean: Clean?
 )
 	local entries = snapshot(dir)
-	if #entries == 0 then
+	local owner, alive = batchOwner(dir, entries, identity)
+	if #entries == 0 and not owner then
 		return
 	end
 	local results = dir .. "/results"
@@ -319,15 +366,34 @@ local function drain(
 		end
 		table.insert(if entry.running then running else pending, entry)
 	end
-	if #running > 0 then
-		local owner, alive = batchOwner(dir, running, identity)
+	if #running > 0 or alive then
 		local leader = assert(owner)
 		if alive then
 			local found = outcomes((Files.readFile(leader .. ".log") or ""):match("^(.*)\n") or "")
-			for _, entry in running do
-				local result = found[entry.lane]
-				if result and not recorded[entry.id] then
-					record(entry, result)
+			local conflicted: { Request } = {}
+			Lock.with(dir .. "/enqueue.lock", "tick", function()
+				for _, entry in running do
+					local result = found[entry.lane]
+					if result then
+						local path = dir .. "/" .. entry.id
+						if not recorded[entry.id] then
+							record(entry, result)
+						end
+						if rebaseConflict(result) and not conflictedBefore(entry) then
+							local reason = Files.readFile(path .. ".running")
+							table.insert(
+								conflicted,
+								{ name = entry.lane, reason = if reason == "" then nil else reason }
+							)
+						end
+						clear(path, path == leader)
+					end
+				end
+				return true
+			end)
+			if restack then
+				for _, entry in conflicted do
+					restack(entry.name, entry.reason)
 				end
 			end
 			return
@@ -352,13 +418,10 @@ local function drain(
 			table.insert(if settled then requeued else interrupted, entry)
 		end
 		finish(interrupted, found, problems)
+		clearLeaderFiles(leader)
 		for _, entry in requeued do
 			local path = dir .. "/" .. entry.id
-			for _, ext in { ".pid", ".log" } do
-				if fs.exists(path .. ext) then
-					fs.remove(path .. ext)
-				end
-			end
+			clearLeaderFiles(path)
 			Files.writeFile(path .. ".requeued", "")
 			fs.move(path .. ".running", path .. ".txt")
 			log(
@@ -371,6 +434,8 @@ local function drain(
 		end
 		table.move(pending, 1, #pending, #requeued + 1, requeued)
 		pending = requeued
+	elseif owner then
+		clearLeaderFiles(owner)
 	end
 	local created: { [string]: number } = {}
 	local function age(entry: Entry): number
