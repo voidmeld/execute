@@ -24,7 +24,7 @@ return function(suite: Verify.Harness)
 				local published: { string } = {}
 				Queue.drain(dir, dir, function(_, entries)
 					test.expect(#entries):toBe(1)
-					local updated, problem = pcall(Queue.enqueue, dir, "fix", "release again")
+					local updated, problem = pcall(Queue.enqueue, dir, "fix", "release again", nil)
 					test.expect(updated):toBe(false)
 					test.expect(tostring(problem)):toContain("is landing now")
 					local outcome = Batch("main", entries, {
@@ -1530,7 +1530,8 @@ return function(suite: Verify.Harness)
 				end
 				local ok, message = enqueue("missing")
 				test.expect(ok):toBe(false)
-				test.expect(message):toContain("FAIL missing: no report")
+				test.expect(message):toContain("FAIL missing: full output in")
+				test.expect(message):toContain("no report")
 				test.expect(fs.exists(dir .. "/doing/missing.txt")):toBe(true)
 				reports.short = "Verdict: ready\nCommits: a1\nWork was done.\n"
 				ok, message = enqueue("short")
@@ -1709,8 +1710,8 @@ return function(suite: Verify.Harness)
 					end,
 					commands = function()
 						return {
-							run = function()
-								return { ok = false, exitcode = 1, stdout = output, stderr = "waiting for slots" }
+							run = function(): Peers.Result
+								return { exitcode = 1, stdout = output, stderr = "waiting for slots" }
 							end,
 							releaseRunning = function()
 								return false

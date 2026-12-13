@@ -1,4 +1,5 @@
 --!strict
+local Runner = require("./check-runner")
 local Batch = require("./land-batch")
 local Failure = require("./land-failure")
 local Files = require("./ops-files")
@@ -19,8 +20,11 @@ export type Outcome = Batch.Outcome
 export type Decision = Batch.Decision
 export type LaneDiff = { name: string, paths: { string } }
 export type Policy = {
+	cache: Runner.Cache?,
+	checkName: string?,
 	precheck: {
 		pool: Slots.Pool,
+		identity: ((argv: { string }) -> string?)?,
 		commands: (config: Lanes.Landing, name: string, paths: { string }, base: string) -> { { string } },
 	}?,
 	groups: {
@@ -122,11 +126,110 @@ local function short(commit: string): string
 	return commit:sub(1, 12)
 end
 
-local function output(result: Peers.Result): string
-	return if result.stderr == ""
-		then result.stdout
-		elseif result.stdout == "" then result.stderr
-		else result.stdout .. "\n" .. result.stderr
+type Command = ({ string }, string) -> string
+local function clean(run: Command, lane: Lanes.Landing): string
+	local cwd = lane.worktree
+	assert(
+		run({ "git", "symbolic-ref", "HEAD" }, cwd) == "refs/heads/" .. lane.branch,
+		"worktree must hold " .. lane.branch
+	)
+	local status = run({ "git", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none" }, cwd)
+	assert(status == "", "worktree has changes:\n" .. status)
+	return run({ "git", "rev-parse", "--verify", "HEAD^{commit}" }, cwd)
+end
+
+local function changed(run: Command, from: string, tip: string, worktree: string): { string }
+	local paths: { string } = {}
+	for path in run({ "git", "diff", "--no-renames", "--name-only", "-z", from, tip }, worktree):gmatch("[^%z]+") do
+		table.insert(paths, path)
+	end
+	return paths
+end
+
+local function review(policy: Policy, config: Lanes.Landing, name: string)
+	if policy.report then
+		local problem = Reports.summaryProblem(policy.report(config.repo, name))
+		if problem then
+			error(problem, 0)
+		end
+	end
+end
+
+local function step(
+	host: Peers.Commands,
+	peers: Peers.Source,
+	progress: (string) -> (),
+	label: string,
+	argv: { string },
+	cwd: string,
+	alone: Runner.Alone?,
+	cache: Runner.Cache?,
+	identity: string?
+)
+	local plan = if cache and identity then Runner.plan(cache, cwd, { identity }) else nil
+	if plan and #plan.hits > 0 then
+		progress("reused " .. label .. ": " .. plan.hits[1])
+		return
+	end
+	local line = table.concat(argv, " ")
+	progress(("run %s: %s"):format(label, line))
+	local result = Runner.run({
+		label = label,
+		log = progress,
+		load = host.load,
+		alone = alone,
+		run = function()
+			return host.run(argv, cwd, peers)
+		end,
+	})
+	if result.exitcode ~= 0 then
+		local detail = line .. ": " .. Runner.detail(result)
+		progress(("failed %s: %s"):format(label, Failure.brief(detail)))
+		error(detail, 0)
+	end
+	if plan then
+		plan.passed(plan.pending)
+	end
+	progress("passed " .. label)
+end
+
+local function screen(
+	policy: Policy,
+	config: Lanes.Landing,
+	name: string,
+	base: string,
+	tip: string,
+	run: Command,
+	host: Peers.Commands,
+	peers: Peers.Source,
+	progress: (string) -> (),
+	alone: Runner.Alone?
+)
+	local precheck = assert(policy.precheck)
+	local paths = changed(run, base, tip, config.worktree)
+	for _, command in precheck.commands(config, name, paths, base) do
+		local identity = if precheck.identity then precheck.identity(command) else nil
+		step(host, peers, progress, "precheck " .. name, command, config.worktree, alone, policy.cache, identity)
+	end
+	assert(clean(run, config) == tip, "precheck changed the lane commit: " .. name)
+end
+
+local function screenAtEnqueue(policy: Policy, config: Lanes.Landing, name: string)
+	review(policy, config, name)
+	if not policy.precheck then
+		return
+	end
+	local host, peers = policy.commands(config), policy.peers(config)
+	local function run(argv: { string }, cwd: string): string
+		local result = host.run(argv, cwd, peers)
+		if result.exitcode ~= 0 then
+			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
+		end
+		return (result.stdout:gsub("[\r\n]+$", ""))
+	end
+	local tip = clean(run, config)
+	local base = run({ "git", "merge-base", config.remote .. "/" .. config.main, tip }, config.worktree)
+	screen(policy, config, name, base, tip, run, host, peers, policy.progress or print, nil)
 end
 
 local function landBatch(
@@ -147,7 +250,7 @@ local function landBatch(
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
 		if result.exitcode ~= 0 then
-			error(table.concat(argv, " ") .. ": " .. output(result), 0)
+			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
 	end
@@ -157,18 +260,6 @@ local function landBatch(
 	local lanes: { [string]: Lane } = {}
 	local holders: { [string]: string } = {}
 	local commonDir = { "git", "rev-parse", "--path-format=absolute", "--git-common-dir" }
-	local function clean(lane: Lanes.Landing): string
-		local cwd = lane.worktree
-		assert(
-			run({ "git", "symbolic-ref", "HEAD" }, cwd) == "refs/heads/" .. lane.branch,
-			"worktree must hold " .. lane.branch
-		)
-		local status =
-			run({ "git", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none" }, cwd)
-		assert(status == "", "worktree has changes:\n" .. status)
-		return run({ "git", "rev-parse", "--verify", "HEAD^{commit}" }, cwd)
-	end
-
 	while not host.detached and host.releaseRunning() do
 		host.waitForPoll()
 	end
@@ -194,12 +285,15 @@ local function landBatch(
 		local lane = lanes[name]
 		if not lane then
 			local config = policy.config(home, name)
+			if not policy.precheck then
+				review(policy, config, name)
+			end
 			assert(run(commonDir, config.worktree) == repoDir, "worktree belongs to another repository")
-			local original = clean(config)
+			local original = clean(run, config)
 			lane = { config = config, original = original, upstream = base, head = original }
 			lanes[name] = lane
 		else
-			assert(clean(lane.config) == lane.head, "lane moved during landing: " .. name)
+			assert(clean(run, lane.config) == lane.head, "lane moved during landing: " .. name)
 			if lane.upstream == tip then
 				holders[lane.head] = name
 				return lane.head
@@ -213,22 +307,14 @@ local function landBatch(
 			error(if aborted then tostring(problem) else tostring(problem) .. "\n" .. tostring(reason), 0)
 		end
 		lane.upstream = tip
-		lane.head = clean(lane.config)
+		lane.head = clean(run, lane.config)
 		holders[lane.head] = name
 		progress(("rebased %s onto %s as %s"):format(name, short(tip), short(lane.head)))
 		return lane.head
 	end
 
-	local function changed(from: string, tip: string, worktree: string): { string }
-		local paths: { string } = {}
-		for path in run({ "git", "diff", "--no-renames", "--name-only", "-z", from, tip }, worktree):gmatch("[^%z]+") do
-			table.insert(paths, path)
-		end
-		return paths
-	end
-
 	local function selectGroups(names: { string }, from: string, tip: string, worktree: string): { string }
-		local paths = changed(from, tip, worktree)
+		local paths = changed(run, from, tip, worktree)
 		local groups = assert(policy.groups)
 		local selected: { string } = {}
 		local function add(found: { string })
@@ -255,16 +341,6 @@ local function landBatch(
 		return selected
 	end
 
-	local function step(label: string, argv: { string }, cwd: string)
-		progress(("run %s: %s"):format(label, table.concat(argv, " ")))
-		local ok, problem = pcall(run, argv, cwd)
-		if not ok then
-			progress(("failed %s: %s"):format(label, Failure.brief(tostring(problem))))
-			error(problem, 0)
-		end
-		progress("passed " .. label)
-	end
-
 	local failing: { string }? = nil
 	local function failedGroups(detail: string, covered: { string }): { string }
 		local groups = assert(policy.groups)
@@ -275,20 +351,62 @@ local function landBatch(
 				table.insert(broken, name)
 			end
 		end
-		return if #broken > 0 then broken else covered
+		return broken
 	end
 
 	local function groupStep(covered: { string }, argv: { string }, cwd: string)
 		local label = "groups " .. table.concat(covered, ", ")
 		local line = table.concat(argv, " ")
 		progress(("run %s: %s"):format(label, line))
-		local ran, result = pcall(host.run, argv, cwd, peers)
+		local options: Runner.Options = {
+			label = label,
+			log = progress,
+			load = host.load,
+			run = function()
+				return host.run(argv, cwd, peers)
+			end,
+			retry = function(failure: Runner.Result): (() -> Runner.Result)?
+				local broken = failedGroups(Runner.detail(failure), covered)
+				if #covered == 1 then
+					return function()
+						return host.run(argv, cwd, peers)
+					end
+				end
+				local others: { string } = {}
+				for _, name in covered do
+					if not table.find(broken, name) then
+						table.insert(others, name)
+					end
+				end
+				if #broken == 0 or (#others > 0 and #Runner.plan(policy.cache, cwd, others).pending > 0) then
+					return nil
+				end
+				return function()
+					local groups = assert(policy.groups)
+					local last = failure
+					for _, name in broken do
+						local commands = if groups.commands then groups.commands({ name }) else { groups.command(name) }
+						assert(#commands > 0, "missing check for " .. name)
+						for _, command in commands do
+							progress("retry group " .. name)
+							last = host.run(command, cwd, peers)
+							if last.exitcode ~= 0 or last.timedOut then
+								return last
+							end
+						end
+					end
+					return last
+				end
+			end,
+		}
+		local ran, result = pcall(Runner.run, options)
 		if ran and result.exitcode == 0 then
 			progress("passed " .. label)
 			return
 		end
-		local detail = if ran then output(result) else tostring(result)
-		failing = failedGroups(detail, covered)
+		local detail = if ran then Runner.detail(result) else tostring(result)
+		local broken = failedGroups(detail, covered)
+		failing = if #broken > 0 then broken else covered
 		progress(("failed %s: %s"):format(label, Failure.brief(detail)))
 		for _, entry in Failure.shardLines(detail) do
 			progress(entry)
@@ -300,17 +418,20 @@ local function landBatch(
 		failing = nil
 		local lane = lanes[assert(holders[tip])].config
 		progress(("check %s at %s since %s"):format(table.concat(included, ", "), short(tip), short(from)))
-		step("setup", first.setup, lane.worktree)
-		assert(clean(lane) == tip, "setup changed the batch commit")
-		step("check", first.check, lane.worktree)
+		step(host, peers, progress, "setup", first.setup, lane.worktree)
+		assert(clean(run, lane) == tip, "setup changed the batch commit")
+		step(host, peers, progress, "check", first.check, lane.worktree, nil, policy.cache, policy.checkName)
 		local groups = policy.groups
 		if groups then
-			local selected = selectGroups(included, from, tip, lane.worktree)
+			local plan = Runner.plan(policy.cache, lane.worktree, selectGroups(included, from, tip, lane.worktree))
+			local selected = plan.pending
+			progress(("groups reused %d, run %d"):format(#plan.hits, #selected))
 			progress("groups " .. (if #selected > 0 then table.concat(selected, ", ") else "none"))
 			local commands: { { string } } = {}
 			local covers: { { string } } = {}
-			if groups.commands then
+			if groups.commands and #selected > 0 then
 				commands = groups.commands(selected)
+				assert(#commands > 0, "missing commands for selected groups")
 				for _ in commands do
 					table.insert(covers, selected)
 				end
@@ -322,9 +443,15 @@ local function landBatch(
 			end
 			for index, command in commands do
 				groupStep(covers[index], command, lane.worktree)
+				if not groups.commands then
+					plan.passed(covers[index])
+				end
+			end
+			if groups.commands and #selected > 0 then
+				plan.passed(selected)
 			end
 		end
-		assert(clean(lane) == tip, "check changed the batch commit")
+		assert(clean(run, lane) == tip, "check changed the batch commit")
 	end
 
 	local laneGroups: { [string]: { string } } = {}
@@ -344,7 +471,10 @@ local function landBatch(
 			local diffs: { LaneDiff } = {}
 			for _, name in included do
 				local lane = lanes[name]
-				table.insert(diffs, { name = name, paths = changed(lane.upstream, lane.head, lane.config.worktree) })
+				table.insert(
+					diffs,
+					{ name = name, paths = changed(run, lane.upstream, lane.head, lane.config.worktree) }
+				)
 			end
 			local matched = policy.suspects(problem, diffs)
 			if #matched > 0 then
@@ -419,7 +549,7 @@ local function landBatch(
 			detail = failure
 			if lane and not failure:find("^Pushed ") then
 				local ok, problem = pcall(function()
-					local current = clean(lane.config)
+					local current = clean(run, lane.config)
 					if current ~= lane.original then
 						assert(current == lane.head, "lane moved during landing: " .. name)
 						run({ "git", "reset", "--hard", "--quiet", lane.original }, lane.config.worktree)
@@ -449,14 +579,11 @@ local function landBatch(
 	local candidates = entries
 	local precheck = policy.precheck
 	if precheck then
-		Precheck(precheck.pool, queued, function(name)
+		Precheck(precheck.pool, queued, function(name, alone)
+			local config = policy.config(home, name)
+			review(policy, config, name)
 			local tip = apply(name, base)
-			local config = lanes[name].config
-			local paths = changed(base, tip, config.worktree)
-			for _, command in precheck.commands(config, name, paths, base) do
-				step("precheck " .. name, command, config.worktree)
-			end
-			assert(clean(config) == tip, "precheck changed the lane commit: " .. name)
+			screen(policy, config, name, base, tip, run, host, peers, progress, alone)
 		end, function(name, detail)
 			settle(failedDecision(name, detail))
 			settled[name] = settled[name] or detail
@@ -646,10 +773,18 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 			end
 			local config = policy.config(home, lane, reason)
 			local repo = config.repo
-			local read = policy.report
-			local problem = if read then Reports.summaryProblem(read(repo, lane)) else nil
-			if problem then
-				error(problem, 0)
+			local queue = policy.queue(repo)
+			if policy.precheck then
+				assert(
+					not LandQueue.laneState(queue, lane).running,
+					lane .. " is landing now; wait until its batch is decided"
+				)
+			end
+			local screened, detail = pcall(screenAtEnqueue, policy, config, lane)
+			if not screened then
+				local failure = tostring(detail)
+				local log = Failure.record(queue, lane, failure)
+				error(Failure.summary(failure, log), 0)
 			end
 			local strays = if policy.git then Land.strays(policy.git, config.worktree) else {}
 			if #strays > 0 then

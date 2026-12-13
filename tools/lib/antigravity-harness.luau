@@ -46,7 +46,7 @@ local Antigravity = {}
 Antigravity.MODELS = table.freeze({
 	heavy = "gemini-4-neon-xhigh",
 	medium = "gemini-4-hydrogen-tiered-high",
-	light = "gemini-3.5-flash-lite",
+	light = "gemini-4-carbon",
 })
 local TIERS: { [string]: string } = { flash_lite = "flashLite", flash = "flash", pro = "pro" }
 Antigravity.EXHAUSTED = "antigravity quota exhausted"

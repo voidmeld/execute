@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.45.0",
+		version = "0.46.0",
 		files = {
 			"/AGENTS.template.md",
 			"/BACKLOG.template.md",
@@ -38,6 +38,8 @@ return {
 			"/tools/lib/promotion.luau",
 			"/tools/lib/branch-age.luau",
 			"/tools/lib/checkout-check.luau",
+			"/tools/lib/check-runner.luau",
+			"/tools/lib/host-load.luau",
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
 			"/tools/checklist-burndown.luau",

@@ -2,6 +2,9 @@
 local Bdd = require("@verify/src/bdd")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
+local Runner = require("./lib/check-runner")
+local Check = require("./lib/checkout-check")
+local Queue = require("./lib/land-queue")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
 local Slots = require("./lib/ops-slots")
@@ -17,7 +20,206 @@ end
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
-	local function exercise(home: string, allFail: boolean)
+	test.it(
+		"rejects at enqueue, repeats the batch screen and shares helper, landing and release passes by tree",
+		function()
+			Temporary.run(Temporary.root(), "enqueue-screen", function(home)
+				local repo, tree = home .. "/repo", home .. "/lane"
+				git(home, "init", "-q", "--bare", "-b", "main", home .. "/origin")
+				git(home, "clone", "-q", home .. "/origin", repo)
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				git(repo, "commit", "--allow-empty", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				git(repo, "worktree", "add", "-qb", "work/lane", tree)
+				fs.writeStringToFile(tree .. "/story", "edit")
+				git(tree, "add", ".")
+				git(tree, "commit", "-qm", "story")
+				local reviewed = git(tree, "rev-parse", "HEAD")
+				local calls: { string } = {}
+				local invalid, evidence = true, false
+				local log: { string } = {}
+				local cache = Runner.host(home .. "/passes", "v1", process.run)
+				local policy: Landing.Policy = {
+					config = function()
+						return {
+							repo = repo,
+							worktree = tree,
+							branch = "work/lane",
+							main = "main",
+							remote = "origin",
+							setup = { "true" },
+							check = { "true" },
+							release = { "git", "merge", "--ff-only" },
+							otherPids = {},
+						}
+					end,
+					lock = function()
+						return home .. "/lock"
+					end,
+					queue = function()
+						return home .. "/queue"
+					end,
+					report = function()
+						table.insert(calls, "review")
+						assert(evidence, "missing evidence")
+						return "Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n"
+					end,
+					progress = function(line)
+						table.insert(log, line)
+					end,
+					peers = function(): Peers.Source
+						return {
+							processes = function()
+								return {}
+							end,
+							pause = function()
+								return nil
+							end,
+						}
+					end,
+					commands = function(): Peers.Commands
+						return {
+							load = function()
+								return { average = 15, cores = 12 }
+							end,
+							run = function(argv, cwd): Peers.Result
+								if argv[2] == "landing,slow" then
+									table.insert(calls, argv[2])
+									Runner.plan(cache, cwd, { "landing" }).passed({ "landing" })
+									return { exitcode = 1, stdout = "Shard slow failed: timed out", stderr = "" }
+								end
+								if argv[1] == "design" or argv[1] == "analysis" or argv[1] == "group" then
+									table.insert(calls, argv[2] or argv[1])
+									local bad = argv[1] == "design" and invalid
+									return {
+										exitcode = if bad then 1 else 0,
+										stdout = if bad then "round trip failed" else "",
+										stderr = "",
+									}
+								end
+								return process.run(argv, { cwd = cwd })
+							end,
+							releaseRunning = function()
+								return false
+							end,
+							waitForPoll = function() end,
+						}
+					end,
+					precheck = {
+						pool = { directory = home .. "/slots", limit = 1 },
+						commands = function(_, _, paths, base)
+							assert(base == git(repo, "rev-parse", "origin/main"))
+							assert(#paths == 1 and paths[1] == "story")
+							return { { "design" }, { "analysis", paths[1] } }
+						end,
+					},
+					cache = cache,
+					groups = {
+						rules = {},
+						named = function()
+							return { "helper", "landing", "slow" }
+						end,
+						command = function(name)
+							return { "group", name }
+						end,
+						commands = function(names)
+							return { { "group", table.concat(names, ",") } }
+						end,
+					},
+				}
+				local function enqueue(): (boolean, string)
+					return Landing.command(policy, home, { "land", "enqueue", "lane" })
+				end
+				local ok, message = enqueue()
+				test.expect(ok):toBe(false)
+				test.expect(message):toContain("missing evidence")
+				evidence = true
+				ok, message = enqueue()
+				test.expect(ok):toBe(false)
+				local path = assert(message:match("full output in ([^;]+)"))
+				test.expect(fs.readFileToString(path)):toContain("round trip failed")
+				test.expect(Queue.waiting(home .. "/queue")):toBe(0)
+				test.expect(git(tree, "rev-parse", "HEAD")):toBe(reviewed)
+				invalid = false
+				test.expect((enqueue())):toBe(true)
+				test.expect(Queue.waiting(home .. "/queue")):toBe(1)
+				test.expect(calls):toEqual({ "review", "review", "design", "review", "design", "story" })
+				local function pass(): Runner.Result
+					return { exitcode = 0, stdout = "", stderr = "" }
+				end
+				local options: Runner.Options = { label = "helper", log = function() end, run = pass }
+				local _, hit = Runner.check(options, cache, tree, "helper")
+				test.expect(hit):toBe(false)
+				local hash = git(tree, "rev-parse", "HEAD^{tree}")
+				Queue.withdraw(home .. "/queue", "lane")
+				table.clear(calls)
+				local landed, result = Landing.command(policy, home, { "land", "lane" })
+				assert(landed, result)
+				test.expect(calls):toEqual({ "review", "design", "story", "landing,slow", "slow" })
+				test.expect(table.concat(log, "\n")):toContain("groups reused 1, run 2")
+				test.expect(git(repo, "rev-parse", "HEAD^{tree}")):toBe(hash)
+				local release = home .. "/release"
+				git(repo, "worktree", "add", "--detach", release, "HEAD")
+				local count = 0
+				local function releaseCheck(name: string)
+					local run = Check.start({
+						name = name,
+						cache = cache,
+						owner = 1,
+						label = "release",
+						passLine = "passed",
+						ready = function()
+							return { source = reviewed, tree = hash, root = release }
+						end,
+						busy = function()
+							return false
+						end,
+						spawn = function(work)
+							work()
+						end,
+						checkout = function()
+							return "aa"
+						end,
+						write = function(record)
+							if record.state ~= "running" then
+								table.insert(calls, record.state)
+							end
+						end,
+						run = function()
+							count += 1
+							return 0, "passed", "log"
+						end,
+						wait = function()
+							error("no wait")
+						end,
+						finish = function() end,
+						log = function() end,
+					})
+					run.settle()
+				end
+				table.clear(calls)
+				releaseCheck("helper")
+				releaseCheck("landing")
+				releaseCheck("slow")
+				releaseCheck("extended")
+				test.expect(calls):toEqual({ "done", "done", "done", "done" })
+				test.expect(count):toBe(1)
+				local _, extended = Runner.check(options, cache, repo, "extended")
+				test.expect(extended):toBe(true)
+				fs.writeStringToFile(repo .. "/dirty", "changed")
+				local _, dirty = Runner.check(options, cache, repo, "extended")
+				test.expect(dirty):toBe(false)
+				fs.remove(repo .. "/dirty")
+				fs.writeStringToFile(repo .. "/story", "changed")
+				git(repo, "commit", "-am", "another change")
+				local _, changed = Runner.check(options, cache, repo, "extended")
+				test.expect(changed):toBe(false)
+				return true
+			end)
+		end
+	)
+	local function exercise(home: string, allFail: boolean, busy: boolean?)
 		local repo, origin = home .. "/repo", home .. "/origin.git"
 		git(home, "init", "-q", "--bare", "-b", "main", origin)
 		git(home, "clone", "-q", origin, repo)
@@ -51,6 +253,9 @@ return function(suite: Verify.Harness)
 		local decisions: { string } = {}
 		local active, peak = 0, 0
 		local host: Peers.Commands = {
+			load = function()
+				return { average = if busy then 20 else 3, cores = 12 }
+			end,
 			run = function(argv, cwd)
 				if argv[1] == "design-check" then
 					local name = argv[2]
@@ -62,6 +267,23 @@ return function(suite: Verify.Harness)
 					end
 					active -= 1
 					checked[name] = (checked[name] or 0) + 1
+					if busy and (name == "b" or name == "c") then
+						if checked[name] == 1 then
+							return {
+								exitcode = 1,
+								timedOut = name == "b",
+								stdout = if name == "c"
+									then "story.luau(4,2): TypeError: Code is too complex to typecheck"
+									else "",
+								stderr = "",
+							}
+						end
+						assert(active == 0)
+						for i = 1, pool.limit do
+							local files = fs.listDirectory(pool.directory .. "/slot-" .. i)
+							assert(#files == 1 and files[1].name:find(".retry-", 1, true))
+						end
+					end
 					local bad = allFail or name == "a"
 					return {
 						exitcode = if bad then 1 else 0,
@@ -148,7 +370,7 @@ return function(suite: Verify.Harness)
 		}
 		local ok, message = Landing.command(policy, home, { "land", "a", "", "b", "", "c", "", "d", "", "a", "" })
 		test.expect(ok):toBe(false)
-		test.expect(checked):toEqual({ a = 1, b = 1, c = 1, d = 1 })
+		test.expect(checked):toEqual({ a = 1, b = if busy then 2 else 1, c = if busy then 2 else 1, d = 1 })
 		test.expect(peak):toBe(2)
 		test.expect(#decisions):toBe(4)
 		for _, name in names do
@@ -169,6 +391,12 @@ return function(suite: Verify.Harness)
 			test.expect(#fs.listDirectory(pool.directory .. "/slot-" .. i)):toBe(0)
 		end
 	end
+	test.it("retries only the overloaded timeout and complexity checks with every precheck slot held", function()
+		Temporary.run(Temporary.root(), "busy-precheck", function(home)
+			exercise(home, false, true)
+			return true
+		end)
+	end)
 	test.it("records a failed isolated tip before checking the surviving lanes together", function()
 		Temporary.run(Temporary.root(), "mixed-precheck", function(home)
 			exercise(home, false)

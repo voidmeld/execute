@@ -1,4 +1,6 @@
 --!strict
+local Load = require("./host-load")
+local Runner = require("./check-runner")
 local Files = require("./ops-files")
 local Scoped = require("../../extensions/luau/scoped-checks")
 local fs = require("@std/fs")
@@ -16,7 +18,7 @@ export type Policy = {
 }
 
 type Peer = { pid: number, command: string }
-export type Result = { stdout: string, stderr: string, exitcode: number }
+export type Result = Runner.Result
 type Inspect = (pid: number) -> (string?, string?)
 export type Source = {
 	pool: Slots.Pool?,
@@ -199,6 +201,7 @@ export type Detached = {
 	record: (string) -> (),
 }
 export type Commands = {
+	load: Load.Probe?,
 	run: ({ string }, string, Source?) -> Result,
 	releaseRunning: () -> boolean,
 	waitForPoll: () -> (),

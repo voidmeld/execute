@@ -6,6 +6,7 @@ local hygiene = require("./lane-hygiene-host")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
+local Load = require("./host-load")
 local waitForLane = require("./lane-wait")
 local Lanes = require("../../extensions/luau/lanes")
 local Objectives = require("./lane-objectives")
@@ -37,6 +38,11 @@ export type Policy = {
 	lightSlots: (() -> number)?,
 	helperSlots: ((stateDirectory: string) -> number?)?,
 	reportedIdleSeconds: number?,
+	unreadSeconds: number?,
+	unresolvedSeconds: number?,
+	landingFirst: boolean?,
+	startInterval: number?,
+	releaseDir: string?,
 	caps: Caps,
 	main: string,
 	branchPrefix: string,
@@ -128,6 +134,8 @@ type Run = {
 }
 
 export type Deps = {
+	load: Load.Probe?,
+	releaseRunning: (() -> boolean)?,
 	bootTime: (() -> number?)?,
 	land: LandQueue.Land,
 	now: () -> number,
@@ -704,6 +712,60 @@ function Queue.dispatchMode(root: string): string
 	return mode
 end
 
+local function urgent(file: string): boolean
+	local body = "\n" .. fs.readFileToString(file):lower() .. "\n"
+	return body:find("\n[ \t]*production fix:[ \t]*%S") ~= nil or body:find("\nblocks:[ \t]*ship[ \t\r]*\n") ~= nil
+end
+
+local function blockers(policy: Policy, root: string, deps: Deps): { string }
+	local now = deps.now()
+	local store = Reports.store(root)
+	local unread, stale = policy.unreadSeconds or 900, policy.unresolvedSeconds or 14400
+	local resolved = LandQueue.enqueuedOrLanded(root .. "/land-queue")
+	local lines = {}
+	for _, name in store.names() do
+		if resolved[name] == "landed" then
+			continue
+		end
+		local file = root .. "/reports/" .. name .. ".txt"
+		local modified = if deps.modified then deps.modified(file) else fs.metadata(file).modified:toSeconds()
+		local age = if modified then now - modified else 0
+		if age <= math.min(unread, stale) then
+			continue
+		end
+		local body = store.report(name)
+		if body and body ~= "" then
+			if age > unread and store.marker(name) ~= store.digest(body) then
+				table.insert(lines, name .. "\tunread report: lanes read " .. name)
+			elseif age > stale and not resolved[name] then
+				table.insert(lines, name .. "\treported: enqueue or continue " .. name)
+			end
+		end
+	end
+	table.sort(lines)
+	return lines
+end
+
+local function releaseDir(policy: Policy, repo: string): string
+	return repo .. "/" .. (policy.releaseDir or policy.stateDir .. "/release")
+end
+
+local function pressure(policy: Policy, repo: string, root: string, deps: Deps): string?
+	if policy.landingFirst == false or not deps.load then
+		return nil
+	end
+	local release = if deps.releaseRunning
+		then deps.releaseRunning()
+		else fs.exists(releaseDir(policy, repo) .. "/running")
+	if release or LandQueue.inspect(root .. "/land-queue", deps.identity).alive then
+		local sample = deps.load()
+		if Load.high(sample) then
+			return (if release then "release" else "landing") .. " running, " .. Load.describe(sample)
+		end
+	end
+	return nil
+end
+
 local function cycle(
 	policy: Policy,
 	repo: string,
@@ -864,6 +926,8 @@ local function cycle(
 					cap = run.cap,
 					objective = if parsed then parsed.objective else nil,
 					model = if parsed then parsed.model else "heavy",
+					rank = if parsed then parsed.rank else nil,
+					effort = if parsed then parsed.effort else nil,
 				}
 			end
 		end
@@ -990,13 +1054,13 @@ local function cycle(
 		table.insert(pending, brief)
 	end
 	table.sort(pending, function(a: Brief, b: Brief)
-		local first = resumes[a.name] ~= nil or continuing[a.name] == true
-		if first ~= (resumes[b.name] ~= nil or continuing[b.name] == true) then
-			return first
-		end
 		local left, right = a.rank or math.huge, b.rank or math.huge
 		if left ~= right then
 			return left < right
+		end
+		local first = resumes[a.name] ~= nil or continuing[a.name] == true
+		if first ~= (resumes[b.name] ~= nil or continuing[b.name] == true) then
+			return first
 		end
 		return a.name < b.name
 	end)
@@ -1019,19 +1083,20 @@ local function cycle(
 	else
 		table.move(invalid, 1, #invalid, #listing + 1, listing)
 	end
-	local resourceBriefs: { Lanes.Pending } = {}
-	local lightBriefs: { Lanes.Pending } = {}
+	local unfinished = blockers(policy, root, deps)
+	if not tick and not claim then
+		for _, line in unfinished do
+			deps.print("BLOCKED " .. line)
+		end
+		for _, line in LandQueue.recent(root .. "/land-queue") do
+			deps.print(line)
+		end
+	end
 	for _, brief in pending do
 		if continuing[brief.name] then
 			table.insert(listing, brief.name .. "\tcontinuation queued\t" .. brief.brief)
 		elseif not resumes[brief.name] then
 			table.insert(listing, brief.name .. "\tqueued\t" .. brief.brief)
-		end
-		if not claim or brief.name == claim then
-			table.insert(
-				if brief.resource then resourceBriefs else lightBriefs,
-				{ name = brief.name, brief = brief.brief }
-			)
 		end
 	end
 	local secondary: Harness? = nil
@@ -1158,11 +1223,48 @@ local function cycle(
 			remaining -= 1
 		end
 	end
-	for _, brief in resourceBriefs do
-		if resource[brief.name] ~= nil then
+	local lightHolders = table.clone(light)
+	local available = if policy.lightSlots then policy.lightSlots() else math.huge
+	assert(available >= 0 and (available == math.huge or available % 1 == 0), "expected nonnegative headless slots")
+	for _, active in light do
+		if active then
+			available -= 1
+		end
+	end
+	local interval = policy.startInterval or (if policy.landingFirst == false then 0 else 60)
+	local last = tonumber(Files.readFile(root .. "/last-start") or "") or -math.huge
+	local busy = if #pending > 0 and not solo then pressure(policy, repo, root, deps) else nil
+	for _, brief in pending do
+		local name = brief.name
+		if
+			(claim and name ~= claim and (solo or not (continuing[name] or resumes[name])))
+			or known[name] == true
+			or (if brief.resource then resource[name] else light[name]) ~= nil
+		then
 			continue
 		end
-		if holdForHelpers(brief.name) then
+		local fresh = not continuing[name] and not resumes[name]
+		if not solo and fresh and unfinished[1] and not urgent(brief.brief) then
+			deps.print("HELD " .. name .. ": " .. unfinished[1])
+			continue
+		end
+		if busy or (not solo and now - last < interval) then
+			deps.print("HELD " .. name .. ": " .. (busy or "helper start interval"))
+			continue
+		end
+		if holdForHelpers(name) then
+			continue
+		end
+		if not brief.resource then
+			if available <= 0 then
+				deps.print("HELD " .. name .. ": " .. slotHolders(lightHolders))
+				continue
+			end
+			available -= 1
+			lightHolders[name] = true
+			selected[name] = true
+			helpersRemaining -= 1
+			last = now
 			continue
 		end
 		local cost, warm, keys = demand(brief.brief)
@@ -1207,23 +1309,7 @@ local function cycle(
 		resourceHolders[brief.name] = true
 		reserved += cost - warm
 		remaining -= cost
-	end
-	local lightStarts = if policy.lightSlots
-		then Lanes.selectStarts(lightBriefs, light, policy.lightSlots())
-		else lightBriefs
-	local lightHolders = table.clone(light)
-	for _, brief in lightStarts do
-		if light[brief.name] ~= nil or helpersRemaining <= 0 then
-			continue
-		end
-		selected[brief.name] = true
-		helpersRemaining -= 1
-		lightHolders[brief.name] = true
-	end
-	for _, brief in lightBriefs do
-		if not selected[brief.name] and light[brief.name] == nil and not holdForHelpers(brief.name) then
-			deps.print("HELD " .. brief.name .. ": " .. slotHolders(lightHolders))
-		end
+		last = now
 	end
 	if claim then
 		assert(selected[claim] and known[claim] ~= true, "native claim unavailable: " .. claim)
@@ -1236,6 +1322,9 @@ local function cycle(
 		local claimed = directory .. "/" .. claim .. ".txt"
 		fs.move(root .. "/queue/" .. claim .. ".txt", claimed)
 		Files.writeFile(claimed, fs.readFileToString(claimed))
+		if not solo then
+			Files.writeFile(root .. "/last-start", tostring(deps.now()))
+		end
 		return
 	end
 	local waiting: { string } = {}
@@ -1254,6 +1343,7 @@ local function cycle(
 				table.insert(runs, run)
 				saveRuns(root, runs)
 				fs.remove(root .. "/tick.lock/starting")
+				Files.writeFile(root .. "/last-start", tostring(deps.now()))
 				started[brief.name] = true
 				deps.print(brief.name .. "\tstarted\t" .. run.lane.report)
 			else
@@ -1340,6 +1430,11 @@ local function admit(policy: Policy, repo: string, file: string, deps: Deps): st
 	local _, problem = parseBrief(policy, name, file, function()
 		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
 	end, repo, deps)
+	if not problem and not urgent(file) then
+		for _, line in blockers(policy, repo .. "/" .. policy.stateDir, deps) do
+			deps.print("WARN " .. name .. " held by " .. line)
+		end
+	end
 	local stacked = deps.stacked
 	if not problem and stacked then
 		local bases = stacked(repo, policy.branchPrefix .. name, policy.main, policy.branchPrefix)
@@ -1628,9 +1723,17 @@ local function relane(policy: Policy, repo: string, trees: string, root: string,
 end
 
 local USAGE =
-	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE | relane LANE"
+	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait [--block [--timeout <s>]] | read LANE | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE | relane LANE"
 
 function Queue.action(argv: { string }): (string, string?, string?)
+	if argv[2] == "wait" and argv[3] == "--block" then
+		local seconds = tonumber(argv[5] or "")
+		assert(
+			#argv == 3 or (#argv == 5 and argv[4] == "--timeout" and seconds and seconds >= 0 and seconds < math.huge),
+			USAGE
+		)
+		return "wait", "--block", argv[5]
+	end
 	if argv[2] == "mode" and (#argv == 2 or #argv == 3) then
 		return "mode", argv[3], nil
 	end
@@ -1644,6 +1747,7 @@ function Queue.action(argv: { string }): (string, string?, string?)
 		#argv == 3
 		and (
 			argv[2] == "admit"
+			or argv[2] == "read"
 			or argv[2] == "claim"
 			or argv[2] == "close"
 			or argv[2] == "prompt"
@@ -1682,17 +1786,37 @@ function Queue.run(
 		"expected lane cap bounds of at least one minute"
 	)
 	assert(not caps.open or (caps.open >= caps.maximum and caps.open < math.huge), "expected a finite open cap")
+	assert(
+		(policy.unreadSeconds or 0) >= 0 and (policy.unresolvedSeconds or 0) >= 0 and (policy.startInterval or 0) >= 0,
+		"expected nonnegative lane intervals"
+	)
 	local root = repo .. "/" .. policy.stateDir
 	if action == "mode" and not target then
 		deps.print(Queue.dispatchMode(root))
 		return
 	end
 	if action == "wait" then
-		waitForLane(root, assert(deps.wait, "supply a wait function"), deps.print)
+		waitForLane(
+			root,
+			assert(deps.wait, "supply a wait function"),
+			deps.print,
+			if target == "--block"
+				then {
+					timeout = tonumber(note or ""),
+					now = deps.now,
+					release = releaseDir(policy, repo),
+					identity = deps.identity,
+				}
+				else nil
+		)
 		return
 	end
 	if action == "status" or action == "preview" then
 		cycle(policy, repo, trees, root, action, deps)
+		return
+	end
+	if action == "read" then
+		deps.print(Reports.acknowledge(Reports.store(root), assert(target, USAGE)))
 		return
 	end
 	if action == "prompt" then
@@ -1744,7 +1868,8 @@ function Queue.run(
 				local listed, status =
 					pcall(deps.run, { "git", "status", "--porcelain", "--untracked-files=all" }, tree)
 				return if listed and status == "" then nil else "its worktree has changes"
-			end
+			end,
+			deps.now
 		)
 	end
 	local acquired, refusal = pcall(function()
@@ -1869,6 +1994,7 @@ export type HostConfig = {
 function Queue.host(config: HostConfig): Deps
 	local capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult = config.capture or process.run
 	return {
+		load = Load.probe(capture),
 		bootTime = function()
 			local result = capture({ "sysctl", "-n", "kern.boottime" })
 			return if result.ok then tonumber(result.stdout:match("sec = (%d+)") or "") else nil

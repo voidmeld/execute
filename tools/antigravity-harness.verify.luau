@@ -228,7 +228,7 @@ return function(suite: Verify.Harness)
 				expect(harness.models):toEqual({
 					heavy = "gemini-4-neon-xhigh",
 					medium = "gemini-4-hydrogen-tiered-high",
-					light = "gemini-3.5-flash-lite",
+					light = "gemini-4-carbon",
 				})
 				expect(harness.args("/trees/a", "/reports/a.txt", "flash")):toEqual({
 					"run",
