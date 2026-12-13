@@ -1572,6 +1572,12 @@ local function requestContinuation(
 		end
 		run.requested = true
 		saveRuns(root, runs)
+		local saved = readRuns(root, policy.legacyHarness or deps.primary.engine)
+		local recorded = saved[assert(table.find(runs, run))]
+		assert(
+			recorded and recorded.lane.name == name and recorded.requested,
+			"continuation was not recorded for " .. name
+		)
 	end)
 	if not ok then
 		if moved then
@@ -1936,6 +1942,7 @@ function Queue.run(
 		end
 		if action == "continue" then
 			requestContinuation(policy, repo, trees, root, assert(target, USAGE), assert(note, USAGE), deps)
+			deps.print("QUEUED continuation for " .. assert(target))
 			return
 		end
 		if action == "relane" then

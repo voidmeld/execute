@@ -196,7 +196,8 @@ Use `lanes continue <lane> "<note>"` when a reported lane needs another pass. It
 the report as `reports/<lane>.<n>.txt` and appends the operator's note to the brief. The next
 eligible tick resumes the existing worktree with its commits and local edits, giving the worker
 the original cap from relaunch. The worker must have exited, its tree must exist, and the lane
-must be outside the landing queue and still unlanded.
+must be outside the landing queue and still unlanded. The command prints `QUEUED continuation for <lane>`
+after reading back the saved request. A refusal fails the command and leaves the report available for review.
 
 Use `lanes relane <lane>` when a finished lane's branch nears the branch age limit before it lands. It deletes the
 worktree and branch unmerged and withdraws its waiting landing. It parks the marker in the hold directory with a note
