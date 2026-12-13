@@ -68,8 +68,8 @@ end
 
 local function clear(path: string, keepLeader: boolean?)
 	local extensions = if keepLeader
-		then { ".running", ".txt", ".tip", ".requeued", ".hold", ".front" }
-		else { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".hold", ".front" }
+		then { ".running", ".txt", ".tip", ".requeued", ".queued", ".hold", ".front" }
+		else { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".queued", ".hold", ".front" }
 	for _, ext in extensions do
 		if fs.exists(path .. ext) then
 			fs.remove(path .. ext)
@@ -100,7 +100,34 @@ local function queued(dir: string): { Queued }
 	return entries
 end
 
-function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
+function LandQueue.enqueuedOrLanded(dir: string): { [string]: string }
+	local resolved: { [string]: string } = {}
+	for _, item in queued(dir) do
+		resolved[item.lane] = "queued"
+	end
+	for name in history(dir).landed do
+		resolved[name] = "landed"
+	end
+	return resolved
+end
+
+function LandQueue.recent(dir: string): { string }
+	local lines = {}
+	for row in (Files.readFile(dir .. "/durations") or ""):gmatch("[^\n]+") do
+		local name, value = row:match("^(%S+)\t(%d+)$")
+		if name and value then
+			local seconds = assert(tonumber(value))
+			local warning = if #lines == 0 and seconds > 3600 then " — fix landing first" else ""
+			table.insert(lines, ("%s queued to landed: %.1f min%s"):format(name, seconds / 60, warning))
+			if #lines == 5 then
+				break
+			end
+		end
+	end
+	return lines
+end
+
+function LandQueue.enqueue(dir: string, lane: string, reason: string?, now: (() -> number)?): string
 	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
 	return Lock.with(dir .. "/enqueue.lock", lane, function()
 		local waiting: { string } = {}
@@ -121,6 +148,7 @@ function LandQueue.enqueue(dir: string, lane: string, reason: string?): string
 		local seq = assert(tonumber(last:match("^%d+$")), "invalid landing queue sequence") + 1
 		local entry = ("%012d-%s.txt"):format(seq, lane)
 		Files.writeFile(counter, tostring(seq))
+		Files.writeFile(dir .. "/" .. entry:gsub("%.txt$", ".queued"), tostring((now or os.time)()))
 		Files.writeFile(dir .. "/" .. entry, reason or "")
 		return entry
 	end)
@@ -296,7 +324,8 @@ local function drain(
 	restack: Restack?,
 	maxBatch: number?,
 	born: Born?,
-	clean: Clean?
+	clean: Clean?,
+	now: (() -> number)?
 )
 	local entries = snapshot(dir)
 	local owner, alive = batchOwner(dir, entries, identity)
@@ -314,6 +343,21 @@ local function drain(
 		recorded[entry.id] = line
 		history ..= entry.id .. "\t" .. line .. "\n"
 		Files.writeFile(results, history)
+		if line:match("^LANDED ") then
+			local start = tonumber(Files.readFile(dir .. "/" .. entry.id .. ".queued") or "")
+			if start then
+				local path = dir .. "/durations"
+				local seconds = math.max(0, math.floor((now or os.time)() - start))
+				local rows = { entry.lane .. "\t" .. seconds }
+				for row in (Files.readFile(path) or ""):gmatch("[^\n]+") do
+					if #rows == 5 then
+						break
+					end
+					table.insert(rows, row)
+				end
+				Files.writeFile(path, table.concat(rows, "\n") .. "\n")
+			end
+		end
 		log(line .. " [" .. entry.id .. "]")
 	end
 	local function conflictedBefore(entry: Entry): boolean
@@ -524,13 +568,14 @@ function LandQueue.drain(
 	restack: Restack?,
 	maxBatch: number?,
 	born: Born?,
-	clean: Clean?
+	clean: Clean?,
+	now: (() -> number)?
 )
 	if fs.exists(dir) then
 		Lock.with(dir .. "/drain.lock", "landing queue", function()
 			drain(dir, repo, land, log, identity or function(pid)
 				return (Files.processState(pid))
-			end, tip, restack, maxBatch, born, clean)
+			end, tip, restack, maxBatch, born, clean, now)
 			return true
 		end)
 	end

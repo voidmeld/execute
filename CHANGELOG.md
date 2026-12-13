@@ -3,6 +3,14 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.46.0
+
+- Hold new helper work for overdue reports. Read them with `lanes read`, and use `lanes wait --block` for the next result.
+- Offer slots in rank order across both pools, with continuations first on ties. Space starts one minute apart by default and give busy landings and releases priority. Show the last five landing times.
+- Run isolated screens at enqueue and again against the fetched trunk. Log check load and retry an isolated timeout or typechecker limit once under pressure.
+- Share clean-tree check passes across helper, batch and release worktrees with `check-runner`. Batch logs count hits and misses.
+- Raise the Antigravity light default from Gemini 3.5 Flash Lite to Gemini 4 Carbon. Map tiers to the current model generation and choose effort by task.
+
 ## 0.44.0
 
 POSIX landing hosts can opt into per-lane checks with `policy.precheck`. Each lane runs its commands on the fetched trunk in a shared slot. A failing lane gets its own failure record immediately, and the passing lanes continue through the full batch checks in queue order.

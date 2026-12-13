@@ -191,6 +191,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -264,6 +265,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 0
@@ -320,70 +322,324 @@ return function(suite: Verify.Harness)
 				:toBe("use one cap: <minutes>m or <hours>h between 15m and 48h, or cap: none")
 		end)
 
-		test.it("starts ranked judge findings ahead of other held briefs", function()
-			Temporary.run(Temporary.root(), "lane-ranks", function(repo)
-				local root = repo .. "/ops"
-				fs.createDirectory(root .. "/queue", { makeParents = true })
-				local starts: { string } = {}
-				local printed: { string } = {}
-				local deps: Queue.Deps = {
-					land = function()
-						error("unexpected landing")
-					end,
-					now = function()
-						return 100
-					end,
-					hygiene = function() end,
-					identity = function()
-						return "live"
-					end,
-					helpers = function()
+		local function scheduler(repo: string)
+			local root = repo .. "/ops"
+			fs.createDirectory(root .. "/queue", { makeParents = true })
+			local starts: { string } = {}
+			local printed: { string } = {}
+			local deps: Queue.Deps = {
+				land = function()
+					error("unexpected landing")
+				end,
+				now = function()
+					return 100
+				end,
+				hygiene = function() end,
+				identity = function()
+					return "live"
+				end,
+				helpers = function()
+					return {}
+				end,
+				primary = {
+					engine = "native",
+					models = { heavy = "m", medium = "mid", light = "s" },
+					native = true,
+				},
+				secondary = {
+					engine = "extra",
+					models = { heavy = "m", medium = "mid", light = "s" },
+					reportOnStdout = false,
+					args = function()
 						return {}
 					end,
-					primary = {
-						engine = "native",
-						models = { heavy = "m", medium = "mid", light = "s" },
-						native = true,
-					},
-					secondary = {
-						engine = "extra",
-						models = { heavy = "m", medium = "mid", light = "s" },
-						reportOnStdout = false,
-						args = function()
-							return {}
-						end,
-						exhaustedUntil = function()
-							return nil
-						end,
-					},
-					executable = function(name)
-						return name
+					exhaustedUntil = function()
+						return nil
 					end,
-					print = function(line)
-						table.insert(printed, line)
-					end,
-					run = function(argv, cwd)
-						if argv[1] == "git" then
-							fs.createDirectory(argv[#argv - 1], { makeParents = true })
-							return ""
+				},
+				executable = function(name)
+					return name
+				end,
+				print = function(line)
+					table.insert(printed, line)
+				end,
+				run = function(argv, cwd)
+					if argv[1] == "git" then
+						fs.createDirectory(argv[#argv - 1], { makeParents = true })
+						return ""
+					end
+					table.insert(starts, assert(cwd:match("([^/]+)$")))
+					return tostring(#starts + 1)
+				end,
+			}
+			local policy: Queue.Policy = {
+				stateDir = "ops",
+				startInterval = 0,
+				resource = "editor",
+				slots = function()
+					return 2
+				end,
+				caps = { minimum = 60, maximum = 3600 },
+				main = "trunk",
+				branchPrefix = "work/",
+				checkBrief = function(body)
+					return if body:find("Shards: nope", 1, true) then "unknown shard nope" else nil
+				end,
+			}
+
+			local function brief(name: string, resource: string, extra: string)
+				fs.writeStringToFile(
+					root .. "/queue/" .. name .. ".txt",
+					"editor: " .. resource .. "\ncap: 1h\nmodel: heavy\n" .. extra .. "\nWork.\n"
+				)
+			end
+			local function run(action: string, target: string?, note: string?): string
+				table.clear(printed)
+				Queue.run(policy, action, repo, repo .. "/trees", deps, target, note)
+				return table.concat(printed, "\n")
+			end
+			return {
+				root = root,
+				starts = starts,
+				printed = printed,
+				deps = deps,
+				policy = policy,
+				brief = brief,
+				run = run,
+			}
+		end
+
+		test.it(
+			"holds fresh starts for unread and unresolved reports and warns at admission except for urgent work",
+			function()
+				Temporary.run(Temporary.root(), "finish-first", function(repo)
+					local f = scheduler(repo)
+					local reports = require("./lib/lane-reports")
+					local store = reports.store(f.root)
+					local age = 900
+					f.deps.modified = function()
+						return 100 - age
+					end
+					f.brief("a", "no", "")
+					f.brief("fix", "yes", "Production fix: restore access")
+					f.brief("ship", "no", "blocks: ship")
+					fs.createDirectory(f.root .. "/reports")
+					fs.writeStringToFile(f.root .. "/reports/z.txt", "Ready")
+					fs.writeStringToFile(f.root .. "/reports/z.1.txt", "Archived")
+					local file = f.root .. "/queue/a.txt"
+					test.expect(f.run("admit", file)):toBe("")
+					age += 1
+					test.expect(f.run("status"):sub(1, 23)):toBe("BLOCKED z\tunread report")
+					test.expect(f.run("admit", file)):toContain("WARN a held by z")
+					test.expect(f.run("admit", f.root .. "/queue/fix.txt")):toBe("")
+					test.expect(f.run("tick")):toContain("HELD a: z")
+					test.expect(f.starts):toEqual({ "fix", "ship" })
+					test.expect(f.run("read", "z")):toBe("Ready")
+					test.expect(f.run("admit", file)):toBe("")
+					age = 14401
+					test.expect(f.run("tick")):toContain("enqueue or continue z")
+					f.policy.unresolvedSeconds = age
+					test.expect(f.run("admit", file)):toBe("")
+					fs.writeStringToFile(f.root .. "/reports/z.txt", "Changed")
+					test.expect(f.run("admit", file)):toContain("unread report")
+					reports.acknowledge(store, "z")
+					f.policy.unresolvedSeconds = 60
+					LandQueue.enqueue(f.root .. "/land-queue", "z")
+					test.expect(f.run("admit", file)):toBe("")
+					return true
+				end)
+			end
+		)
+
+		test.it(
+			"offers a total slot to a headless continuation before an equal or lower ranked resource brief",
+			function()
+				Temporary.run(Temporary.root(), "continuation-order", function(repo)
+					local f = scheduler(repo)
+					f.policy.helperSlots = function()
+						return 1
+					end
+					f.brief("a", "yes", "rank: 2")
+					f.brief("b", "yes", "rank: 3")
+					f.brief("z", "no", "rank: 2\neffort: high")
+					fs.createDirectory(repo .. "/trees/z", { makeParents = true })
+					fs.writeStringToFile(f.root .. "/runs.tsv", "z\tno\t3600\t1\t-\t-\treported\textra\tcontinue\n")
+					f.run("tick")
+					test.expect(f.starts):toEqual({ "z" })
+					return true
+				end)
+			end
+		)
+
+		test.it("holds dispatch during busy landings and releases and spaces starts across ticks", function()
+			Temporary.run(Temporary.root(), "busy-seat", function(repo)
+				local f = scheduler(repo)
+				local clock, load, releasing = 100, 13, true
+				f.deps.now = function()
+					return clock
+				end
+				f.deps.load = function()
+					return { average = load, cores = 12 }
+				end
+				f.deps.releaseRunning = function()
+					return releasing
+				end
+				f.policy.startInterval = 30
+				f.brief("a", "no", "")
+				f.brief("b", "yes", "")
+				f.brief("c", "no", "")
+				test.expect(f.run("tick")):toContain("release running, load 13.00")
+				releasing = false
+				f.deps.land = function()
+					return 99
+				end
+				LandQueue.enqueue(f.root .. "/land-queue", "landing")
+				test.expect(f.run("tick")):toContain("landing running, load 13.00")
+				test.expect(#f.starts):toBe(0)
+				load = 12
+				f.run("tick")
+				test.expect(f.starts):toEqual({ "a" })
+				clock += 29
+				test.expect(f.run("tick")):toContain("helper start interval")
+				load = 20
+				f.policy.landingFirst = false
+				clock += 1
+				f.run("tick")
+				test.expect(f.starts):toEqual({ "a", "b" })
+				return true
+			end)
+		end)
+
+		test.it("shows five queue to landing times and warns only on the latest slow landing", function()
+			Temporary.run(Temporary.root(), "landing-delay", function(repo)
+				local f = scheduler(repo)
+				local dir = f.root .. "/land-queue"
+				for i = 1, 7 do
+					local name = "work" .. i
+					LandQueue.enqueue(dir, name, nil, function()
+						return 1
+					end)
+					LandQueue.drain(
+						dir,
+						repo,
+						function()
+							return "LANDED " .. name .. " abc"
+						end,
+						function() end,
+						nil,
+						nil,
+						nil,
+						nil,
+						nil,
+						nil,
+						function()
+							return if i == 6 then 3661 else 3601
 						end
-						table.insert(starts, assert(cwd:match("([^/]+)$")))
-						return tostring(#starts + 1)
-					end,
-				}
-				local policy: Queue.Policy = {
-					stateDir = "ops",
-					resource = "editor",
-					slots = function()
-						return 2
-					end,
-					caps = { minimum = 60, maximum = 3600 },
-					main = "trunk",
-					branchPrefix = "work/",
-					checkBrief = function(body)
-						return if body:find("Shards: nope", 1, true) then "unknown shard nope" else nil
-					end,
-				}
+					)
+					local status = f.run("status")
+					test.expect(status:find("fix landing first", 1, true) ~= nil):toBe(i == 6)
+					if i == 6 then
+						test.expect(status):toContain("work6 queued to landed: 61.0 min")
+						test.expect(#LandQueue.recent(dir)):toBe(5)
+						test.expect(status:find("work1")):toBeNil()
+					end
+				end
+				return true
+			end)
+		end)
+
+		test.it(
+			"blocks for new reports, exits, continuation completions and landing or release results with a deadline",
+			function()
+				Temporary.run(Temporary.root(), "blocking", function(repo)
+					local f = scheduler(repo)
+					local root = f.root
+					for _, dir in { "land-queue", "reports", "release" } do
+						fs.createDirectory(root .. "/" .. dir)
+					end
+					fs.writeStringToFile(root .. "/reports/old.txt", "old")
+					fs.writeStringToFile(root .. "/land-queue/results", "old result\n")
+					local clock = 0
+					f.deps.now = function()
+						return clock
+					end
+					local action, target, note = Queue.action({ "lanes", "wait", "--block", "--timeout", "3" })
+					local function wait(write: () -> ()): string
+						f.deps.wait = function(seconds: number)
+							clock += seconds
+							write()
+						end
+						return f.run(action, target, note)
+					end
+					test.expect(wait(function() end)):toBe("")
+					test.expect(clock):toBe(3)
+					fs.writeStringToFile(root .. "/runs.tsv", "gone\tno\t60\t1\t41\tlive\trunning\textra\n")
+					local identity = "live"
+					f.deps.identity = function()
+						return identity
+					end
+					test.expect(wait(function()
+						identity = "different owner"
+					end)):toBe("gone\texited without a report")
+					local function event(path: string, body: string): string
+						return wait(function()
+							fs.writeStringToFile(root .. "/" .. path, body)
+						end)
+					end
+					test.expect(event("reports/new.txt", "ready")):toBe("reports/new.txt\tready")
+					test.expect(event("runs.tsv", "dead\tno\t60\t1\t-\t-\texited without a report\textra\n"))
+						:toBe("dead\texited without a report")
+					test.expect(event("runs.tsv", "work\tno\t60\t1\t-\t-\treported\textra\tcontinue\n")):toBe("")
+					test.expect(event("reports/work.txt", "done")):toBe("reports/work.txt\tdone")
+					test.expect(event("land-queue/results", "old result\nLANDED a\nFAIL b\n"))
+						:toBe("land-queue/results\tLANDED a\nland-queue/results\tFAIL b")
+					test.expect(event("release/releases", "STARTED abc\n")):toBe("")
+					test.expect(event("release/releases", "STARTED abc\nRELEASED abc\n"))
+						:toBe("release/releases\tRELEASED abc")
+					test.expect(fs.exists(root .. "/wait-snapshot.json")):toBe(false)
+					return true
+				end)
+			end
+		)
+
+		test.it("reads the one minute host load and skips unavailable samples", function()
+			local Load = require("./lib/host-load")
+			local function sample(value: string)
+				return Load.probe(function(argv)
+					local stdout = if argv[1] == "getconf" then "12\n" else value
+					return { ok = true, stdout = stdout, stderr = "", exitcode = 0 }
+				end)()
+			end
+			test.expect(Load.high(sample("up 2 days, load averages: 13.80 9.12 3.18"))):toBe(true)
+			test.expect(Load.high(sample("load average: 10.80, 17.20, 22.08"))):toBe(false)
+			test.expect(sample("unknown")):toBeNil()
+		end)
+
+		test.it("paces delegated launches one minute apart by default", function()
+			Temporary.run(Temporary.root(), "default-spacing", function(repo)
+				local f = scheduler(repo)
+				f.policy.startInterval = nil
+				f.brief("a", "no", "")
+				f.brief("b", "no", "")
+				f.run("tick")
+				test.expect(f.starts):toEqual({ "a" })
+				f.deps.now = function()
+					return 159
+				end
+				f.run("tick")
+				test.expect(#f.starts):toBe(1)
+				f.deps.now = function()
+					return 160
+				end
+				f.run("tick")
+				test.expect(f.starts):toEqual({ "a", "b" })
+				return true
+			end)
+		end)
+		test.it("starts ranked judge findings ahead of other held briefs", function()
+			Temporary.run(Temporary.root(), "lane-ranks", function(repo)
+				local f = scheduler(repo)
+				local root, starts, printed, deps, policy = f.root, f.starts, f.printed, f.deps, f.policy
 				local headers: { [string]: string } =
 					{ a = "", b = "rank: 2\n", c = "rank: 1\n", d = "rank: 0\n", g = "Shards: nope\n" }
 				for name, header in headers do
@@ -603,6 +859,7 @@ return function(suite: Verify.Harness)
 					}
 					local policy: Queue.Policy = {
 						stateDir = "ops",
+						startInterval = 0,
 						resource = "editor",
 						slots = function()
 							return 1
@@ -768,6 +1025,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -867,6 +1125,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -967,6 +1226,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1062,6 +1322,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1161,6 +1422,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1241,6 +1503,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1387,6 +1650,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1509,6 +1773,7 @@ return function(suite: Verify.Harness)
 					}
 					local policy: Queue.Policy = {
 						stateDir = "ops",
+						startInterval = 0,
 						resource = "editor",
 						slots = function()
 							return 2
@@ -1586,6 +1851,7 @@ return function(suite: Verify.Harness)
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1
@@ -1699,6 +1965,7 @@ return function(suite: Verify.Harness)
 					}
 					local policy: Queue.Policy = {
 						stateDir = "ops",
+						startInterval = 0,
 						resource = "editor",
 						slots = function()
 							return 1
@@ -1813,6 +2080,7 @@ return function(suite: Verify.Harness)
 					end
 					local policy: Queue.Policy = {
 						stateDir = "ops",
+						startInterval = 0,
 						resource = "editor",
 						slots = function()
 							return 1
@@ -1932,6 +2200,7 @@ return function(suite: Verify.Harness)
 				end
 				local policy: Queue.Policy = {
 					stateDir = "ops",
+					startInterval = 0,
 					resource = "editor",
 					slots = function()
 						return 1

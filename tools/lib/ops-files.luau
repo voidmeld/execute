@@ -1,9 +1,19 @@
 --!strict
+local crypto = require("@lute/crypto")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
 local Files = {}
 local sequence = 0
+function Files.sha256(body: string): string
+	local hash = crypto.digest(crypto.hash.sha256, body)
+	local bytes = {}
+	for i = 0, buffer.len(hash) - 1 do
+		table.insert(bytes, ("%02x"):format(buffer.readu8(hash, i)))
+	end
+	return table.concat(bytes)
+end
+
 function Files.unique(): string
 	sequence += 1
 	return ("%d-%d-%d"):format(process.pid(), os.time(), sequence)

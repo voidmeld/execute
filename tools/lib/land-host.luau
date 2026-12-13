@@ -1,4 +1,5 @@
 --!strict
+local Load = require("./host-load")
 local Conflicts = require("./land-conflicts")
 local Files = require("./ops-files")
 local Lock = require("./land-lock")
@@ -268,6 +269,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		return ship
 	end
 	return {
+		load = if injected then nil else Load.system,
 		run = function(command, cwd, peers)
 			local action = command[2]
 			if cwd ~= config.repo and command[1] == "git" and action == "rebase" and command[3] ~= "--abort" then
@@ -294,8 +296,8 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 					checked(before, cwd)
 				end
 				local function check()
-					local result = checked(command, cwd)
-					if policy.checkOutput then
+					local result = capture(command, cwd, policy.timeout(command))
+					if result.ok and policy.checkOutput then
 						policy.checkOutput(result.stdout)
 					end
 					return result

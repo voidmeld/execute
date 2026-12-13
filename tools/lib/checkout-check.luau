@@ -1,4 +1,6 @@
 --!strict
+local Runner = require("./check-runner")
+local Load = require("./host-load")
 local Check = {}
 export type Record = {
 	state: string,
@@ -115,6 +117,11 @@ end
 
 export type Run = { close: () -> (), settle: () -> (), failure: () -> string? }
 export type Worker = {
+	cache: Runner.Cache?,
+	name: string?,
+	load: Load.Probe?,
+	alone: Runner.Alone?,
+	diagnostics: ((log: string) -> string)?,
 	owner: number,
 	ready: () -> Candidate?,
 	busy: () -> boolean,
@@ -152,7 +159,33 @@ function Check.start(worker: Worker): Run
 		worker.write(record)
 		worker.log(worker.label .. " source=" .. candidate.source)
 		local ran, problem = pcall(function()
-			record.exitcode, record.last, record.log = worker.run(root)
+			local function run(): Runner.Result
+				local code, last, log = worker.run(root)
+				record.exitcode, record.last, record.log = code, last, log
+				local passed = code == 0 and last == worker.passLine
+				local detail = if not passed and worker.diagnostics then worker.diagnostics(log) else last
+				return {
+					exitcode = if passed then 0 elseif code == 0 then 1 else code,
+					stdout = detail,
+					stderr = "",
+				}
+			end
+			local options: Runner.Options = {
+				label = worker.label,
+				load = worker.load or Load.system,
+				log = worker.log,
+				alone = worker.alone,
+				run = run,
+			}
+			if worker.cache then
+				local name = assert(worker.name, "supply the release check identity")
+				local _, reused = Runner.check(options, worker.cache, root, name, candidate.tree)
+				if reused then
+					record.exitcode, record.last, record.log = 0, worker.passLine, ""
+				end
+			else
+				Runner.run(options)
+			end
 			record.state = "done"
 		end)
 		if not ran then

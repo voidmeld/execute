@@ -918,12 +918,69 @@ still land. Each verified prefix is pushed as soon as its check passes, so a fai
 or undoes an earlier push. Each push whose lanes carry reasons is followed by one release with the distinct reasons joined by `; `.
 Once a push succeeds its lanes have landed, even when its release then fails: each lane's `LANDED`
 line names the tip it landed at and ends with a one-line `release held: <problem>` note, which the `results` ledger keeps.
+The queue records the first enqueue time through reason updates and interrupted retries.
+`status` shows the last five measured times to landing, newest first. It says “fix landing first” if the latest exceeds an hour.
+Hosts can inject a seconds clock as the fourth argument to `enqueue` and the eleventh to `drain`.
+
 To screen lanes first, set `policy.precheck.pool` to the shared headless slot pool and supply
 `precheck.commands(config, name, paths, base)`. Each lane rebases independently onto the same fetched trunk commit, `base`.
-The callback receives its changed paths, including deletions, and returns ordered argument arrays to run in its worktree.
+The callback receives changed paths, including deletions, and returns ordered argument arrays to run in the lane worktree.
+`land enqueue` calls it against the reviewed clean tip and its merge base with the local remote-tracking trunk.
+This takes no batch lock and makes no fetch or rebase. Keep these commands cheap, such as a design round trip and
+analysis of changed files. A failed screen writes the same detailed failure log as a batch and leaves the claim in place.
+The authoritative batch repeats the screen after fetching and rebasing. Both stages validate report shape and
+invoke the consumer's `report(repo, lane)` callback for any evidence checks.
 Include any preparation those checks require. Each lane holds one priority slot through its rebase and commands.
 Use serial commands that can finish inside that slot. The first failing command returns that lane for review.
 Survivors keep their queue order and run the combined setup, checks and groups.
+
+### Sharing checks across worktrees
+
+Use [check-runner](../tools/lib/check-runner.luau) for checks at each stage.
+Create a cache with `Runner.host(absoluteDirectory, runtime, capture, fresh?)` in each process.
+Use one trusted directory outside the worktrees, the same runtime identity and the same name for equivalent checks.
+The capture function takes a command and process options. A custom cache can supply
+`{ records, runtime, git = function(cwd) return git end }` using [pass records](../extensions/luau/pass-records.luau).
+`Runner.check(options, cache, cwd, name)` returns the result and a reuse flag.
+Only a clean Git tree can hit. The runner checks the tree again before recording a pass.
+Fresh runs bypass both reads and writes. Include all inputs outside the tree in the check identity.
+For example, a baseline comparison needs its base revision.
+
+```luau
+local Runner = require("@execute/tools/lib/check-runner")
+local Load = require("@execute/tools/lib/host-load")
+local cache = Runner.host(directory, runtime, process.run)
+local result, reused = Runner.check({
+    label = name,
+    log = print,
+    load = Load.probe(process.run),
+    run = function()
+        return process.run(command, { cwd = tree, timeout = 900 })
+    end,
+}, cache, tree, name)
+assert(result.exitcode == 0, Runner.detail(result))
+```
+
+Validate required completion receipts inside `run` before returning a zero exit code.
+For a helper running several checks, `Runner.plan(cache, cwd, names)` gives `hits`, `pending` and
+`passed(completedNames)` to record only proven successes.
+Set `landing.policy.cache` to the same store. Group names are check identities.
+The batch logs reused and run counts and passes only misses to the group command builder.
+Set `checkName` for a reusable main check and `precheck.identity(argv)` for reusable pure prechecks.
+Return nil for preparation commands. Setup, report and evidence checks always run.
+For a single release check, pass `cache` and `name` to `checkout-check.start`.
+For a parallel suite, use the runner per shard inside the suite. Never cache or retry a publication command.
+
+`Runner.run(options)` runs without caching. The standard landing host logs load at start and failure.
+Custom landing and release hosts supply `load` as above. The release worker accepts
+`diagnostics(log)` for the complete failing output when the last line alone cannot establish the cause.
+Under high failure load the runner retries one timeout or typechecker limit once.
+A failed case, mixed diagnostic or unknown load prevents a retry.
+Parallel hosts supply `alone(work)` to drain sibling checks before the retry.
+Parallel lane prechecks reserve all slots for that attempt. For a combined command, the batch retries
+identified groups separately only when other groups have recorded passes.
+
+### Landing decisions
 
 A landed lane's worktree and branch are removed as soon as its push and release step finish. A failed lane is reset to its
 reviewed commit as soon as it fails.
@@ -1027,9 +1084,28 @@ Use `lane-operations.run(policy, action, repo, worktrees, host)` for a directory
 the state directory, branch prefix, trunk, named resource, its slot limit and the cap bounds in seconds:
 `caps = { minimum, maximum, open? }`. The first line of a brief reserves the resource with `yes` or `no`.
 Set `lightSlots` to limit the lanes that do not reserve the resource; without it they are unlimited.
+Finish reports before dispatching new work. `unreadSeconds` defaults to 900 and `unresolvedSeconds` to 14400.
+Both clocks start at the report's modification time. `lanes read LANE` prints the current report and records its SHA-256
+under `read/LANE`. Changing the report makes it unread again. A custom reader can use
+`lane-reports.acknowledge(lane-reports.store(root), lane)`.
+After the first limit, an unread report holds fresh dispatch. After the second, a read report also holds dispatch
+until the lane enters the landing queue or continues. Archived reports and landed lanes do not count.
+`status` lists blockers first and `admit` warns. Continuations and briefs with a `Production fix: <reason>`
+or `blocks: ship` line can still proceed.
+
+`landingFirst` defaults to true. The tick defers delegated launches while a batch or release runs and the
+one-minute load average exceeds the logical core count. The standard host uses `uptime` and `getconf`.
+Supply `load() -> { average, cores }?` on a custom host. Unknown load leaves dispatch open.
+Set `releaseDir` to the repo-relative detached state directory (default `<stateDir>/release`).
+A host can override the running marker check with `releaseRunning()`. The `releases` ledger also feeds
+[blocking waits](quality-loop.md#velocity).
+`startInterval` is the minimum number of seconds between delegated starts, including across ticks.
+It defaults to 60 with landing priority and zero otherwise. Set zero for immediate starts.
+
 Set `helperSlots(stateDirectory)` to return a nonnegative whole number for the combined limit in delegated mode.
 Return nil to use the individual pools alone. The combined limit counts each active lane once, including native claims
-and lanes that reserve multiple resources. Resource starts take precedence over headless starts within a tick.
+and lanes that reserve multiple resources. Both pools share rank order. A continuation keeps its rank and effort
+and gets the first offer of a slot ahead of a fresh brief of equal or lower priority.
 Lowering the limit holds new starts and claims until there is room.
 A full pool reports the queued brief and its slot holders. A queued brief protects its branch during hygiene. A finished lane with a report and a missing worktree prints a recovery diagnostic on each tick. Set optional `reportedIdleSeconds` to end an identified helper after its ready report and that many seconds of unchanged cumulative CPU time. Custom hosts supply `cpuTime(pid)` and `signal` to enable this behavior.
 Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
@@ -1091,6 +1167,9 @@ harness that writes its final report to stdout. Other harnesses receive their re
 Set `promptFlag` for a command line that takes its prompt as an argument rather than on stdin: the host appends
 that flag and the brief's text after the harness's own arguments.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
+Map every tier in `models` to the current generation. Choose reasoning effort by [work type](helper-brief.md#model-tier).
+An older generation can cost another review round on difficult decisions and erase any savings.
+
 Either harness may set `efforts = { heavy?, medium?, light? }`, a reasoning effort per tier. The secondary
 receives it as the fourth argument, and the native helper prompt prints it after the model. A harness whose models
 encode their thinking level in the id, such as Antigravity's Gemini models, needs none.
@@ -1114,7 +1193,7 @@ model stem (`claude-opus-5-5`) and the harness appends the lane's effort, `mediu
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../tools/antigravity-helper.luau).
-Heavy, medium and light default to `pro`, `flash` and `flash_lite`. `extra(tree)` adds per-lane arguments such as
+The defaults are Gemini 4 Neon at maximum thinking, Hydrogen at high thinking and Carbon. `extra(tree)` adds per-lane arguments such as
 `--workspace` or `--timeout`. The helper refuses with exit 3 when the app is not running, and binds the worktree as
 the conversation's workspace. It writes the final message to the report. It reports quota exhaustion in the form
 the harness's detector reads. The [Antigravity adapter](../adapters/antigravity/README.md) has the full contract.

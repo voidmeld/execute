@@ -1,4 +1,6 @@
 --!strict
+local fs = require("@std/fs")
+local Files = require("./ops-files")
 local Reports = {}
 
 export type Store = {
@@ -8,6 +10,35 @@ export type Store = {
 	record: (string, string) -> (),
 	digest: (string) -> string,
 }
+
+function Reports.store(root: string): Store
+	return {
+		names = function()
+			local names = {}
+			local directory = root .. "/reports"
+			if fs.exists(directory) then
+				for _, entry in fs.listDirectory(directory) do
+					local name = entry.name:match("^([%w][%w_%.%-]*)%.txt$")
+					if entry.type == "file" and name and not name:match("%.%d+$") then
+						table.insert(names, name)
+					end
+				end
+			end
+			return names
+		end,
+		report = function(name)
+			return Files.readFile(root .. "/reports/" .. name .. ".txt")
+		end,
+		marker = function(name)
+			return Files.readFile(root .. "/read/" .. name)
+		end,
+		record = function(name, digest)
+			fs.createDirectory(root .. "/read", { makeParents = true })
+			Files.writeFile(root .. "/read/" .. name, digest)
+		end,
+		digest = Files.sha256,
+	}
+end
 
 function Reports.unread(store: Store): { string }
 	local unread = {}
