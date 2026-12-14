@@ -3,6 +3,15 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.50.0
+
+- The agentic standard counts skill descriptions per skills folder and charges the budget the largest folder only. No harness loads both `.agents/skills` and `.claude/skills`, so a skill and its pointer were charged twice before. `check-agentic.luau` prints the folder it charged.
+- Execute depends on Verify `v0.15.0`, which implements that rule. The product kit pins the same release in `pkg.luau`, `.config.luau` and `lint.config.luau`; both pinned `v0.11.0` before.
+- A scaffolded product gets `CLAUDE.md` holding the one line `@AGENTS.md`, listed as `cold`, and `.gitignore` lines that commit `.claude/skills/` where a global ignore file lists `.claude/`. The [agent harness layout](docs/api.md#agent-harness-layout) gives the steps from `v0.49.0`.
+- ACCEPTANCE.md names the evidence directory: each live run is kept under `.ops/evidence/<run>/` with `checkpoints/` and `motion/`, and the `pass:` citation uses that run name.
+- The API reference states that no command clears landed briefs from `.ops/lanes/landing` and when to delete one by hand.
+- Execute's own `CLAUDE.md` is the `@AGENTS.md` import, and its `.gitignore` re-includes `.claude/` before ignoring its contents.
+
 ## 0.49.0
 
 - `check-features.luau` checks a feature map against the acceptance ledger. It fails on an acceptance row with no feature, an unknown cited ID or a broken path or link, and counts features without a scenario. Headers and ID patterns are flags.

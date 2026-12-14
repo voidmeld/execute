@@ -8,7 +8,7 @@ export type Host = {
 
 local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
-local verify = "v0.11.0"
+local verify = "v0.15.0"
 local seat = "lute run tools/seat.luau"
 local routes = table.concat({
 	"",
@@ -71,7 +71,8 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 	add("pkg.luau", template("manifest.luau"))
 	add(".config.luau", (template("config.luau"):gsub("<sdk>", sdk)))
 	add("rokit.toml", rokit .. 'rojo = "rojo-rbx/rojo@7.7.1"\n')
-	add(".gitignore", ".lpm/\n.lute/\n.ops/\n")
+	add(".gitignore", ".lpm/\n.lute/\n.ops/\n!/.claude/\n/.claude/*\n!/.claude/skills/\n")
+	add("CLAUDE.md", "@AGENTS.md\n")
 	local pr = ".github/pull_request_template.md"
 	add(pr, read(pr))
 	return files

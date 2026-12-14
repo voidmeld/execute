@@ -73,6 +73,66 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+		test.it("charges the larger skills folder once and names it", function()
+			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
+			Temporary.run(process.cwd() .. "/.lute/tmp", "skill-folders", function(dir)
+				local root = "[check](check.txt)\n\nKeep evidence.\n" .. routes
+				local shared = "Load when reviewing evidence."
+				local pointer = "Use when reviewing."
+				local function skill(folder: string, desc: string)
+					fs.createDirectory(dir .. "/" .. folder .. "/review", { makeParents = true })
+					fs.writeStringToFile(
+						dir .. "/" .. folder .. "/review/SKILL.md",
+						"---\nname: review\ndescription: "
+							.. desc
+							.. "\n---\n1. Inspect "
+							.. folder
+							.. " evidence.\n## Never\n- Guess in "
+							.. folder
+							.. ".\n"
+					)
+				end
+				local function check(budget: number)
+					fs.writeStringToFile(
+						dir .. "/policy",
+						"root root.md\nbudget "
+							.. budget
+							.. "\ntarget check.txt\nskill .agents/skills/review/SKILL.md\nskill .claude/skills/review/SKILL.md\n"
+					)
+					return process.run(command, { cwd = dir })
+				end
+				fs.writeStringToFile(dir .. "/root.md", root)
+				fs.writeStringToFile(dir .. "/check.txt", "")
+				skill(".agents/skills", shared)
+				skill(".claude/skills", pointer)
+				local size = #root + #shared
+				local pass = check(size)
+				test.expect(pass.ok):toBe(true)
+				test.expect(
+					pass.stdout:find(
+						("cold-context %d/%d bytes with .agents/skills descriptions %d\n"):format(size, size, #shared),
+						1,
+						true
+					) ~= nil
+				):toBe(true)
+				local fail = check(size - 1)
+				test.expect(fail.ok):toBe(false)
+				test.expect(
+					fail.stdout:find(
+						("cold-budget %d/%d bytes from root.md %d, .agents/skills descriptions %d charged, .claude/skills descriptions %d not charged\n"):format(
+							size,
+							size - 1,
+							#root,
+							#shared,
+							#pointer
+						),
+						1,
+						true
+					) ~= nil
+				):toBe(true)
+				return true
+			end)
+		end)
 		test.it(
 			"flags long sentences, unattributed dates, cold procedures, search-less routes, unlisted skills and unlinked references, then names the rerun",
 			function()
