@@ -1,5 +1,6 @@
 --!strict
 
+local fs = require("@std/fs")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax")
 local visitor = require("@std/syntax/visitor")
@@ -47,6 +48,30 @@ local function imports(root: syntax.CstStatBlock, used: Names)
 	visitor.visitBlock(root, walk)
 end
 
+local function installedRules(mount: string, disk: typeof(fs)): { string }
+	local paths = {}
+	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
+		local folder = mount .. prefix
+		if disk.exists(folder) then
+			for _, entry in disk.listDirectory(folder) do
+				if entry.type == "file" and entry.name:match("%.luau$") then
+					table.insert(paths, folder .. entry.name)
+				end
+			end
+		end
+	end
+	table.sort(paths)
+	return paths
+end
+
+local function installedMount(configured: Map, name: string, revision: string): (string?, string?)
+	local mount = (configured[name] or ""):gsub("^%./", ""):gsub("/$", "")
+	if mount == "packages/" .. name or mount == ".lpm/" .. name .. "@" .. revision then
+		return mount, nil
+	end
+	return nil, ".config.luau: bind @" .. name .. " to the installed " .. revision .. " package"
+end
+
 local function audit(
 	pins: Map,
 	configured: Map,
@@ -56,12 +81,11 @@ local function audit(
 ): { string }
 	local failures = {}
 	for name, revision in pins do
-		local alias = configured[name]
-		local mount = alias and alias:gsub("^%./", ""):gsub("/$", "")
-		if mount ~= "packages/" .. name and mount ~= ".lpm/" .. name .. "@" .. revision then
-			table.insert(failures, ".config.luau: bind @" .. name .. " to the installed " .. revision .. " package")
+		local mount, problem = installedMount(configured, name, revision)
+		if not mount then
+			table.insert(failures, assert(problem))
 		else
-			for _, path in rules(assert(mount)) do
+			for _, path in rules(mount) do
 				if not table.find(registered, path) then
 					table.insert(failures, "lint.config.luau: add " .. path .. " to rulepaths")
 				end
@@ -92,4 +116,11 @@ local function compare(current: Counts, limits: Counts): ({ string }, { string }
 	return increases, reductions
 end
 
-return table.freeze({ aliases = aliases, imports = imports, audit = audit, compare = compare })
+return table.freeze({
+	aliases = aliases,
+	imports = imports,
+	audit = audit,
+	compare = compare,
+	installedMount = installedMount,
+	installedRules = installedRules,
+})

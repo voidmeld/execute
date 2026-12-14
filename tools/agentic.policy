@@ -22,6 +22,7 @@ doc docs/helper-brief.md
 doc docs/quality-loop.md
 doc extensions/README.md
 doc extensions/roblox/README.md
+doc extensions/roblox/docs/ECOSYSTEM.md
 skill .agents/skills/execute-operate/SKILL.md
 skill .claude/skills/execute-operate/SKILL.md
 target docs/AGENTIC-STANDARD.md
@@ -77,6 +78,10 @@ target tools/gate.luau
 target tools/landing.verify.luau
 target tools/lane-operations.verify.luau
 target tools/lib/landing.luau
+target tools/lib/land-evidence.luau
+target tools/land-evidence.verify.luau
+target extensions/roblox/ecosystem/rules.luau
+target extensions/roblox/ecosystem/lint.config.luau
 target tools/lib/lane-operations.luau
 target tools/lib/operator-brief.luau
 target tools/lib/operator-process.luau

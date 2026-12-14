@@ -69,6 +69,8 @@ return function(suite: Verify.Harness)
 		expect(files["STATE.md"]:find("Implementation: [solo, hands or delegated]", 1, true) ~= nil):toBe(true)
 		expect(files["STATE.md"]:find("`lute run tools/lanes.luau mode`", 1, true) ~= nil):toBe(true)
 		expect(policy:find("\ntarget tools/land.luau\n", 1, true) ~= nil):toBe(true)
+		expect(files["tools/land.luau"]:find("Evidence.report", 1, true) ~= nil):toBe(true)
+		expect(files["lint.config.luau"]:find("ecosystem", 1, true)):toBeNil()
 		local features = files["FEATURES.md"]
 		expect(features:find("| Main source | Acceptance rows | Covering check |", 1, true) ~= nil):toBe(true)
 		expect(features:find("| P-01 |", 1, true) ~= nil):toBe(true)
@@ -81,7 +83,7 @@ return function(suite: Verify.Harness)
 		expect(files["rokit.toml"]:find(fs.readFileToString("rokit.toml"), 1, true)):toBe(1)
 		expect(files["rokit.toml"]:find("rojo-rbx/rojo@", 1, true) ~= nil):toBe(true)
 		expect(files[".github/pull_request_template.md"]):toBe(fs.readFileToString(".github/pull_request_template.md"))
-		expect(pcall(Scaffold.plan, "main", fs.readFileToString)):toBe(false)
+		expect(pcall(Scaffold.plan, "main", fs.readFileToString, nil)):toBe(false)
 	end)
 
 	local packageRoot = ".lpm/execute@" .. string.rep("a", 40)
@@ -123,6 +125,69 @@ return function(suite: Verify.Harness)
 		)
 		run(lute, "run", packageRoot .. "/tools/package-skills.luau")
 	end
+
+	test.it("opts into installed ecosystem rules without importing unrelated or stale packages", function()
+		product(function(repo, run)
+			install(repo, run)
+			local config = repo .. "/lint.config.luau"
+			fs.remove(config)
+			run(lute, "run", tool, ".", "--roblox-ecosystem")
+			expect(fs.readFileToString(config)):toContain("Ecosystem.rulepaths")
+			run("git", "add", ".")
+			expect(run(lute, "run", "tools/check.luau")):toContain("Product checks passed")
+			local aliases, manifest = repo .. "/.config.luau", repo .. "/pkg.luau"
+			local bindings = fs.readFileToString(aliases)
+			local pins = fs.readFileToString(manifest)
+			local verify = Packages.directory("verify") .. "/src/checks/lint-rules/"
+			local expected = {}
+			for _, entry in fs.listDirectory(verify) do
+				table.insert(expected, verify .. entry.name)
+			end
+			for index, source in
+				{ "voidmeld/compose", "josha/Facet", "voidmeld/play", "voidmeld/generate", "other/repo" }
+			do
+				local name = "dep" .. index
+				local mount = if index == 2 then "packages/" .. name else ".lpm/" .. name .. "@v1"
+				local folder = mount .. (if index == 2 then "/checks/lint-rules/" else "/src/checks/lint-rules/")
+				bindings = bindings:gsub("aliases = {", "aliases = { " .. name .. ' = "./' .. mount .. '",')
+				local pin = name .. ' = { source = "https://github.com/' .. source .. '", rev = "v1" },'
+				if index == 1 then
+					pins = pins:gsub("package = {", "package = { dev_dependencies = { " .. pin .. " },")
+				else
+					pins = pins:gsub("\n\t\tdependencies = {", "\n\t\tdependencies = { " .. pin)
+				end
+				fs.createDirectory(repo .. "/" .. folder, { makeParents = true })
+				for _, suffix in { "first", "second" } do
+					local rule = folder .. name .. suffix .. ".luau"
+					local fixture = fs.readFileToString(verify .. "global_table_usage.luau")
+					fs.writeStringToFile(repo .. "/" .. rule, (fixture:gsub("global_table_usage", name .. suffix)))
+					if index < 5 then
+						table.insert(expected, rule)
+					end
+				end
+			end
+			fs.writeStringToFile(aliases, bindings)
+			fs.writeStringToFile(manifest, pins)
+			fs.createDirectory(repo .. "/.lpm/dep1@v0/src/checks/lint-rules", { makeParents = true })
+			fs.writeStringToFile(repo .. "/.lpm/dep1@v0/src/checks/lint-rules/stale.luau", "error('stale')")
+			fs.writeStringToFile(
+				repo .. "/list.luau",
+				'print(table.concat(require("./lint.config").lute.lint.rulepaths, "\\n"))'
+			)
+			table.sort(expected)
+			expect(run(lute, "run", "list.luau")):toBe(table.concat(expected, "\n") .. "\n")
+			fs.writeStringToFile(repo .. "/probe.luau", "--!strict\nreturn _G\n")
+			local lint = process.run({ lute, "lint", "-c", "lint.config.luau", "probe.luau" }, { cwd = repo })
+			local output = lint.stdout .. lint.stderr
+			expect(output):toContain("dep1first")
+			expect(output):toContain("dep2second")
+			expect(output):toContain("global_table_usage")
+			fs.writeStringToFile(aliases, (bindings:gsub("dep1@v1", "dep1@v0")))
+			local stale = process.run({ lute, "run", "list.luau" }, { cwd = repo })
+			expect(stale.ok):toBe(false)
+			expect(stale.stderr):toContain("bind @dep1")
+		end)
+	end)
 
 	test.it("checks the packaged scaffold, rejects source violations and runs product specs", function()
 		product(function(repo, run)
@@ -220,6 +285,58 @@ end
 			reject("tools/probe.verify.luau", spec, "probe case")
 			fs.writeStringToFile(repo .. "/tools/probe.verify.luau", (spec:gsub("toBe%(2%)", "toBe(1)")))
 			expect(run(lute, "run", check):find("probe case", 1, true) ~= nil):toBe(true)
+		end)
+	end)
+
+	test.it("gates a packaged landing on the lane diff, summary and nonempty evidence files", function()
+		product(function(repo, run)
+			local land = repo .. "/tools/land.luau"
+			fs.writeStringToFile(
+				land,
+				(fs.readFileToString(land):gsub("requireEvidence = false", "requireEvidence = true"))
+			)
+			run("git", "config", "user.name", "voidmeld")
+			run("git", "config", "user.email", "158495725+voidmeld@users.noreply.github.com")
+			run("git", "config", "commit.gpgSign", "false")
+			run("git", "add", ".")
+			run("git", "commit", "-qm", "scaffold")
+			run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+			run("git", "switch", "-qc", "lane/panel")
+			fs.createDirectory(repo .. "/src/ui", { makeParents = true })
+			fs.writeStringToFile(repo .. "/src/ui/a [1].lua", "return cameraPosition\n")
+			run("git", "add", "src")
+			run("git", "commit", "-qm", "panel")
+			run("git", "switch", "-q", "main")
+			local function refuse(message: string)
+				local result = process.run({ lute, "run", "tools/land.luau", "enqueue", "panel" }, { cwd = repo })
+				assert(
+					not result.ok and (result.stdout .. result.stderr):find(message, 1, true),
+					result.stdout .. result.stderr
+				)
+			end
+			refuse("no report")
+			local reports = repo .. "/.ops/lanes/reports"
+			fs.createDirectory(reports, { makeParents = true })
+			local report = reports .. "/panel.txt"
+			local summary =
+				"Verdict: ready\nCommits: a\nChecks: spec 0\nFrames: attached\nUnproven: none\nNext: review\n"
+			fs.writeStringToFile(report, (summary:gsub("ready", "ready later")))
+			refuse("Verdict:")
+			fs.writeStringToFile(report, summary)
+			refuse("interface change in src/ui/a [1].lua")
+			local folder = repo .. "/.ops/evidence/panel/"
+			fs.createDirectory(folder .. "console.jpg", { makeParents = true })
+			for _, name in { "desktop", "phone-portrait", "phone_landscape", "desktop_console" } do
+				fs.writeStringToFile(folder .. name .. ".png", "frame")
+			end
+			fs.writeStringToFile(folder .. "console.png", "")
+			refuse("console frame")
+			fs.writeStringToFile(folder .. "console.png", "frame")
+			refuse("motion clip")
+			fs.writeStringToFile(folder .. "clip.mp4", "clip")
+			refuse("Interface review:")
+			fs.writeStringToFile(report, summary .. "Interface review: passed\nGamepad: passed\n")
+			expect(run(lute, "run", "tools/land.luau", "enqueue", "panel")):toContain("QUEUED")
 		end)
 	end)
 

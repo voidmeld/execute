@@ -23,7 +23,7 @@ local routes = table.concat({
 	"",
 }, "\n")
 
-function Scaffold.plan(rev: string, read: (string) -> string): { File }
+function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean?): { File }
 	assert(
 		rev:match("^v%d+%.%d+%.%d+$") or (#rev == 40 and rev:match("^%x+$")),
 		"use --execute=<release tag or full commit>"
@@ -49,6 +49,9 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 		add(name .. ".md", text)
 	end
 	local function template(path: string): string
+		if ecosystem and path == "lint.config.luau" then
+			return read("extensions/roblox/ecosystem/lint.config.luau")
+		end
 		return (read("templates/product/" .. path):gsub("<rev>", rev):gsub("<verify>", verify))
 	end
 	for _, path in
