@@ -8,6 +8,7 @@ export type Host = {
 
 local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
+local verify = "v0.11.0"
 local seat = "lute run tools/seat.luau"
 
 function Scaffold.plan(rev: string, read: (string) -> string): { File }
@@ -25,6 +26,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 			:gsub("%.template%.md%)", ".md)")
 			:gsub("%]%(%s*docs/", "](" .. base .. "docs/")
 			:gsub("<operator command>", seat)
+			:gsub("<fast guardrail command>", "lute run tools/check.luau")
 			:gsub("%[operator command%]", seat)
 			:gsub("%[state file path%]", "[STATE.md](STATE.md)")
 			:gsub("%[repository checklist path%]", "[OWNER.md](OWNER.md)")
@@ -36,9 +38,19 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 		add(name .. ".md", text)
 	end
 	local function template(path: string): string
-		return (read("templates/product/" .. path):gsub("<rev>", rev))
+		return (read("templates/product/" .. path):gsub("<rev>", rev):gsub("<verify>", verify))
 	end
-	for _, path in { "OWNER.md", "tools/burndown.luau", "tools/lanes.luau", "tools/seat.luau" } do
+	for _, path in
+		{
+			"OWNER.md",
+			"stylua.toml",
+			"lint.config.luau",
+			"tools/check.luau",
+			"tools/burndown.luau",
+			"tools/lanes.luau",
+			"tools/seat.luau",
+		}
+	do
 		add(path, template(path))
 	end
 	local rokit = read("rokit.toml")

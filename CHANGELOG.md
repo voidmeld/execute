@@ -3,6 +3,10 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.47.1
+
+- Scaffold `lute run tools/check.luau` for product repos. It enforces strict Luau, comment and type rules, StyLua formatting, Verify lint rules, type analysis and product specs.
+
 ## 0.47.0
 
 - Scaffold a product repo for Roblox experiences with shared operating documents, pinned tools, a lanes example and an acceptance ledger.

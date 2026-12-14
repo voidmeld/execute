@@ -26,22 +26,40 @@ Replace the paths and revision below. For an installed copy, run `lute run .lpm/
 ```sh
 lute run tools/scaffold-product.luau <directory> --execute=<rev>
 cd <directory>
+git init -b main
 rokit install
 lute setup
 lute pkg install --vendor
 lute run .lpm/execute@<rev>/tools/package-skills.luau
+lute run tools/check.luau
 lute run tools/burndown.luau
-lute run tools/seat.luau
 ```
 
 The [planner](../tools/lib/product-scaffold.luau) combines the root templates and [product files](../templates/product).
 It creates missing files and reports every existing path it leaves alone. For an existing product repo, generate into a scratch directory first.
 Merge the documents, commands, tool pins, aliases, ignore rules and pull request template by hand.
 Commit the lock and skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
+Once the checkout has a fetched trunk, run `lute run tools/seat.luau`.
 
 Fill in AGENTS.md, STRATEGY.md, STATE.md, OPERATOR.md, BACKLOG.md and FEATURES.md.
 Record reserved decisions in OWNER.md. Set the product's checks, grants and release route before operating.
 Follow the [Roblox guide](../extensions/roblox/README.md) for test destinations, client checks and publication.
+
+### Product checks
+
+The generated [check](../templates/product/tools/check.luau) covers tracked and untracked, non-ignored `.luau` and `.lua` files.
+The generated package lock is exempt from source formatting and strict typing.
+[Check-comments](../tools/check-comments.luau) allows compiler directives and required license notices.
+[Check-no-any](../tools/check-no-any.luau) requires `--!strict` and rejects explicit `any` and type casts.
+
+[StyLua](../templates/product/stylua.toml) checks tabs, width 120, `AutoPreferDouble`, input call parentheses,
+no statement collapsing and sorted requires. [Lute lint](../templates/product/lint.config.luau) loads Verify's pinned rules.
+The [Luau configuration](../templates/product/config.luau) enables strict mode, type errors and lint errors.
+After `luau-lsp analyze`, each `*.verify.luau` module must register cases on the supplied Verify harness and every case must pass.
+A new checkout can run the check before it has specs. Fix the reported failure and rerun `lute run tools/check.luau`.
+
+- [ ] For existing products, merge the two package pins and aliases, strict settings, `stylua.toml`, `lint.config.luau` and `tools/check.luau` from the scratch scaffold.
+  Keep product-specific checks and grants. Run the install steps above and require `lute run tools/check.luau` in AGENTS.md and CI before landing.
 
 ### Acceptance and scenario checks
 

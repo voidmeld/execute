@@ -3,7 +3,12 @@
 return {
 	package = {
 		dependencies = {
-			execute = { sourceKind = "github", source = "https://github.com/voidmeld/execute", rev = "<rev>" },
+			verify = { sourceKind = "github", source = "https://github.com/voidmeld/verify", rev = "<verify>" },
+			execute = {
+				sourceKind = "github",
+				source = "https://github.com/voidmeld/execute",
+				rev = "<rev>",
+			},
 		},
 	},
 }

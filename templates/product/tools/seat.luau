@@ -1,12 +1,12 @@
 --!strict
 
 local Brief = require("@execute/tools/lib/operator-brief")
+local Lanes = require("./lanes")
 local Ops = require("@execute/tools/lib/lane-operations")
 local Reports = require("@execute/tools/lib/lane-reports")
 local Seat = require("@execute/tools/lib/product-seat")
 local fs = require("@std/fs")
 local process = require("@std/process")
-local Lanes = require("./lanes")
 
 local inbox = process.env.PRODUCT_SUPERVISOR_INBOX
 local policy, deps = Lanes.policy, Lanes.deps
