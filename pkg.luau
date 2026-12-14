@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.48.0",
+		version = "0.49.0",
 		files = {
 			"/AGENTS.template.md",
 			"/ACCEPTANCE.template.md",
@@ -52,7 +52,9 @@ return {
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
 			"/tools/checklist-burndown.luau",
+			"/tools/check-features.luau",
 			"/tools/lib/checklist.luau",
+			"/tools/lib/checklist-host.luau",
 			"/tools/merge-rows.luau",
 			"/tools/antigravity-helper.luau",
 			"/tools/lib/antigravity-harness.luau",
@@ -87,6 +89,7 @@ return {
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",
+				CheckFeatures = "tools/check-features.luau",
 				ScaffoldProduct = "tools/scaffold-product.luau",
 				MergeRows = "tools/merge-rows.luau",
 				AntigravityHelper = "tools/antigravity-helper.luau",

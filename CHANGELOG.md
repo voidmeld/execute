@@ -3,6 +3,13 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.49.0
+
+- `check-features.luau` checks a feature map against the acceptance ledger. It fails on an acceptance row with no feature, an unknown cited ID or a broken path or link, and counts features without a scenario. Headers and ID patterns are flags.
+- FEATURES.md gains an `Acceptance rows` column and optional `features/<pillar>.md` files. A scaffolded `lute run tools/check.luau` runs the check, and the product seat lists its findings.
+- The acceptance ledger may be an `ACCEPTANCE.md` index that links ledger files. `Checklist.ledger` validates the whole set in link order, and the burn-down prints a line per file and the total.
+- Ledger failures start with the file and line, and the burn-down prints the rerun command. The row merge driver already merges concurrent edits to different rows of one table.
+
 ## 0.48.0
 
 - A scaffolded product runs solo mode as shipped. `lute run tools/lanes.luau` takes every lane action, and the new `tools/land.luau` lands a claimed lane only when `lute run tools/check.luau` passes on it.

@@ -10,12 +10,20 @@ export type Host = {
 	reports: Reports.Store,
 	read: (path: string) -> string,
 	mode: (() -> string)?,
+	features: (() -> Checklist.FeatureMap)?,
 }
 
 local Seat = {}
 
-local function acceptance(text: string): { Brief.Item }
-	local rows = Checklist.ledger(text)
+local function acceptance(read: (path: string) -> string): { Brief.Item }
+	local rows = Checklist.ledger({
+		path = "ACCEPTANCE.md",
+		text = read("ACCEPTANCE.md"),
+		read = function(path): string?
+			local ok, text = pcall(read, path)
+			return if ok then text else nil
+		end,
+	})
 	local items: { Brief.Item } = { { text = Checklist.line("burn-down", Checklist.tally(rows)) } }
 	for _, row in rows do
 		if row.status ~= "pass" then
@@ -97,9 +105,27 @@ function Seat.sources(lanes: Brief.Lanes, host: Host, inbox: string?): { Brief.S
 	table.insert(sources, {
 		name = "Acceptance",
 		read = function()
-			return acceptance(host.read("ACCEPTANCE.md"))
+			return acceptance(host.read)
 		end,
 	})
+	local features = host.features
+	if features then
+		table.insert(sources, {
+			name = "Features",
+			read = function(): { Brief.Item }
+				local map = features()
+				local items: { Brief.Item } = { { text = Checklist.featureLine("feature map", map) } }
+				for _, finding in map.findings do
+					table.insert(items, {
+						text = ("%s:%d: %s"):format(finding.path, finding.line, finding.fact),
+						move = "fix the feature map, then pass the product check",
+						broken = true,
+					})
+				end
+				return items
+			end,
+		})
+	end
 	return sources
 end
 

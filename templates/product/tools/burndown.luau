@@ -1,7 +1,6 @@
 --!strict
 
-local Checklist = require("@execute/tools/lib/checklist")
-local fs = require("@std/fs")
+local Host = require("@execute/tools/lib/checklist-host")
+local process = require("@std/process")
 
-local rows = Checklist.ledger(fs.readFileToString("ACCEPTANCE.md"))
-print(Checklist.line("ACCEPTANCE.md", Checklist.tally(rows)))
+process.exit(Host.burndown("ACCEPTANCE.md", "lute run tools/burndown.luau"))

@@ -1,6 +1,7 @@
 --!strict
 
 local Brief = require("@execute/tools/lib/operator-brief")
+local ChecklistHost = require("@execute/tools/lib/checklist-host")
 local Lanes = require("./lanes")
 local Ops = require("@execute/tools/lib/lane-operations")
 local Reports = require("@execute/tools/lib/lane-reports")
@@ -47,6 +48,9 @@ local sources = Seat.sources(lanes, {
 	end,
 	mode = function()
 		return Ops.dispatchMode(lanes.repo .. "/" .. policy.stateDir, policy.defaultMode)
+	end,
+	features = function()
+		return ChecklistHost.featureMap(lanes.repo, "ACCEPTANCE.md", { "FEATURES.md", "features/" })
 	end,
 }, inbox)
 print(Brief.compose(sources, "check BACKLOG.md and use the live product against the references in STATE.md", 8))

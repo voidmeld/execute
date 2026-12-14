@@ -26,6 +26,7 @@ local function check()
 	run({ "lute", "run", tools .. "check-comments.luau" })
 	run({ "lute", "run", tools .. "check-no-any.luau" })
 	run({ "lute", "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
+	run({ "lute", "run", tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" })
 
 	local files = Repository.selected({
 		untracked = true,

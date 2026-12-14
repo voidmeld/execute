@@ -24,6 +24,11 @@ Run `lute run tools/burndown.luau` after editing. It checks the citations. A rev
 
 ## Rows
 
+Keep the rows in the table below, or split a long ledger across files.
+To split it, replace the table with one local link per ledger file and give each file a table with this header.
+Priority then runs in link order, and in row order within each file. IDs stay unique across files.
+Every local link in the split index names a ledger file.
+
 | ID | Requirement | Measure | Scenario | Status |
 | --- | --- | --- | --- | --- |
 | P-01 | [user action and outcome] | [threshold and views] | new: example | unmeasured |

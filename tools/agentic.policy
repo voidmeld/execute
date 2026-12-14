@@ -41,8 +41,11 @@ target templates/product/tools/burndown.luau
 target templates/product/tools/land.luau
 target templates/product/tools/lanes.luau
 target templates/product/tools/seat.luau
+target tools/check-features.luau
 target tools/checklist-burndown.luau
+target tools/checklist-host.verify.luau
 target tools/checklist.verify.luau
+target tools/lib/checklist-host.luau
 target tools/lib/checklist.luau
 target tools/lib/product-scaffold.luau
 target tools/lib/product-seat.luau
