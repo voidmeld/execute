@@ -17,7 +17,7 @@ A helper never merges or approves a pull request in any repository and never gra
 ## Model tier
 
 Every brief names one tier: `model: heavy`, `model: medium` or `model: light`. The tier names how much reasoning the task needs.
-Use the newest model generation across all tiers and vary effort. On judgment-heavy work, one extra review round costs more than an older model saves.
+A host maps the three tiers to each harness's current large, mid and small models, and keeps the tiers in step across harnesses so a lane that falls through to another harness gets a model of the same class. When a harness releases a newer model of a tier, raise that tier. Put judgment-heavy work on `heavy`: one extra review round costs more than a smaller model saves.
 
 | Tier | Work |
 | --- | --- |

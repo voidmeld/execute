@@ -1167,7 +1167,7 @@ harness that writes its final report to stdout. Other harnesses receive their re
 Set `promptFlag` for a command line that takes its prompt as an argument rather than on stdin: the host appends
 that flag and the brief's text after the harness's own arguments.
 `legacyHarness` identifies the launcher used by existing seven-column run ledgers.
-Map every tier in `models` to the current generation. Choose reasoning effort by [work type](helper-brief.md#model-tier).
+Map `heavy`, `medium` and `light` to the harness's current large, mid and small models, in step with the other harnesses. Choose the tier and the reasoning effort by [work type](helper-brief.md#model-tier).
 An older generation can cost another review round on difficult decisions and erase any savings.
 
 Either harness may set `efforts = { heavy?, medium?, light? }`, a reasoning effort per tier. The secondary
