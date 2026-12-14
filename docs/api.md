@@ -134,7 +134,8 @@ Header names ignore case. `--id=<lua pattern>` matches other ledger IDs in the f
 - [ ] For an existing product, move the Execute pin and alias to this revision and repeat the install steps.
   In `tools/check.luau`, update the pinned tools path and add the `check-features.luau` line after `check-agentic.luau`.
   Add an `Acceptance rows` column to each feature table and cite every ledger ID, or pass the product's own headers as flags.
-  In `tools/seat.luau`, add the `features` reader from the scratch file. List each pillar file as `doc` in `tools/agentic.policy`.
+  In `tools/seat.luau`, add the `checklist-host` require and the `features` reader from the scratch file.
+  List each pillar file as `doc` in `tools/agentic.policy`.
   Run `lute run tools/check.luau` and map each row it names until it passes.
 
 ### Solo mode in a product
