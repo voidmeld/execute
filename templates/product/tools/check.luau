@@ -1,10 +1,47 @@
 --!strict
 
+local Policy = require("@execute/tools/lib/product-lint")
 local Repository = require("@verify/src/checks/repository")
 local Verify = require("@verify/src/core")
 local fs = require("@std/fs")
 local lint = require("@verify/src/checks/lint-repository")
+local parser = require("@std/syntax/parser")
 local process = require("@std/process")
+
+local function installedRules(mount: string): { string }
+	local paths = {}
+	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
+		local folder = mount .. prefix
+		if fs.exists(folder) then
+			for _, entry in fs.listDirectory(folder) do
+				if entry.type == "file" and entry.name:match("%.luau$") then
+					table.insert(paths, folder .. entry.name)
+				end
+			end
+		end
+	end
+	return paths
+end
+
+type Pins = { [string]: { read rev: string } }
+local function checkPins(files: { string })
+	local load: (string) -> { package: { dependencies: Pins?, dev_dependencies: Pins? } } = require
+	local manifest = load("../pkg").package
+	local pins: { [string]: string } = {}
+	for _, group in { manifest.dependencies or {}, manifest.dev_dependencies or {} } do
+		for name, pin in group do
+			pins[name] = pin.rev
+		end
+	end
+	local used: { [string]: boolean } = {}
+	for _, path in files do
+		Policy.imports(parser.parse(fs.readFileToString(path)).root, used)
+	end
+	local aliases = Policy.aliases(fs.readFileToString(".config.luau"))
+	local registered = require("../lint.config").lute.lint.rulepaths
+	local failures = Policy.audit(pins, aliases, used, registered, installedRules)
+	assert(#failures == 0, table.concat(failures, "\n"))
+end
 
 local function execute(argv: { string })
 	return process.run(argv)
@@ -48,6 +85,7 @@ local function check()
 	end
 	run(format)
 	lint(execute, fs.exists)
+	checkPins(files)
 	run(analyze)
 
 	for _, path in files do
