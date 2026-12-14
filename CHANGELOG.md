@@ -3,9 +3,13 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.52.0
+
+- The library roles move from the general adopter template to the Roblox extension, since Execute serves any software project. `AGENTS.template.md` no longer names any library. The new [Voidmeld ecosystem](extensions/roblox/docs/ECOSYSTEM.md) page presents those libraries as an optional add-on for Roblox products, with the table of what each owns and the boundary between a Compose design and a Generate brief. `docs/ecosystem.md` is removed.
+
 ## 0.51.0
 
-- The adopter `AGENTS.template.md` has an "Ecosystem libraries" section: stay thin over the libraries, fix friction upstream, and a Compose design places content by semantic asset ID while Generate makes and delivers it. The new [ecosystem libraries](docs/ecosystem.md) page names what Compose, Facet, Play, Generate, Verify and Execute each own and sets the boundary between a design and a brief.
+- The adopter `AGENTS.template.md` has an "Ecosystem libraries" section: stay thin over the libraries, fix friction upstream, and a Compose design places content by semantic asset ID while Generate makes and delivers it. A new ecosystem libraries page, moved in 0.52.0, names what Compose, Facet, Play, Generate, Verify and Execute each own and sets the boundary between a design and a brief.
 
 ## 0.50.0
 
