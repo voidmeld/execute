@@ -4,6 +4,13 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local Checklist = require("./lib/checklist")
 
+local usage = "usage: checklist-burndown.luau [--id=<lua pattern>] <markdown file>... | --check <ledger>"
+if process.args[2] == "--check" then
+	assert(#process.args == 3, usage)
+	local path = process.args[3]
+	print(Checklist.line(path, Checklist.tally(Checklist.ledger(fs.readFileToString(path)))))
+	return
+end
 local idPattern = "[%u%d]+%-[%u%d]+%-%d+"
 local files: { string } = {}
 for index = 2, #process.args do
@@ -15,7 +22,7 @@ for index = 2, #process.args do
 		table.insert(files, argument)
 	end
 end
-assert(#files > 0, "usage: checklist-burndown.luau [--id=<lua pattern>] <markdown file>...")
+assert(#files > 0, usage)
 local all: { Checklist.Row } = {}
 for _, path in files do
 	local rows = Checklist.rows(fs.readFileToString(path), idPattern)
