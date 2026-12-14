@@ -72,6 +72,16 @@ return function(suite: Verify.Harness)
 			expect(output:find("Supervisor", 1, true)):toBe(nil)
 			expect(compose("/local/inbox"):match("^Next\n  (.-) %->")):toBe("message: review the last run")
 			expect(compose("missing"):find("Next\n  Supervisor unknown", 1, true)):toBe(1)
+			expect(output:find("Dispatch", 1, true)):toBe(nil)
+			local mode = "solo"
+			host.mode = function()
+				return assert(if mode == "" then nil else mode, "invalid dispatch-mode")
+			end
+			expect(compose(nil):find("\nBroken\n  none\nDispatch\n  mode solo\nReports\n", 1, true) ~= nil):toBe(true)
+			expect(compose(nil):find("Next\n  P-02 source-pass", 1, true)):toBe(1)
+			mode = ""
+			expect(compose(nil):find("Next\n  Dispatch unknown", 1, true)):toBe(1)
+			host.mode = nil
 			files["ACCEPTANCE.md"] = header .. passed
 			expect(compose(nil):find("Next\n  idle", 1, true)):toBe(1)
 			files["ACCEPTANCE.md"] = header .. "| P-01 | Walk | 3 steps | walk | pass: source |"

@@ -38,6 +38,7 @@ target templates/product/tools/agentic.policy
 target templates/product/tools/check.luau
 target tools/check-comments.luau
 target templates/product/tools/burndown.luau
+target templates/product/tools/land.luau
 target templates/product/tools/lanes.luau
 target templates/product/tools/seat.luau
 target tools/checklist-burndown.luau

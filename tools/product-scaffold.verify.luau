@@ -55,6 +55,13 @@ return function(suite: Verify.Harness)
 		end
 		expect(files["STATE.md"]:find("](STRATEGY.md)", 1, true) ~= nil):toBe(true)
 		expect(files["OPERATOR.md"]:find("/blob/v9.9.9/docs/api.md#operator-brief", 1, true) ~= nil):toBe(true)
+		for _, name in { "OPERATOR", "STATE" } do
+			expect(files[name .. ".md"]:find("/blob/v9.9.9/docs/quality-loop.md#solo-mode)", 1, true) ~= nil):toBe(true)
+		end
+		expect(files["STATE.md"]:find("Implementation: [solo, hands or delegated]", 1, true) ~= nil):toBe(true)
+		expect(files["STATE.md"]:find("`lute run tools/lanes.luau mode`", 1, true) ~= nil):toBe(true)
+		expect(policy:find("\ntarget tools/land.luau\n", 1, true) ~= nil):toBe(true)
+		expect(files["tools/lanes.luau"]:find('defaultMode = "solo"', 1, true) ~= nil):toBe(true)
 		expect(files["pkg.luau"]:find('rev = "v9.9.9"', 1, true) ~= nil):toBe(true)
 		expect(files[".config.luau"]:find("./.lpm/execute@v9.9.9", 1, true) ~= nil):toBe(true)
 		expect(files["rokit.toml"]:find(fs.readFileToString("rokit.toml"), 1, true)):toBe(1)
@@ -67,7 +74,8 @@ return function(suite: Verify.Harness)
 	local lute = tostring(process.execPath())
 	local tool = packageRoot .. "/tools/scaffold-product.luau"
 	local function product(body: (string, (...string) -> string) -> ())
-		Temporary.run(Temporary.root(), "product", function(repo)
+		Temporary.run(Temporary.root(), "product", function(home)
+			local repo = home .. "/repo"
 			local listed = process.run({ lute, "pkg", "publish", "--list" })
 			assert(listed.ok, listed.stderr)
 			for path in listed.stdout:gmatch("[^\r\n]+") do
@@ -88,20 +96,23 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end
+	local function install(repo: string, run: (...string) -> string)
+		local verify = Packages.directory("verify")
+		run("cp", "-R", tostring(process.cwd()) .. "/" .. verify, verify)
+		local entry = '%s = { name = "%s", sourceKind = "path", source = "%s", installPath = "" }'
+		fs.writeStringToFile(
+			repo .. "/pkg.lock.luau",
+			("return { packages = { %s, %s } }\n"):format(
+				entry:format("execute", "execute", packageRoot),
+				entry:format("verify", "verify", verify)
+			)
+		)
+		run(lute, "run", packageRoot .. "/tools/package-skills.luau")
+	end
 
 	test.it("checks the packaged scaffold, rejects source violations and runs product specs", function()
 		product(function(repo, run)
-			local verify = Packages.directory("verify")
-			run("cp", "-R", tostring(process.cwd()) .. "/" .. verify, verify)
-			local entry = '%s = { name = "%s", sourceKind = "path", source = "%s", installPath = "" }'
-			fs.writeStringToFile(
-				repo .. "/pkg.lock.luau",
-				("return { packages = { %s, %s } }\n"):format(
-					entry:format("execute", "execute", packageRoot),
-					entry:format("verify", "verify", verify)
-				)
-			)
-			run(lute, "run", packageRoot .. "/tools/package-skills.luau")
+			install(repo, run)
 			run("git", "add", ".")
 			local check = "tools/check.luau"
 			expect(run(lute, "run", check):find("cold-context", 1, true) ~= nil):toBe(true)
@@ -139,6 +150,102 @@ end
 			reject("tools/probe.verify.luau", spec, "probe case")
 			fs.writeStringToFile(repo .. "/tools/probe.verify.luau", (spec:gsub("toBe%(2%)", "toBe(1)")))
 			expect(run(lute, "run", check):find("probe case", 1, true) ~= nil):toBe(true)
+		end)
+	end)
+
+	test.it("works briefs in solo mode and lands only a change that passes the product check", function()
+		product(function(repo, run)
+			local home = assert(repo:match("^(.*)/repo$"))
+			local origin, trees, state = home .. "/origin", repo .. "-worktrees", repo .. "/.ops/lanes/"
+			install(repo, run)
+			fs.createDirectory(home .. "/bin")
+			fs.writeStringToFile(
+				home .. "/bin/lute",
+				('#!/bin/sh\nif [ "$1" = pkg ]; then exec cp -R "%s/.lpm" .lpm; fi\nexec "%s" "$@"\n'):format(
+					repo,
+					lute
+				)
+			)
+			run("chmod", "+x", home .. "/bin/lute")
+			local function command(cwd: string, ...: string): process.ProcessResult
+				return process.run({ ... }, { cwd = cwd, env = { PATH = home .. "/bin:" .. (process.env.PATH or "") } })
+			end
+			local function git(cwd: string, ...: string): string
+				local result = command(cwd, "git", ...)
+				assert(result.ok, result.stdout .. result.stderr)
+				return (result.stdout:gsub("%s+$", ""))
+			end
+			local function tool(name: string, ...: string): string
+				local result = command(repo, "lute", "run", "tools/" .. name .. ".luau", ...)
+				assert(result.ok, result.stdout .. result.stderr)
+				return result.stdout
+			end
+			git(repo, "config", "user.name", "voidmeld")
+			git(repo, "config", "user.email", "158495725+voidmeld@users.noreply.github.com")
+			git(repo, "config", "commit.gpgSign", "false")
+			git(repo, "config", "core.excludesFile", "/dev/null")
+			git(repo, "add", ".")
+			git(repo, "commit", "-qm", "scaffold")
+			git(home, "init", "-q", "--bare", "-b", "main", origin)
+			git(repo, "remote", "add", "origin", origin)
+			git(repo, "push", "-q", "-u", "origin", "main")
+
+			expect(tool("lanes", "mode")):toBe("solo\n")
+			local delegated = command(repo, "lute", "run", "tools/lanes.luau", "mode", "delegated")
+			expect(delegated.ok):toBe(false)
+			expect(delegated.stderr:find("delegated mode needs a secondary harness", 1, true) ~= nil):toBe(true)
+			expect(delegated.stderr:find("lute run tools/lanes.luau mode delegated", 1, true) ~= nil):toBe(true)
+			expect(tool("lanes", "mode", "solo")):toBe("solo\n")
+			expect(tool("seat"):find("\nDispatch\n  mode solo\n", 1, true) ~= nil):toBe(true)
+
+			local function work(lane: string, path: string, source: string): (string, string)
+				fs.createDirectory(state .. "queue", { makeParents = true })
+				local brief = state .. "queue/" .. lane .. ".txt"
+				fs.writeStringToFile(brief, "workbench: no\ncap: 30m\nmodel: heavy\nChange " .. path .. ".\n")
+				tool("lanes", "admit", brief)
+				expect(tool("lanes", "status"):find(lane .. "\tqueued\t", 1, true) ~= nil):toBe(true)
+				expect(tool("lanes", "claim", lane)):toBe("CLAIMED " .. lane .. "\n")
+				local tree = trees .. "/" .. lane
+				expect(git(tree, "rev-parse", "HEAD")):toBe(git(repo, "rev-parse", "main"))
+				expect(git(tree, "branch", "--show-current")):toBe("lane/" .. lane)
+				expect(fs.exists(tree .. "/" .. packageRoot .. "/tools/lib/landing.luau")):toBe(true)
+				fs.writeStringToFile(tree .. "/" .. path, source)
+				git(tree, "add", ".")
+				git(tree, "commit", "-qm", "Change " .. path)
+				local commit = git(tree, "rev-parse", "HEAD")
+				expect(tool("land", "enqueue", lane):match("^QUEUED %d+%-" .. lane .. "%.txt\n$") ~= nil):toBe(true)
+				for _ = 1, 300 do
+					tool("lanes", "tick")
+					local results = if fs.exists(state .. "land-queue/results")
+						then fs.readFileToString(state .. "land-queue/results")
+						else ""
+					local line = ("\n" .. results):match("\n[^\t\n]*%-" .. lane .. "\t([^\n]+)")
+					if line then
+						return commit, line
+					end
+					tool("lanes", "wait", "--block", "--timeout", "2")
+				end
+				error("no landing result for " .. lane, 0)
+			end
+
+			local landed, result = work("alpha", "tools/note.luau", '--!strict\n\nreturn { note = "alpha" }\n')
+			expect(result):toBe("LANDED alpha " .. landed)
+			expect(git(origin, "rev-parse", "main")):toBe(landed)
+			expect(git(repo, "rev-parse", "HEAD")):toBe(landed)
+			expect(fs.exists(repo .. "/tools/note.luau")):toBe(true)
+			expect(fs.exists(trees .. "/alpha")):toBe(false)
+			expect(git(repo, "branch", "--list", "lane/alpha")):toBe("")
+			expect(tool("lanes", "wait"):find("LANDED alpha " .. landed, 1, true) ~= nil):toBe(true)
+
+			local refused, failure = work("beta", "tools/bad.luau", "--!strict\n\nreturn     1\n")
+			expect(failure:find("FAIL beta", 1, true)):toBe(1)
+			expect(failure:find("Diff in tools/bad.luau", 1, true) ~= nil):toBe(true)
+			expect(failure:find("rerun lute run tools/check.luau", 1, true) ~= nil):toBe(true)
+			expect(git(origin, "rev-parse", "main")):toBe(landed)
+			expect(git(repo, "rev-parse", "HEAD")):toBe(landed)
+			expect(git(trees .. "/beta", "rev-parse", "HEAD")):toBe(refused)
+			expect(fs.exists(state .. "doing/beta.txt")):toBe(true)
+			expect(tool("seat"):find("then lute run tools/land.luau enqueue beta", 1, true) ~= nil):toBe(true)
 		end)
 	end)
 

@@ -3,6 +3,12 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.48.0
+
+- A scaffolded product runs solo mode as shipped. `lute run tools/lanes.luau` takes every lane action, and the new `tools/land.luau` lands a claimed lane only when `lute run tools/check.luau` passes on it.
+- `policy.defaultMode` names the dispatch mode of a queue with no recorded setting. The product kit commits `solo` and refuses `mode delegated` until a secondary harness is declared.
+- The product seat prints the dispatch mode. STATE.md records the implementation policy, and OPERATOR.md and STATE.md link the solo loop.
+
 ## 0.47.2
 
 - Scaffold `tools/agentic.policy` for product repos and run the agentic standard check from `lute run tools/check.luau`. A new product passes after the documented install steps.
