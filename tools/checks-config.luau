@@ -3,7 +3,6 @@
 local Policy = require("./checks-policy")
 local Repository = require("@verify/src/checks/repository")
 local Clone = require("@verify/src/checks/clean-clone")
-local Comments = require("@verify/src/checks/comments")
 local Manifest = require("@verify/src/checks/manifest")
 local Provenance = require("@verify/src/checks/provenance")
 local Surface = require("@verify/src/checks/surface")
@@ -12,11 +11,9 @@ local config: {
 	boundary: Repository.Boundary,
 	leakage: Repository.Scan,
 	provenance: Provenance.Config,
-	comments: Comments.Config,
 	manifest: Manifest.Config,
 	publicSurface: Surface.Config,
 	cleanClone: Clone.Config,
-	noAny: Repository.Selection,
 	specStyle: Repository.Selection,
 } =
 	{
@@ -66,11 +63,6 @@ local config: {
 			scriptExceptions = {},
 			forbiddenSuffixes = { ".py" },
 			justifiedSuffixes = { ".sh" },
-		},
-		comments = {
-			selection = { untracked = true, suffixes = { ".luau", ".lua" } },
-			allowed = { "^%-%-![%a]+", "^%-%-%s*lute%-lint%-", "^%-%-#%s*selene" },
-			licenseFragments = { "Copyright", "Permission is hereby granted" },
 		},
 		manifest = {
 			path = "tools/test-manifest.luau",
@@ -148,7 +140,6 @@ local config: {
 			command = { "lute", "run", "tools/gate.luau", "--tier", "fast" },
 			requiredPaths = { "pkg.lock.luau" },
 		},
-		noAny = { untracked = true, exclude = { ["pkg.lock.luau"] = true } },
 		specStyle = { untracked = true },
 	}
 

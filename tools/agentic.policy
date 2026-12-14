@@ -31,6 +31,11 @@ target docs/VALIDATE.md
 target docs/api.md
 target docs/OPERATING.md
 target ACCEPTANCE.template.md
+target templates/product/config.luau
+target templates/product/lint.config.luau
+target templates/product/stylua.toml
+target templates/product/tools/check.luau
+target tools/check-comments.luau
 target templates/product/tools/burndown.luau
 target templates/product/tools/lanes.luau
 target templates/product/tools/seat.luau

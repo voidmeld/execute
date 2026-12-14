@@ -1,6 +1,7 @@
 --!strict
 
 local Bdd = require("@verify/src/bdd")
+local Packages = require("./lib/packages")
 local Scaffold = require("./lib/product-scaffold")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
@@ -20,6 +21,29 @@ return function(suite: Verify.Harness)
 			expect(files[name .. ".md"] ~= nil):toBe(true)
 		end
 		expect(files["AGENTS.md"]:find("lute run tools/seat.luau", 1, true) ~= nil):toBe(true)
+		expect(files["AGENTS.md"]:find("lute run tools/check.luau", 1, true) ~= nil):toBe(true)
+		local verify = Packages.directory("verify")
+		expect(files[".config.luau"]:find(verify, 1, true) ~= nil):toBe(true)
+		for _, setting in { 'languageMode = "strict"', "typeErrors = true", "lintErrors = true" } do
+			expect(files[".config.luau"]:find(setting, 1, true) ~= nil):toBe(true)
+		end
+		local settings = {
+			'indent_type = "Tabs"',
+			"column_width = 120",
+			'quote_style = "AutoPreferDouble"',
+			'call_parentheses = "Input"',
+			'collapse_simple_statement = "Never"',
+			"[sort_requires]\nenabled = true",
+		}
+		for _, setting in settings do
+			expect(files["stylua.toml"]:find(setting, 1, true) ~= nil):toBe(true)
+		end
+		local rules = verify .. "/src/checks/lint-rules/"
+		for _, entry in fs.listDirectory(rules) do
+			if entry.name:match("%.luau$") then
+				expect(files["lint.config.luau"]:find(rules .. entry.name, 1, true) ~= nil):toBe(true)
+			end
+		end
 		expect(files["STATE.md"]:find("](STRATEGY.md)", 1, true) ~= nil):toBe(true)
 		expect(files["OPERATOR.md"]:find("/blob/v9.9.9/docs/api.md#operator-brief", 1, true) ~= nil):toBe(true)
 		expect(files["pkg.luau"]:find('rev = "v9.9.9"', 1, true) ~= nil):toBe(true)
@@ -30,10 +54,11 @@ return function(suite: Verify.Harness)
 		expect(pcall(Scaffold.plan, "main", fs.readFileToString)):toBe(false)
 	end)
 
-	test.it("runs the packaged scaffold, burn-down, seat and report reader in a fresh checkout", function()
+	local packageRoot = ".lpm/execute@v9.9.9"
+	local lute = tostring(process.execPath())
+	local tool = packageRoot .. "/tools/scaffold-product.luau"
+	local function product(body: (string, (...string) -> string) -> ())
 		Temporary.run(Temporary.root(), "product", function(repo)
-			local packageRoot = ".lpm/execute@v9.9.9"
-			local lute = tostring(process.execPath())
 			local listed = process.run({ lute, "pkg", "publish", "--list" })
 			assert(listed.ok, listed.stderr)
 			for path in listed.stdout:gmatch("[^\r\n]+") do
@@ -48,12 +73,57 @@ return function(suite: Verify.Harness)
 				assert(result.ok, result.stdout .. result.stderr)
 				return result.stdout
 			end
-			local tool = packageRoot .. "/tools/scaffold-product.luau"
 			run(lute, "run", tool, ".")
+			run("git", "init", "-b", "main")
+			body(repo, run)
+			return true
+		end)
+	end
+
+	test.it("checks the packaged scaffold, rejects source violations and runs product specs", function()
+		product(function(repo, run)
+			local verify = Packages.directory("verify")
+			run("cp", "-R", tostring(process.cwd()) .. "/" .. verify, verify)
+			run("git", "add", ".")
+			local check = "tools/check.luau"
+			run(lute, "run", check)
+			local function reject(path: string, source: string, message: string)
+				fs.writeStringToFile(repo .. "/" .. path, source)
+				local result = process.run({ lute, "run", check }, { cwd = repo })
+				local output = result.stdout .. result.stderr
+				assert(not result.ok and output:find(message, 1, true), output)
+				fs.remove(repo .. "/" .. path)
+			end
+			reject("probe.luau", "--!strict\n-- explanation\nreturn 1\n", "prohibited comment")
+			reject("probe.luau", "--!strict\nreturn 1 :: number\n", "type casts are forbidden")
+			reject("probe.lua", "return 1\n", "requires --!strict")
+			reject("probe.luau", "--!strict\nlocal n: any = 1\nreturn n\n", "explicit any is forbidden")
+			reject("probe.luau", "--!strict\nreturn     1\n", "stylua")
+			reject("probe.luau", "--!strict\nreturn _G\n", "global_table_usage")
+			reject("probe.luau", "--!strict\nlocal n: number = true\nreturn n\n", "TypeError")
+			local spec = [[--!strict
+
+local Bdd = require("@verify/src/bdd")
+local Verify = require("@verify/src/core")
+
+return function(suite: Verify.Harness)
+	local test = Bdd.create(suite)
+	test.it("probe case", function()
+		test.expect(1):toBe(2)
+	end)
+end
+]]
+			reject("tools/probe.verify.luau", spec, "probe case")
+			fs.writeStringToFile(repo .. "/tools/probe.verify.luau", (spec:gsub("toBe%(2%)", "toBe(1)")))
+			expect(run(lute, "run", check):find("probe case", 1, true) ~= nil):toBe(true)
+		end)
+	end)
+
+	test.it("runs the packaged scaffold, burn-down, seat and report reader in a fresh checkout", function()
+		product(function(repo, run)
 			fs.writeStringToFile(repo .. "/BACKLOG.md", "keep")
 			expect(run(lute, "run", tool, "."):find("kept BACKLOG.md", 1, true) ~= nil):toBe(true)
 			expect(fs.readFileToString(repo .. "/BACKLOG.md")):toBe("keep")
-			run("git", "init", "-b", "main")
 			run(
 				"git",
 				"-c",
@@ -98,7 +168,6 @@ return function(suite: Verify.Harness)
 			expect(seat():match("^Next\n  (.-) %->")):toBe("gamma: no worktree")
 			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", "")
 			expect(process.run({ lute, "run", "tools/burndown.luau" }, { cwd = repo }).ok):toBe(false)
-			return true
 		end)
 	end)
 end

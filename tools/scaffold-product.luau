@@ -30,4 +30,5 @@ for _, path in kept do
 end
 print("In the product root, fill the brackets and run rokit install, lute setup and lute pkg install --vendor.")
 print("Run lute run .lpm/execute@" .. rev .. "/tools/package-skills.luau")
+print("In a Git checkout, run lute run tools/check.luau")
 print("With origin/main fetched, run lute run tools/burndown.luau and lute run tools/seat.luau")
