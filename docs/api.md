@@ -116,13 +116,15 @@ The landing rebases the lane onto the fetched `origin/main`, installs its packag
 When the check passes it pushes to `origin`, fast-forwards the primary checkout and removes the lane worktree and branch.
 The landed lane's brief stays in `.ops/lanes/landing`.
 When the check fails it pushes nothing. The lane keeps its commit, worktree and claim.
-`tick`, `status`, `wait` and the seat then print `FAIL <lane>` with the check output, its log path and the rerun command.
+`tick`, `wait` and the seat then print the failure for that lane: the check output, its log path and the rerun command.
 Fix the lane in its worktree, pass the check there and enqueue it again.
 
 Set the trunk, slots, caps and harnesses in `tools/lanes.luau`, and the check, timeout and release command in `tools/land.luau`.
-A release reason is recorded with the landing; the generated command still only advances the trunk.
+The generated landing only advances the trunk, with or without a release reason.
+To publish, return the product's release command from `config` when a reason is given.
 
 - [ ] For a product whose `tools/lanes.luau` accepts only `status`, `read` and `wait`, move the Execute pin and alias to this revision and repeat the install steps.
+  Update the pinned tools path in `tools/check.luau` and the pinned guide links in AGENTS.md, STATE.md and OPERATOR.md.
   Replace `tools/lanes.luau` with the scratch scaffold's file, keeping the product's own slots, caps, trunk and harnesses, and copy `tools/land.luau`.
   In `tools/seat.luau`, add the `mode` reader and the `retry` move from the scratch file.
   Add `target tools/land.luau` to `tools/agentic.policy`, and copy the landing link from the scratch “Take the seat” row into AGENTS.md.
