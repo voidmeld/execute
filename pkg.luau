@@ -24,6 +24,7 @@ return {
 			"/adapters/**",
 			"/docs/quality-loop.md",
 			"/docs/api.md",
+			"/docs/ecosystem.md",
 			"/extensions/**",
 			"/tools/check-comments.luau",
 			"/tools/check-no-any.luau",
