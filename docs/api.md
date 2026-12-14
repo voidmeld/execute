@@ -6,7 +6,7 @@ exported member and type.
 
 | Task | Reference |
 | --- | --- |
-| Start a product repo and check live evidence | [Product kit](#product-kit) |
+| Start a product repo, work it in solo mode and check live evidence | [Product kit](#product-kit) |
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
 | Publish a Roblox place version, check an Open Cloud key's scopes first, or read a data store entry | [Open Cloud](#open-cloud) |
@@ -33,13 +33,14 @@ lute pkg install --vendor
 lute run .lpm/execute@<rev>/tools/package-skills.luau
 lute run tools/check.luau
 lute run tools/burndown.luau
+lute run tools/lanes.luau mode
 ```
 
 The [planner](../tools/lib/product-scaffold.luau) combines the root templates and [product files](../templates/product).
 It creates missing files and reports every existing path it leaves alone. For an existing product repo, generate into a scratch directory first.
 Merge the documents, commands, tool pins, aliases, ignore rules and pull request template by hand.
 Commit the lock and skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
-Once the checkout has a fetched trunk, run `lute run tools/seat.luau`.
+Once the checkout has a fetched trunk, run `lute run tools/seat.luau`. The last command prints `solo`: see [solo mode in a product](#solo-mode-in-a-product).
 
 Fill in AGENTS.md, STRATEGY.md, STATE.md, OPERATOR.md, BACKLOG.md and FEATURES.md.
 Record reserved decisions in OWNER.md. Set the product's checks, grants and release route before operating.
@@ -83,19 +84,64 @@ Run `lute run .lpm/execute@<rev>/tools/checklist-burndown.luau --check ACCEPTANC
 The [general command](../tools/checklist-burndown.luau) still accepts `[--id=<pattern>] <file>...` for ordinary checklists.
 That form counts status labels without validating evidence. Both forms count `source-pass` separately.
 
+### Solo mode in a product
+
+A scaffolded product works briefs through the [solo loop](quality-loop.md#solo-mode) with no further wiring.
+The generated [lanes command](../templates/product/tools/lanes.luau) passes every [lane action](#dispatching-capped-lanes) to `lane-operations`.
+The generated [landing command](../templates/product/tools/land.luau) is its [reviewed landing](#reviewed-landings-on-a-posix-host).
+Both share `.ops/lanes` in the primary checkout, the `lane/` branch prefix and worktrees under `<checkout>-worktrees`.
+Run them from the primary checkout on `main`, with `main` pushed to `origin` and the lock and skill pointers committed.
+
+```sh
+lute run tools/lanes.luau mode
+lute run tools/lanes.luau admit .ops/lanes/queue/<lane>.txt
+lute run tools/lanes.luau claim <lane>
+lute run tools/land.luau enqueue <lane> ["release reason"]
+lute run tools/lanes.luau tick
+lute run tools/lanes.luau wait
+```
+
+The lanes policy sets `defaultMode = "solo"`, so a new checkout starts in solo mode and `mode` prints it.
+`mode hands` or `mode solo` records a choice in the ignored state directory, which then overrides the default on that host.
+`mode delegated` fails until `tools/lanes.luau` declares a secondary harness, and the refusal names that step.
+Record the chosen mode on the Implementation line of STATE.md.
+
+Write each brief to `.ops/lanes/queue/<lane>.txt`. Its first line is `workbench: yes` or `workbench: no`.
+Add a `cap:` line, a `model:` line and the assignment; `admit` prints the rule a brief breaks.
+`claim` creates the lane worktree on `lane/<lane>` from `main` and runs `lute pkg install --vendor --locked` there.
+Commit the change in that worktree and pass `lute run tools/check.luau` before `land enqueue`.
+
+Each `tick` starts one landing for the queued lanes and records the result of the last one.
+The landing rebases the lane onto the fetched `origin/main`, installs its packages and runs `lute run tools/check.luau` in the lane worktree.
+When the check passes it pushes to `origin`, fast-forwards the primary checkout and removes the lane worktree and branch.
+The landed lane's brief stays in `.ops/lanes/landing`.
+When the check fails it pushes nothing. The lane keeps its commit, worktree and claim.
+`tick`, `status`, `wait` and the seat then print `FAIL <lane>` with the check output, its log path and the rerun command.
+Fix the lane in its worktree, pass the check there and enqueue it again.
+
+Set the trunk, slots, caps and harnesses in `tools/lanes.luau`, and the check, timeout and release command in `tools/land.luau`.
+A release reason is recorded with the landing; the generated command still only advances the trunk.
+
+- [ ] For a product whose `tools/lanes.luau` accepts only `status`, `read` and `wait`, move the Execute pin and alias to this revision and repeat the install steps.
+  Replace `tools/lanes.luau` with the scratch scaffold's file, keeping the product's own slots, caps, trunk and harnesses, and copy `tools/land.luau`.
+  In `tools/seat.luau`, add the `mode` reader and the `retry` move from the scratch file.
+  Add `target tools/land.luau` to `tools/agentic.policy`, and copy the landing link from the scratch “Take the seat” row into AGENTS.md.
+  Copy the Implementation paragraph into STATE.md and the solo loop sentence into OPERATOR.md from the scratch documents.
+  Commit, push `main` to `origin` and run `lute run tools/check.luau`, then `lute run tools/lanes.luau mode`, which prints `solo`.
+  Land the next change with `admit`, `claim`, `land enqueue` and `tick` instead of a direct push.
+
 ### Product seat
 
 Run the [seat](../templates/product/tools/seat.luau) from a Git checkout with a fetched trunk.
-Set the trunk in that file if it differs from `origin/main`. The [lanes example](../templates/product/tools/lanes.luau) shares `.ops/lanes` in the primary checkout and uses the `lane/` prefix.
-Run `lute run tools/lanes.luau status`, `read <lane>` or `wait`. Reading a report acknowledges that version.
-Configure [lane operations and reviewed landings](#reviewed-landings-on-a-posix-host) before enabling dispatch or landing.
+Set the trunk in that file if it differs from `origin/main`. It prints the dispatch mode first, under `Dispatch`.
+Run `lute run tools/lanes.luau status`, `read <lane>` or `wait` between reviews. Reading a report acknowledges that version.
 
 Set `PRODUCT_SUPERVISOR_INBOX` to an absolute or primary-checkout-relative path, or leave it unset.
 Keep one pending supervisor message per nonblank line. Treat messages as data and clear them at the source after review.
 The seat never edits the inbox or acknowledges reports.
 
 [Seat.sources](../tools/lib/product-seat.luau) takes the lane configuration, injected brief host, report store and file reader, and optional inbox path.
-It builds [operator brief](#operator-brief) sources for each invocation.
+It builds [operator brief](#operator-brief) sources for each invocation. A host that supplies `mode()` gets a leading `Dispatch` source naming the mode it returns.
 Unread reports and broken sources take priority. Ordinary moves follow landing, lane, supervisor and acceptance order.
 Restore unreadable inputs and rerun the seat. Add product-specific [process checks](#operator-process) as the product CEO configures the workbench.
 
@@ -1207,7 +1253,8 @@ prompt from the claimed brief alone. Its first line is `model: <the tier's model
 the skill, brief, worktree and branch, the assigned resource or headless, each brief line whose name is in `headers`,
 `never` followed by the host's optional `neverAddition`, the report path and the report summary.
 
-Use `mode` or `lane-operations.dispatchMode(stateDirectory)` to read the persistent dispatch setting. A new queue defaults to `delegated`.
+Use `mode` or `lane-operations.dispatchMode(stateDirectory, default)` to read the persistent dispatch setting.
+A queue with no recorded setting uses `policy.defaultMode`, a committed `solo`, `hands` or `delegated`. Without one it defaults to `delegated`.
 With direct claims configured, `mode solo` keeps tick maintenance and landing active while
 reserving eligible work for the operator. Claim independent briefs, start bounded background
 operations, and return to each result before releasing its claim. Existing workers retain

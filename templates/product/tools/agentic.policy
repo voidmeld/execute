@@ -22,5 +22,6 @@ target STRATEGY.md
 target tools/agentic.policy
 target tools/burndown.luau
 target tools/check.luau
+target tools/land.luau
 target tools/lanes.luau
 target tools/seat.luau

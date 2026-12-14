@@ -31,6 +31,7 @@ type Exhaustion = { marker: string, untilTime: number, previous: number, lastExh
 export type Memory = { availableBytes: number, swapFraction: number, hold: string? }
 export type Policy = {
 	stateDir: string,
+	defaultMode: string?,
 	resource: string,
 	resourceKeys: ((body: string) -> { string })?,
 	slots: () -> number,
@@ -699,12 +700,8 @@ local function slotHolders(active: { [string]: boolean }): string
 	return if #names == 0 then "requested slots exceed pool capacity" else "slots held by " .. table.concat(names, ", ")
 end
 
-function Queue.dispatchMode(root: string): string
-	local value = Files.readFile(root .. "/dispatch-mode")
-	if not value then
-		return "delegated"
-	end
-	local mode = value:match("^%s*(%a+)%s*$")
+function Queue.dispatchMode(root: string, default: string?): string
+	local mode = (Files.readFile(root .. "/dispatch-mode") or default or "delegated"):match("^%s*(%a+)%s*$")
 	assert(
 		mode == "solo" or mode == "hands" or mode == "delegated",
 		"invalid dispatch-mode: set mode solo, hands or delegated"
@@ -776,7 +773,7 @@ local function cycle(
 	claim: string?
 )
 	local tick = action == "tick"
-	local mode = Queue.dispatchMode(root)
+	local mode = Queue.dispatchMode(root, policy.defaultMode)
 	local solo = mode == "solo" or mode == "hands"
 	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
 	local backlog: { [string]: boolean }? = nil
@@ -1798,7 +1795,7 @@ function Queue.run(
 	)
 	local root = repo .. "/" .. policy.stateDir
 	if action == "mode" and not target then
-		deps.print(Queue.dispatchMode(root))
+		deps.print(Queue.dispatchMode(root, policy.defaultMode))
 		return
 	end
 	if action == "wait" then

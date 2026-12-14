@@ -9,6 +9,7 @@ export type Host = {
 	brief: Brief.Host,
 	reports: Reports.Store,
 	read: (path: string) -> string,
+	mode: (() -> string)?,
 }
 
 local Seat = {}
@@ -67,6 +68,15 @@ function Seat.sources(lanes: Brief.Lanes, host: Host, inbox: string?): { Brief.S
 			end,
 		},
 	}
+	local mode = host.mode
+	if mode then
+		table.insert(sources, 1, {
+			name = "Dispatch",
+			read = function(): { Brief.Item }
+				return { { text = "mode " .. mode() } }
+			end,
+		})
+	end
 	if inbox then
 		table.insert(sources, {
 			name = "Supervisor",

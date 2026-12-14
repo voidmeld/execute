@@ -25,7 +25,7 @@ local lanes: Brief.Lanes = {
 		continue = "check the worker and worktree for {lane} before resuming",
 		review = "lute run tools/lanes.luau read {lane}, then review the proof",
 		stop = "review {lane} against its cap and brief",
-		retry = "inspect the failure for {lane} and repeat its checks before requeueing",
+		retry = "fix {lane} in its worktree, pass lute run tools/check.luau there, then lute run tools/land.luau enqueue {lane}",
 		restack = "check the base of {lane} against the trunk and rerun its checks after restacking",
 		claim = "check ownership of {lane} and locate its brief",
 		landing = "compare the landing log of {lane} with the trunk before recovery",
@@ -44,6 +44,9 @@ local sources = Seat.sources(lanes, {
 	reports = Reports.store(lanes.repo .. "/" .. policy.stateDir),
 	read = function(path)
 		return fs.readFileToString(if path:sub(1, 1) == "/" then path else lanes.repo .. "/" .. path)
+	end,
+	mode = function()
+		return Ops.dispatchMode(lanes.repo .. "/" .. policy.stateDir, policy.defaultMode)
 	end,
 }, inbox)
 print(Brief.compose(sources, "check BACKLOG.md and use the live product against the references in STATE.md", 8))

@@ -16,7 +16,7 @@ local routes = table.concat({
 	"",
 	"| Task | Search from the root | Owner |",
 	"| --- | --- | --- |",
-	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau) |",
+	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
 	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner decisions](OWNER.md), [feature map](FEATURES.md) |",
 	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Acceptance ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
 	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](docs/api.md#product-kit) |",
@@ -42,6 +42,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 			:gsub("%[operator command%]", seat)
 			:gsub("%[state file path%]", "[STATE.md](STATE.md)")
 			:gsub("%[repository checklist path%]", "[OWNER.md](OWNER.md)")
+			:gsub("`lanes ", "`lute run tools/lanes.luau ")
 		if name == "OPERATOR" then
 			text = text:gsub("%[command%]", seat)
 		end
@@ -59,6 +60,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 			"tools/check.luau",
 			"tools/burndown.luau",
 			"tools/lanes.luau",
+			"tools/land.luau",
 			"tools/seat.luau",
 		}
 	do

@@ -37,4 +37,6 @@ Check finish-before-start at dispatch, mission allocation, daily release share a
 > [failure ladder](docs/quality-loop.md#failures), and land or delete one stale branch or held brief. Report to the owner only what is live, what is broken and what
 > only they can do.
 
+Work each brief in the dispatch mode the [state file](STATE.template.md) records. The [solo loop](docs/quality-loop.md#solo-mode) owns the steps the operator takes itself.
+
 Between reviews run `lanes wait`. Without the tools, compare reports, follow-up requests and landing results against the copy retained from the previous review. Print the differences and retain the observed copy before returning. Repeat the comparison after a short sleep while unchanged. See [Velocity](docs/quality-loop.md#velocity) for the watched paths.
