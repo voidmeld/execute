@@ -3,6 +3,12 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.47.0
+
+- Scaffold a product repo for Roblox experiences with shared operating documents, pinned tools, a lanes example and an acceptance ledger.
+- Check live scenario, checkpoint frame and motion clip citations before counting a ledger pass. Checklist totals now separate `source-pass`.
+- Seat the product CEO from unread reports, landings, lanes, owner decisions, an optional supervisor inbox and the ledger.
+
 ## 0.46.1
 
 - `lanes continue` prints `QUEUED continuation for <lane>` after reading the saved request back, and fails when nothing was recorded.

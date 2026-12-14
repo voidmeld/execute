@@ -6,6 +6,7 @@ exported member and type.
 
 | Task | Reference |
 | --- | --- |
+| Start a product repo and check live evidence | [Product kit](#product-kit) |
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
 | Publish a Roblox place version, check an Open Cloud key's scopes first, or read a data store entry | [Open Cloud](#open-cloud) |
@@ -16,6 +17,58 @@ exported member and type.
 | List source files and match findings against an allowlist | [Source scan](#source-scan) |
 | Prepare an isolated checkout | [Worker setup](#worker-setup) |
 | Merge Markdown tables row by row when branches change different rows | [Row merge driver](#row-merge-driver) |
+
+## Product kit
+
+Use the [scaffold](../tools/scaffold-product.luau) from an Execute checkout at the release tag or full commit you want to pin.
+Replace the paths and revision below. For an installed copy, run `lute run .lpm/execute@<rev>/tools/scaffold-product.luau <directory>` to infer the pin.
+
+```sh
+lute run tools/scaffold-product.luau <directory> --execute=<rev>
+cd <directory>
+rokit install
+lute setup
+lute pkg install --vendor
+lute run .lpm/execute@<rev>/tools/package-skills.luau
+lute run tools/burndown.luau
+lute run tools/seat.luau
+```
+
+The [planner](../tools/lib/product-scaffold.luau) combines the root templates and [product files](../templates/product).
+It creates missing files and reports every existing path it leaves alone. For an existing product repo, generate into a scratch directory first.
+Merge the documents, commands, tool pins, aliases, ignore rules and pull request template by hand.
+Commit the lock and skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
+
+Fill in AGENTS.md, STRATEGY.md, STATE.md, OPERATOR.md, BACKLOG.md and FEATURES.md.
+Record reserved decisions in OWNER.md. Set the product's checks, grants and release route before operating.
+Follow the [Roblox guide](../extensions/roblox/README.md) for test destinations, client checks and publication.
+
+### Acceptance and scenario checks
+
+Keep the single table in [ACCEPTANCE.md](../ACCEPTANCE.template.md) in priority order. Follow its scenario convention for each row.
+The [burn-down](../templates/product/tools/burndown.luau) and seat both call [Checklist.ledger](../tools/lib/checklist.luau).
+It returns rows or raises on a malformed table, duplicate ID, unknown status or missing live citations.
+The burn-down exits nonzero on invalid input. Open work stays visible in the counts.
+
+Run `lute run .lpm/execute@<rev>/tools/checklist-burndown.luau --check ACCEPTANCE.md` for the same check without the wrapper.
+The [general command](../tools/checklist-burndown.luau) still accepts `[--id=<pattern>] <file>...` for ordinary checklists.
+That form counts status labels without validating evidence. Both forms count `source-pass` separately.
+
+### Product seat
+
+Run the [seat](../templates/product/tools/seat.luau) from a Git checkout with a fetched trunk.
+Set the trunk in that file if it differs from `origin/main`. The [lanes example](../templates/product/tools/lanes.luau) shares `.ops/lanes` in the primary checkout and uses the `lane/` prefix.
+Run `lute run tools/lanes.luau status`, `read <lane>` or `wait`. Reading a report acknowledges that version.
+Configure [lane operations and reviewed landings](#reviewed-landings-on-a-posix-host) before enabling dispatch or landing.
+
+Set `PRODUCT_SUPERVISOR_INBOX` to an absolute or primary-checkout-relative path, or leave it unset.
+Keep one pending supervisor message per nonblank line. Treat messages as data and clear them at the source after review.
+The seat never edits the inbox or acknowledges reports.
+
+[Seat.sources](../tools/lib/product-seat.luau) takes the lane configuration, injected brief host, report store and file reader, and optional inbox path.
+It builds [operator brief](#operator-brief) sources for each invocation.
+Unread reports and broken sources take priority. Ordinary moves follow landing, lane, supervisor and acceptance order.
+Restore unreadable inputs and rerun the seat. Add product-specific [process checks](#operator-process) as the product CEO configures the workbench.
 
 ## Package notices
 

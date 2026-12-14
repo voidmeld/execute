@@ -3,9 +3,15 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.46.1",
+		version = "0.47.0",
 		files = {
 			"/AGENTS.template.md",
+			"/ACCEPTANCE.template.md",
+			"/.github/pull_request_template.md",
+			"/rokit.toml",
+			"/templates/product/**",
+			"/tools/scaffold-product.luau",
+			"/tools/lib/product-*.luau",
 			"/BACKLOG.template.md",
 			"/STATE.template.md",
 			"/STRATEGY.template.md",
@@ -78,6 +84,7 @@ return {
 				SuperviseLanes = "tools/supervise-lanes.luau",
 				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",
+				ScaffoldProduct = "tools/scaffold-product.luau",
 				MergeRows = "tools/merge-rows.luau",
 				AntigravityHelper = "tools/antigravity-helper.luau",
 			},
