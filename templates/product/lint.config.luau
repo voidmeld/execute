@@ -3,7 +3,7 @@
 return {
 	lute = {
 		lint = {
-			ignores = { "pkg.lock.luau" },
+			ignores = { "pkg.lock.luau", ".lpm/**", ".lute/**" },
 			globals = {},
 			rulepaths = {
 				".lpm/verify@<verify>/src/checks/lint-rules/global_table_usage.luau",

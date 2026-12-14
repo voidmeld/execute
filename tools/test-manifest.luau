@@ -36,6 +36,7 @@ return table.freeze({
 	"tools/ops-storage.verify.luau",
 	"tools/package-notices.verify.luau",
 	"tools/package-skills.verify.luau",
+	"tools/product-lint.verify.luau",
 	"tools/product-scaffold.verify.luau",
 	"tools/product-seat.verify.luau",
 	"tools/promotion.lute.verify.luau",

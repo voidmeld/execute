@@ -56,6 +56,10 @@ The generated package lock is exempt from source formatting and strict typing.
 
 [StyLua](../templates/product/stylua.toml) checks tabs, width 120, `AutoPreferDouble`, input call parentheses,
 no statement collapsing and sorted requires. [Lute lint](../templates/product/lint.config.luau) loads Verify's pinned rules.
+
+The product check reads literal aliases and requires for direct dependencies and development pins. Each needs an alias to its installed directory, an import in maintained code and explicit registration of every rule under `src/checks/lint-rules/` or `checks/lint-rules/` in `lint.config.luau`. Review the rules before adding their paths. Configure the scope and adapter exclusions for each rule in the product. Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`.
+
+For an existing corpus, use [product-lint](../tools/lib/product-lint.luau) to compare count maps keyed by relative path and category. `compare(current, committed)` returns increases and reductions, including removed paths. Reject any increase before writing. Record reductions in the same change and compare the candidate limits with the merge base so a raised allowance cannot hide a regression.
 The [Luau configuration](../templates/product/config.luau) enables strict mode, type errors and lint errors.
 After `luau-lsp analyze`, each `*.verify.luau` module must register cases on the supplied Verify harness and every case must pass.
 A new checkout can run the check before it has specs. Fix the reported failure and rerun `lute run tools/check.luau`.
