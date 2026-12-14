@@ -31,6 +31,10 @@ before choosing an approach. Every review and QA lane reads its section of
 [reviewer's-eye checklist path] by default. The owner's recorded taste and feedback
 in [location] take precedence over the shelf and checklist.
 
+## Ecosystem libraries
+
+Stay thin over the [ecosystem libraries](https://github.com/voidmeld/execute/blob/main/docs/ecosystem.md) and fix friction upstream. A Compose design places content by semantic asset ID; Generate makes and delivers it.
+
 ## Hard rules
 
 - Before every push to `main`, run `<fast guardrail command>` on the commit you plan to push, with a clean worktree. If it fails, fix the problem and rerun the check on the new commit.
