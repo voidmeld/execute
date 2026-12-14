@@ -58,8 +58,19 @@ The [Luau configuration](../templates/product/config.luau) enables strict mode, 
 After `luau-lsp analyze`, each `*.verify.luau` module must register cases on the supplied Verify harness and every case must pass.
 A new checkout can run the check before it has specs. Fix the reported failure and rerun `lute run tools/check.luau`.
 
-- [ ] For existing products, merge the two package pins and aliases, strict settings, `stylua.toml`, `lint.config.luau` and `tools/check.luau` from the scratch scaffold.
+The check also runs [check-agentic](../tools/check-agentic.luau) on the generated [agentic policy](../templates/product/tools/agentic.policy), so any finding under the [agentic standard](AGENTIC-STANDARD.md) fails it.
+The policy names AGENTS.md as the root and a 4,096-byte budget. It lists the scaffolded operating documents and pull request template as `doc` and the four package skill pointers as `skill`.
+Each operating document and generated command is a `target`, routed from the “Where things are” table the scaffold adds to AGENTS.md.
+A new product passes once the package-skills step has written the pointers. Bracketed placeholders pass the audit, and the product still fills them before operating.
+List each Markdown file the product adds within reach of the root as `doc`, each auto-loaded adapter file as `cold` and each new skill pointer as `skill`.
+Add a `target` and a table row for each new owner. When the filled root exceeds the budget, move detail to a linked owner.
+
+- [ ] For existing products, merge the two package pins and aliases, strict settings, `stylua.toml`, `lint.config.luau`, `tools/agentic.policy` and `tools/check.luau` from the scratch scaffold.
   Keep product-specific checks and grants. Run the install steps above and require `lute run tools/check.luau` in AGENTS.md and CI before landing.
+- [ ] For a product whose `tools/check.luau` has no `check-agentic` line, move the Execute pin and alias to this revision and repeat the install steps.
+  Copy `tools/agentic.policy` from the scratch scaffold. In `tools/check.luau`, update the pinned tools path and add the `check-agentic.luau` line after `check-no-any.luau`.
+  Replace the “Product CEO” section of AGENTS.md with the scratch “Where things are” table. Begin each dated STATE.md direction entry with `Owner:`.
+  Add the product's own documents, auto-loaded files and skills to the policy as described above. Fix each finding until the check passes.
 
 ### Acceptance and scenario checks
 

@@ -3,6 +3,11 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.47.2
+
+- Scaffold `tools/agentic.policy` for product repos and run the agentic standard check from `lute run tools/check.luau`. A new product passes after the documented install steps.
+- The generated AGENTS.md routes each task through a “Where things are” table. STATE.md direction entries name the owner so a dated entry passes.
+
 ## 0.47.1
 
 - Scaffold `lute run tools/check.luau` for product repos. It enforces strict Luau, comment and type rules, StyLua formatting, Verify lint rules, type analysis and product specs.

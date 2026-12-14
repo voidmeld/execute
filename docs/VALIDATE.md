@@ -30,7 +30,7 @@ pull request. A changed specification must run through Verify.
 | Area | Implementation | Check |
 | --- | --- | --- |
 | Product kit | [scaffold](../tools/scaffold-product.luau), [planner](../tools/lib/product-scaffold.luau), [seat](../tools/lib/product-seat.luau), [lanes](../templates/product/tools/lanes.luau), [seat command](../templates/product/tools/seat.luau) | [scaffold and command spec](../tools/product-scaffold.verify.luau), [seat spec](../tools/product-seat.verify.luau) |
-| Product checks | [command](../templates/product/tools/check.luau), [format](../templates/product/stylua.toml), [lint](../templates/product/lint.config.luau), [configuration](../templates/product/config.luau), [comments](../tools/check-comments.luau) | [product check spec](../tools/product-scaffold.verify.luau) |
+| Product checks | [command](../templates/product/tools/check.luau), [agentic policy](../templates/product/tools/agentic.policy), [format](../templates/product/stylua.toml), [lint](../templates/product/lint.config.luau), [configuration](../templates/product/config.luau), [comments](../tools/check-comments.luau) | [product check spec](../tools/product-scaffold.verify.luau) |
 | Acceptance | [ledger](../ACCEPTANCE.template.md), [checklist](../tools/lib/checklist.luau), [command](../tools/checklist-burndown.luau), [burn-down](../templates/product/tools/burndown.luau) | [checklist spec](../tools/checklist.verify.luau) |
 | call-scanner | [module](../extensions/luau/call-scanner.luau) | [spec](../extensions/luau/call-scanner.verify.luau) |
 | config-source | [module](../extensions/luau/config-source.luau) | [spec](../extensions/luau/config-source.verify.luau) |

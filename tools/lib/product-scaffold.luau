@@ -10,6 +10,18 @@ local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
 local verify = "v0.11.0"
 local seat = "lute run tools/seat.luau"
+local routes = table.concat({
+	"",
+	"## Where things are",
+	"",
+	"| Task | Search from the root | Owner |",
+	"| --- | --- | --- |",
+	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau) |",
+	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner decisions](OWNER.md), [feature map](FEATURES.md) |",
+	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Acceptance ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
+	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](docs/api.md#product-kit) |",
+	"",
+}, "\n")
 
 function Scaffold.plan(rev: string, read: (string) -> string): { File }
 	assert(
@@ -22,7 +34,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 	end
 	local base = "https://github.com/voidmeld/execute/blob/" .. rev .. "/"
 	for _, name in documents do
-		local text = read(name .. ".template.md")
+		local text = (read(name .. ".template.md") .. (if name == "AGENTS" then routes else ""))
 			:gsub("%.template%.md%)", ".md)")
 			:gsub("%]%(%s*docs/", "](" .. base .. "docs/")
 			:gsub("<operator command>", seat)
@@ -30,9 +42,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 			:gsub("%[operator command%]", seat)
 			:gsub("%[state file path%]", "[STATE.md](STATE.md)")
 			:gsub("%[repository checklist path%]", "[OWNER.md](OWNER.md)")
-		if name == "AGENTS" then
-			text ..= "\n## Product CEO\n\nRead [strategy](STRATEGY.md) and [operator handoff](OPERATOR.md). " .. "Use the [backlog](BACKLOG.md), [feature map](FEATURES.md) and [acceptance ledger](ACCEPTANCE.md).\n" .. "See the [product kit](" .. base .. "docs/api.md#product-kit) for setup.\n"
-		elseif name == "OPERATOR" then
+		if name == "OPERATOR" then
 			text = text:gsub("%[command%]", seat)
 		end
 		add(name .. ".md", text)
@@ -45,6 +55,7 @@ function Scaffold.plan(rev: string, read: (string) -> string): { File }
 			"OWNER.md",
 			"stylua.toml",
 			"lint.config.luau",
+			"tools/agentic.policy",
 			"tools/check.luau",
 			"tools/burndown.luau",
 			"tools/lanes.luau",
