@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.51.0",
+		version = "0.52.0",
 		files = {
 			"/AGENTS.template.md",
 			"/ACCEPTANCE.template.md",
@@ -24,7 +24,6 @@ return {
 			"/adapters/**",
 			"/docs/quality-loop.md",
 			"/docs/api.md",
-			"/docs/ecosystem.md",
 			"/extensions/**",
 			"/tools/check-comments.luau",
 			"/tools/check-no-any.luau",
