@@ -7,6 +7,7 @@ exported member and type.
 | Task | Reference |
 | --- | --- |
 | Start a product repo, work it in solo mode and check live evidence | [Product kit](#product-kit) |
+| Check a feature map against the acceptance ledger, or split the ledger across files | [Feature map](#feature-map) |
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
 | Publish a Roblox place version, check an Open Cloud key's scopes first, or read a data store entry | [Open Cloud](#open-cloud) |
@@ -60,6 +61,7 @@ After `luau-lsp analyze`, each `*.verify.luau` module must register cases on the
 A new checkout can run the check before it has specs. Fix the reported failure and rerun `lute run tools/check.luau`.
 
 The check also runs [check-agentic](../tools/check-agentic.luau) on the generated [agentic policy](../templates/product/tools/agentic.policy), so any finding under the [agentic standard](AGENTIC-STANDARD.md) fails it.
+It then runs the [feature check](#feature-map) on the acceptance ledger and the feature map.
 The policy names AGENTS.md as the root and a 4,096-byte budget. It lists the scaffolded operating documents and pull request template as `doc` and the four package skill pointers as `skill`.
 Each operating document and generated command is a `target`, routed from the “Where things are” table the scaffold adds to AGENTS.md.
 A new product passes once the package-skills step has written the pointers. Bracketed placeholders pass the audit, and the product still fills them before operating.
@@ -75,14 +77,66 @@ Add a `target` and a table row for each new owner. When the filled root exceeds 
 
 ### Acceptance and scenario checks
 
-Keep the single table in [ACCEPTANCE.md](../ACCEPTANCE.template.md) in priority order. Follow its scenario convention for each row.
+Keep the rows of [ACCEPTANCE.md](../ACCEPTANCE.template.md) in priority order, in one table or split across linked files.
+Follow its scenario convention for each row.
 The [burn-down](../templates/product/tools/burndown.luau) and seat both call [Checklist.ledger](../tools/lib/checklist.luau).
 It returns rows or raises on a malformed table, duplicate ID, unknown status or missing live citations.
 The burn-down exits nonzero on invalid input. Open work stays visible in the counts.
 
+`Checklist.ledger(text)` reads the one table in `text`. It never follows a link in a file that holds a table.
+Pass `{ path, text, read }` instead to allow an index: when `text` holds no table, each local Markdown link names a ledger file.
+`read(path)` returns that file's text or nil. The files are read in link order, each with its own table.
+The same rules cover the whole set, and an ID may appear once across all files.
+Each row carries its `file` and `line`, and every failure starts with the file and line of the fault.
+A link that does not resolve, or that names a file with no table, fails at the line of the link.
+`Checklist.lines(label, rows)` returns one count line per ledger file and then the total. One table gives the total alone.
+[Checklist-host](../tools/lib/checklist-host.luau) reads the files. Its `burndown(ledger, rerun)` prints those lines and returns 0.
+On a failure it prints the fault and the rerun command and returns 1.
+
 Run `lute run .lpm/execute@<rev>/tools/checklist-burndown.luau --check ACCEPTANCE.md` for the same check without the wrapper.
 The [general command](../tools/checklist-burndown.luau) still accepts `[--id=<pattern>] <file>...` for ordinary checklists.
 That form counts status labels without validating evidence. Both forms count `source-pass` separately.
+
+Lanes that change different rows of one table already merge cleanly under the [row merge driver](#row-merge-driver).
+Register it and mark the ledger `merge=rows` when concurrent edits are the only concern.
+Split the ledger when one file is too long to review or its pillars have separate owners, and mark each ledger file the same way.
+
+- [ ] For a product whose `tools/burndown.luau` calls `Checklist.ledger` itself, move the Execute pin and alias to this revision and repeat the install steps.
+  Replace `tools/burndown.luau` with the scratch scaffold's file. The seat reads a split ledger with no change.
+  To split, follow the Rows section of the scratch ACCEPTANCE.md and list each ledger file as `doc` in `tools/agentic.policy`.
+  Then run `lute run tools/burndown.luau` and `lute run tools/check.luau`.
+
+### Feature map
+
+Keep [FEATURES.md](../FEATURES.template.md) as the index, with one row per user-facing feature under its pillar.
+A long pillar moves to `features/<pillar>.md`, linked from the index and listed as `doc` in `tools/agentic.policy`.
+The generated check runs [check-features](../tools/check-features.luau) on the ledger, the index and that directory.
+
+```sh
+lute run .lpm/execute@<rev>/tools/check-features.luau ACCEPTANCE.md FEATURES.md features/
+```
+
+The command reads every table whose header has an `Acceptance rows` column. It ignores other tables and extra columns.
+It fails when a ledger ID appears in no feature row or a row cites an ID the ledger does not define.
+It also fails when a link in a row, or a `Main source` entry, does not resolve.
+Write `Main source` entries as paths from the repository root, separated by commas. Backticks and a `:line` suffix are optional.
+Links resolve from their own file. `none` and unfilled bracket placeholders are skipped, so a new scaffold passes.
+A row whose `Covering check` is empty, `none`, a placeholder or begins `new:` is counted as without a scenario and does not fail.
+Each finding prints as file, line and fact, followed by the count line and the rerun command.
+An argument ending in `/` adds the `.md` files of that directory in name order, and the directory may be absent.
+A [split ledger](#acceptance-and-scenario-checks) is followed from its index.
+
+Match a product's own headers with `--acceptance=<header>`, `--check=<header>` and one `--path=<header>` per path column.
+Header names ignore case. `--id=<lua pattern>` matches other ledger IDs in the first cell of a ledger row and in each citation.
+`Checklist.featureMap(ledgers, files, exists, columns)` is the pure check and `Checklist.featureLine(label, map)` formats its count line.
+`checklist-host.featureMap(root, ledger, paths, columns)` reads the files under `root` and returns the same result.
+
+- [ ] For an existing product, move the Execute pin and alias to this revision and repeat the install steps.
+  In `tools/check.luau`, update the pinned tools path and add the `check-features.luau` line after `check-agentic.luau`.
+  Add an `Acceptance rows` column to each feature table and cite every ledger ID, or pass the product's own headers as flags.
+  In `tools/seat.luau`, add the `checklist-host` require and the `features` reader from the scratch file.
+  List each pillar file as `doc` in `tools/agentic.policy`.
+  Run `lute run tools/check.luau` and map each row it names until it passes.
 
 ### Solo mode in a product
 
@@ -144,6 +198,7 @@ The seat never edits the inbox or acknowledges reports.
 
 [Seat.sources](../tools/lib/product-seat.luau) takes the lane configuration, injected brief host, report store and file reader, and optional inbox path.
 It builds [operator brief](#operator-brief) sources for each invocation. A host that supplies `mode()` gets a leading `Dispatch` source naming the mode it returns.
+A host that supplies `features()` gets a closing `Features` source: the feature map count line, then each finding as a broken item.
 Unread reports and broken sources take priority. Ordinary moves follow landing, lane, supervisor and acceptance order.
 Restore unreadable inputs and rerun the seat. Add product-specific [process checks](#operator-process) as the product CEO configures the workbench.
 
@@ -1684,6 +1739,7 @@ returns file, corpus and reporting entry points for the same source host.
 `tools/merge-rows.luau` is a Git merge driver for Markdown tables whose rows are keyed by the first cell,
 such as the checklist tables that `checklist-burndown` counts. Without it, Git conflicts whenever two branches
 change neighbouring rows. With it, each side's edit to a different row merges, and the table keeps one row per key.
+The acceptance ledger is such a table: mark `ACCEPTANCE.md`, and each file of a split ledger, in `.gitattributes`.
 
 Register it where Git runs the merge, and mark the table files. Run it from a directory where `lute` resolves.
 

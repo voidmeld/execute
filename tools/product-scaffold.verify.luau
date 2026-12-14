@@ -29,6 +29,9 @@ return function(suite: Verify.Harness)
 		local check = files["tools/check.luau"]
 		expect(check:find('tools = ".lpm/execute@v9.9.9/tools/"', 1, true) ~= nil):toBe(true)
 		expect(check:find('tools .. "check-agentic.luau", "tools/agentic.policy" }', 1, true) ~= nil):toBe(true)
+		expect(
+			check:find('tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" }', 1, true) ~= nil
+		):toBe(true)
 		expect(files["AGENTS.md"]:find("lute run tools/seat.luau", 1, true) ~= nil):toBe(true)
 		expect(files["AGENTS.md"]:find("lute run tools/check.luau", 1, true) ~= nil):toBe(true)
 		local verify = Packages.directory("verify")
@@ -61,6 +64,12 @@ return function(suite: Verify.Harness)
 		expect(files["STATE.md"]:find("Implementation: [solo, hands or delegated]", 1, true) ~= nil):toBe(true)
 		expect(files["STATE.md"]:find("`lute run tools/lanes.luau mode`", 1, true) ~= nil):toBe(true)
 		expect(policy:find("\ntarget tools/land.luau\n", 1, true) ~= nil):toBe(true)
+		local features = files["FEATURES.md"]
+		expect(features:find("| Main source | Acceptance rows | Covering check |", 1, true) ~= nil):toBe(true)
+		expect(features:find("| P-01 |", 1, true) ~= nil):toBe(true)
+		expect(features:find("](ACCEPTANCE.md)", 1, true) ~= nil):toBe(true)
+		expect(features:find("/blob/v9.9.9/docs/api.md#feature-map)", 1, true) ~= nil):toBe(true)
+		expect(files["ACCEPTANCE.md"]:find("Priority then runs in link order", 1, true) ~= nil):toBe(true)
 		expect(files["tools/lanes.luau"]:find('defaultMode = "solo"', 1, true) ~= nil):toBe(true)
 		expect(files["pkg.luau"]:find('rev = "v9.9.9"', 1, true) ~= nil):toBe(true)
 		expect(files[".config.luau"]:find("./.lpm/execute@v9.9.9", 1, true) ~= nil):toBe(true)
@@ -115,7 +124,9 @@ return function(suite: Verify.Harness)
 			install(repo, run)
 			run("git", "add", ".")
 			local check = "tools/check.luau"
-			expect(run(lute, "run", check):find("cold-context", 1, true) ~= nil):toBe(true)
+			local clean = run(lute, "run", check)
+			expect(clean:find("cold-context", 1, true) ~= nil):toBe(true)
+			expect(clean:find("feature map: 1 features, without scenario 1, findings 0", 1, true) ~= nil):toBe(true)
 			local function reject(path: string, source: string, message: string)
 				fs.writeStringToFile(repo .. "/" .. path, source)
 				local result = process.run({ lute, "run", check }, { cwd = repo })
@@ -126,6 +137,33 @@ return function(suite: Verify.Harness)
 			local backlog = fs.readFileToString(repo .. "/BACKLOG.md")
 			reject("BACKLOG.md", backlog .. "\nSee the [missing guide](MISSING.md).\n", "broken-link MISSING.md")
 			fs.writeStringToFile(repo .. "/BACKLOG.md", backlog)
+			local ledger = fs.readFileToString(repo .. "/ACCEPTANCE.md")
+			local map = fs.readFileToString(repo .. "/FEATURES.md")
+			local grown = ledger .. "| P-02 | Jump | 1 m | new: jump | unmeasured |\n"
+			local _, rows = grown:gsub("\n", "\n")
+			reject("ACCEPTANCE.md", grown, ("ACCEPTANCE.md:%d: P-02 appears in no feature row"):format(rows))
+			reject("ACCEPTANCE.md", grown, "tools/check-features.luau ACCEPTANCE.md FEATURES.md features/")
+			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", grown)
+			local pillar =
+				"# Play\n\n| Feature | Main source | Acceptance rows | Covering check |\n| --- | --- | --- | --- |\n"
+			fs.createDirectory(repo .. "/features")
+			reject(
+				"features/play.md",
+				pillar .. "| Jump | `src/jump.luau` | P-02, P-03 | none |\n",
+				"P-03, which the ledger"
+			)
+			reject(
+				"features/play.md",
+				pillar .. "| Jump | `src/jump.luau` | P-02 | none |\n",
+				"src/jump.luau, which does not"
+			)
+			fs.writeStringToFile(repo .. "/features/play.md", pillar .. "| Jump | `tools/check.luau` | P-02 | none |\n")
+			fs.writeStringToFile(repo .. "/FEATURES.md", map .. "\nSee the [play pillar](features/play.md).\n")
+			local policy = fs.readFileToString(repo .. "/tools/agentic.policy")
+			fs.writeStringToFile(repo .. "/tools/agentic.policy", policy .. "doc features/play.md\n")
+			expect(
+				run(lute, "run", check):find("feature map: 2 features, without scenario 2, findings 0", 1, true) ~= nil
+			):toBe(true)
 			local state = fs.readFileToString(repo .. "/STATE.md")
 			fs.writeStringToFile(repo .. "/STATE.md", (state:gsub("%(%[date%]%)", "(2026-01-02)")))
 			reject("probe.luau", "--!strict\n-- explanation\nreturn 1\n", "prohibited comment")
@@ -296,6 +334,37 @@ end
 			expect(seat():match("^Next\n  (.-) %->")):toBe("beta: its landing process is gone")
 			fs.remove(state .. "land-queue/1-beta.running")
 			expect(seat():match("^Next\n  (.-) %->")):toBe("gamma: no worktree")
+			expect(seat():find("\nFeatures\n  feature map: 1 features, without scenario 1, findings 0", 1, true) ~= nil):toBe(
+				true
+			)
+			local header, rows = fs.readFileToString(repo .. "/ACCEPTANCE.md"):match("^(.-)(| ID |.*)$")
+			fs.createDirectory(repo .. "/acceptance")
+			fs.writeStringToFile(repo .. "/acceptance/play.md", assert(rows))
+			local more = rows:gsub("P%-01", "Q-01")
+			fs.writeStringToFile(repo .. "/acceptance/rest.md", more)
+			local index = assert(header) .. "- [Play](acceptance/play.md)\n- [Rest](acceptance/rest.md)\n"
+			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", index)
+			local split = run(lute, "run", "tools/burndown.luau")
+			expect(split):toBe(
+				"acceptance/play.md: 1 rows, pass 0, source-pass 0, partial 0, fail 0, unmeasured 1, without scenario 1\n"
+					.. "acceptance/rest.md: 1 rows, pass 0, source-pass 0, partial 0, fail 0, unmeasured 1, without scenario 1\n"
+					.. "ACCEPTANCE.md: 2 rows, pass 0, source-pass 0, partial 0, fail 0, unmeasured 2, without scenario 2\n"
+			)
+			expect(run(lute, "run", packageRoot .. "/tools/checklist-burndown.luau", "--check", "ACCEPTANCE.md")):toBe(
+				split
+			)
+			fs.remove(state .. "doing/gamma.txt")
+			expect(seat():match("^Next\n  (.-) %->")):toBe("acceptance/rest.md:3: Q-01 appears in no feature row")
+			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", index .. "- [Gone](acceptance/gone.md)\n")
+			local gone = process.run({ lute, "run", "tools/burndown.luau" }, { cwd = repo })
+			expect(gone.ok):toBe(false)
+			expect(
+				gone.stdout:match("^(ACCEPTANCE%.md:%d+: links to acceptance/gone%.md, which does not resolve)\n")
+					~= nil
+			):toBe(true)
+			expect(gone.stdout:find("\nFix the ledger, then rerun: lute run tools/burndown.luau\n", 1, true) ~= nil):toBe(
+				true
+			)
 			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", "")
 			expect(process.run({ lute, "run", "tools/burndown.luau" }, { cwd = repo }).ok):toBe(false)
 		end)

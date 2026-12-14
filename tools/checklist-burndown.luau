@@ -3,13 +3,12 @@
 local fs = require("@std/fs")
 local process = require("@std/process")
 local Checklist = require("./lib/checklist")
+local Host = require("./lib/checklist-host")
 
 local usage = "usage: checklist-burndown.luau [--id=<lua pattern>] <markdown file>... | --check <ledger>"
 if process.args[2] == "--check" then
 	assert(#process.args == 3, usage)
-	local path = process.args[3]
-	print(Checklist.line(path, Checklist.tally(Checklist.ledger(fs.readFileToString(path)))))
-	return
+	process.exit(Host.burndown(process.args[3], "lute run " .. table.concat(process.args, " ")))
 end
 local idPattern = "[%u%d]+%-[%u%d]+%-%d+"
 local files: { string } = {}
