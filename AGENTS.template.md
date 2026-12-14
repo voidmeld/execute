@@ -31,6 +31,23 @@ before choosing an approach. Every review and QA lane reads its section of
 [reviewer's-eye checklist path] by default. The owner's recorded taste and feedback
 in [location] take precedence over the shelf and checklist.
 
+## Ecosystem libraries
+
+Stay thin over the ecosystem libraries. Use a library module where one fits, and fix friction in that library by pull request.
+
+| Library | Owns |
+| --- | --- |
+| Compose | Scenes, ownership and design documents: hierarchy, placement, variants, stages, inputs and runtime rendering |
+| Facet | Interface design on Compose |
+| Play | Reusable game systems |
+| Generate | Asset content end to end: briefs, generation, review, provenance, delivery and readback |
+| Verify | Tests, scenarios and evidence |
+| Execute | The product operating kit |
+
+A Compose design decides what goes where; Generate makes the meshes, textures, materials, clips and audio it places.
+They meet at semantic asset IDs: a design node names one, and a Generate manifest maps it to a delivered asset.
+A design holds no prompts or raw geometry. A brief holds no layout, variant or stage.
+
 ## Hard rules
 
 - Before every push to `main`, run `<fast guardrail command>` on the commit you plan to push, with a clean worktree. If it fails, fix the problem and rerun the check on the new commit.

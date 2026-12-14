@@ -3,6 +3,10 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.51.0
+
+- The adopter `AGENTS.template.md` has an "Ecosystem libraries" section. It names what Compose, Facet, Play, Generate, Verify and Execute each own, and draws the line between a Compose design and Generate: a design decides what goes where, Generate makes the content it places, and the two meet at semantic asset IDs.
+
 ## 0.50.0
 
 - The agentic standard counts skill descriptions per skills folder and charges the budget the largest folder only. No harness loads both `.agents/skills` and `.claude/skills`, so a skill and its pointer were charged twice before. `check-agentic.luau` prints the folder it charged.
