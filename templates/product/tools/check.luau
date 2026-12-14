@@ -12,9 +12,12 @@ end
 
 local function run(argv: { string })
 	local result = execute(argv)
-	assert(result.ok, argv[1] .. " failed\n" .. result.stdout .. result.stderr)
 	if result.stdout ~= "" then
 		print(result.stdout)
+	end
+	if not result.ok then
+		print(result.stderr)
+		error(argv[1] .. " failed", 0)
 	end
 end
 
@@ -29,7 +32,14 @@ local function check()
 		exclude = { ["pkg.lock.luau"] = true },
 	})
 	local format = { "stylua", "--check", "--config-path", "stylua.toml" }
-	local analyze = { "luau-lsp", "analyze", "--platform=standard", "--flag:LuauSolverV2=true", "--ignore=**/.lpm/**" }
+	local analyze = {
+		"luau-lsp",
+		"analyze",
+		"--platform=standard",
+		"--flag:LuauSolverV2=true",
+		"--ignore=**/.lute/**",
+		"--ignore=**/.lpm/**",
+	}
 	for _, path in files do
 		table.insert(format, path)
 		table.insert(analyze, path)
