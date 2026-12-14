@@ -3,6 +3,11 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.46.1
+
+- `lanes continue` prints `QUEUED continuation for <lane>` after reading the saved request back, and fails when nothing was recorded.
+- The tier guide says what 0.46.0 got wrong: tiers map to a harness's large, mid and small current models and stay in step across harnesses. They are not one model at three efforts.
+
 ## 0.46.0
 
 - Hold new helper work for overdue reports. Read them with `lanes read`, and use `lanes wait --block` for the next result.
