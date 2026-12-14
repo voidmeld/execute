@@ -29,7 +29,7 @@ against [target]. [A budget line, if the owner rations usage. Helpers, if any: h
 The owner's standing direction in their words, with dates. Move anything that becomes a rule into its owning
 document and delete it here.
 
-- “[direction]” ([date])
+- Owner: “[direction]” ([date])
 
 ## Limits
 

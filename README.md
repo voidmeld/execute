@@ -18,7 +18,7 @@ only the specified revision to the specified destination.
 
 | Task | Where to go |
 | --- | --- |
-| Set up a product repo for Roblox experiences, check acceptance and seat the product CEO | [Product kit](docs/api.md#product-kit) |
+| Set up a product repo for Roblox experiences, hold it to the agentic standard, check acceptance and seat the product CEO | [Product kit](docs/api.md#product-kit) |
 | Keep an operation improving a product when the owner has nothing queued | [The six-point process](docs/quality-loop.md#process) |
 | Define who the product serves, its mission and the outcomes to judge | [Strategy template](STRATEGY.template.md) |
 | Keep the owner's direction and the process through context compaction, a new session or a handoff | [State](docs/quality-loop.md#state) and [its template](STATE.template.md) |

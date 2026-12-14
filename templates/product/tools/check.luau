@@ -25,6 +25,7 @@ local function check()
 	local tools = ".lpm/execute@<rev>/tools/"
 	run({ "lute", "run", tools .. "check-comments.luau" })
 	run({ "lute", "run", tools .. "check-no-any.luau" })
+	run({ "lute", "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
 
 	local files = Repository.selected({
 		untracked = true,

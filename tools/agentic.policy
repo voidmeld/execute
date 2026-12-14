@@ -34,6 +34,7 @@ target ACCEPTANCE.template.md
 target templates/product/config.luau
 target templates/product/lint.config.luau
 target templates/product/stylua.toml
+target templates/product/tools/agentic.policy
 target templates/product/tools/check.luau
 target tools/check-comments.luau
 target templates/product/tools/burndown.luau

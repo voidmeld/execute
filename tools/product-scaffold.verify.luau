@@ -17,9 +17,18 @@ return function(suite: Verify.Harness)
 			expect(files[file.path]):toBe(nil)
 			files[file.path] = file.text
 		end
+		local policy = files["tools/agentic.policy"]
 		for _, name in { "STATE", "STRATEGY", "OPERATOR", "FEATURES", "OWNER", "BACKLOG", "ACCEPTANCE" } do
 			expect(files[name .. ".md"] ~= nil):toBe(true)
+			expect(policy:find("\ndoc " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
+			expect(policy:find("\ntarget " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
 		end
+		expect(policy:find("\nroot AGENTS.md\n", 1, true) ~= nil):toBe(true)
+		expect(policy:match("^budget %d+\n") ~= nil):toBe(true)
+		expect(files["AGENTS.md"]:find("\n## Where things are\n", 1, true) ~= nil):toBe(true)
+		local check = files["tools/check.luau"]
+		expect(check:find('tools = ".lpm/execute@v9.9.9/tools/"', 1, true) ~= nil):toBe(true)
+		expect(check:find('tools .. "check-agentic.luau", "tools/agentic.policy" }', 1, true) ~= nil):toBe(true)
 		expect(files["AGENTS.md"]:find("lute run tools/seat.luau", 1, true) ~= nil):toBe(true)
 		expect(files["AGENTS.md"]:find("lute run tools/check.luau", 1, true) ~= nil):toBe(true)
 		local verify = Packages.directory("verify")
@@ -84,9 +93,18 @@ return function(suite: Verify.Harness)
 		product(function(repo, run)
 			local verify = Packages.directory("verify")
 			run("cp", "-R", tostring(process.cwd()) .. "/" .. verify, verify)
+			local entry = '%s = { name = "%s", sourceKind = "path", source = "%s", installPath = "" }'
+			fs.writeStringToFile(
+				repo .. "/pkg.lock.luau",
+				("return { packages = { %s, %s } }\n"):format(
+					entry:format("execute", "execute", packageRoot),
+					entry:format("verify", "verify", verify)
+				)
+			)
+			run(lute, "run", packageRoot .. "/tools/package-skills.luau")
 			run("git", "add", ".")
 			local check = "tools/check.luau"
-			run(lute, "run", check)
+			expect(run(lute, "run", check):find("cold-context", 1, true) ~= nil):toBe(true)
 			local function reject(path: string, source: string, message: string)
 				fs.writeStringToFile(repo .. "/" .. path, source)
 				local result = process.run({ lute, "run", check }, { cwd = repo })
@@ -94,6 +112,11 @@ return function(suite: Verify.Harness)
 				assert(not result.ok and output:find(message, 1, true), output)
 				fs.remove(repo .. "/" .. path)
 			end
+			local backlog = fs.readFileToString(repo .. "/BACKLOG.md")
+			reject("BACKLOG.md", backlog .. "\nSee the [missing guide](MISSING.md).\n", "broken-link MISSING.md")
+			fs.writeStringToFile(repo .. "/BACKLOG.md", backlog)
+			local state = fs.readFileToString(repo .. "/STATE.md")
+			fs.writeStringToFile(repo .. "/STATE.md", (state:gsub("%(%[date%]%)", "(2026-01-02)")))
 			reject("probe.luau", "--!strict\n-- explanation\nreturn 1\n", "prohibited comment")
 			reject("probe.luau", "--!strict\nreturn 1 :: number\n", "type casts are forbidden")
 			reject("probe.lua", "return 1\n", "requires --!strict")
