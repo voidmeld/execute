@@ -33,20 +33,7 @@ in [location] take precedence over the shelf and checklist.
 
 ## Ecosystem libraries
 
-Stay thin over the ecosystem libraries. Use a library module where one fits, and fix friction in that library by pull request.
-
-| Library | Owns |
-| --- | --- |
-| Compose | Scenes, ownership and design documents: hierarchy, placement, variants, stages, inputs and runtime rendering |
-| Facet | Interface design on Compose |
-| Play | Reusable game systems |
-| Generate | Asset content end to end: briefs, generation, review, provenance, delivery and readback |
-| Verify | Tests, scenarios and evidence |
-| Execute | The product operating kit |
-
-A Compose design decides what goes where; Generate makes the meshes, textures, materials, clips and audio it places.
-They meet at semantic asset IDs: a design node names one, and a Generate manifest maps it to a delivered asset.
-A design holds no prompts or raw geometry. A brief holds no layout, variant or stage.
+Stay thin over the [ecosystem libraries](https://github.com/voidmeld/execute/blob/main/docs/ecosystem.md) and fix friction upstream. A Compose design places content by semantic asset ID; Generate makes and delivers it.
 
 ## Hard rules
 

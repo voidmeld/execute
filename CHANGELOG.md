@@ -5,7 +5,7 @@ To inspect changes between two tags, run `git log --first-parent --oneline <olde
 
 ## 0.51.0
 
-- The adopter `AGENTS.template.md` has an "Ecosystem libraries" section. It names what Compose, Facet, Play, Generate, Verify and Execute each own, and draws the line between a Compose design and Generate: a design decides what goes where, Generate makes the content it places, and the two meet at semantic asset IDs.
+- The adopter `AGENTS.template.md` has an "Ecosystem libraries" section. It names what Compose, Facet, Play, Generate, Verify and Execute each own, and draws the line between a Compose design and Generate. a design decides what goes where, Generate makes the content it places, and the two meet at semantic asset IDs.
 
 ## 0.50.0
 
