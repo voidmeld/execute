@@ -3,6 +3,11 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.53.0
+
+- The product kit check reads the literal aliases and requires for each direct dependency and development pin. Each pin needs an alias to its installed directory, an import in maintained code, and explicit registration in `lint.config.luau` of every lint rule it ships. Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`. The template lint configuration also ignores `.lpm/**` and `.lute/**`.
+- Adopters can require [product-lint](tools/lib/product-lint.luau) as `@execute/tools/lib/product-lint`. Its `compare(current, committed)` compares count maps keyed by relative path and category and returns increases and reductions, including removed paths, so an existing corpus can reject any increase and record reductions in the same change.
+
 ## 0.52.0
 
 - The library roles move from the general adopter template to the Roblox extension, since Execute serves any software project. `AGENTS.template.md` no longer names any library. The new [Voidmeld ecosystem](extensions/roblox/docs/ECOSYSTEM.md) page presents those libraries as an optional add-on for Roblox products, with the table of what each owns and the boundary between a Compose design and a Generate brief. `docs/ecosystem.md` is removed.
