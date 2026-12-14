@@ -54,7 +54,7 @@ return function(suite: Verify.Harness)
 		expect(pcall(Scaffold.plan, "main", fs.readFileToString)):toBe(false)
 	end)
 
-	local packageRoot = ".lpm/execute@v9.9.9"
+	local packageRoot = ".lpm/execute@" .. string.rep("a", 40)
 	local lute = tostring(process.execPath())
 	local tool = packageRoot .. "/tools/scaffold-product.luau"
 	local function product(body: (string, (...string) -> string) -> ())
