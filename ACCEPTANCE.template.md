@@ -15,9 +15,13 @@ Use a scenario identifier such as `walk`, or `new: walk` until the check exists.
 Record the scenario command in STATE.md. Give it the row ID, revision, fixture and view.
 Run it in the live client on an authorized test destination, first on the trunk and then on the candidate.
 Drive the user action, assert the expected result and print the observed number and threshold.
-Exit nonzero for a miss or missing capture. Retain the inputs, measurements, checkpoint frames and motion clips together for review.
+Exit nonzero for a miss or missing capture.
 
-For a pass, cite the live run and both sets of artifacts from that run with space-free references.
+Keep each live run for review in its own evidence directory, `.ops/evidence/<run>/`, named for the run, such as `r17`.
+Put the checkpoint frames in its `checkpoints/` directory and the motion clips in its `motion/` directory.
+Keep the run's inputs and measurements beside those two directories.
+
+For a pass, cite that run name and both sets of artifacts from the run with space-free references.
 For example, use `pass: live=r17 frames=r17/checkpoints/ clips=r17/motion/`.
 Other statuses can include a note after a colon. Reopen a row when the proof no longer applies.
 Run `lute run tools/burndown.luau` after editing. It checks the citations. A reviewer verifies the artifacts and result.

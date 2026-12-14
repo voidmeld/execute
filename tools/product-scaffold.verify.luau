@@ -23,7 +23,12 @@ return function(suite: Verify.Harness)
 			expect(policy:find("\ndoc " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
 			expect(policy:find("\ntarget " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
 		end
-		expect(policy:find("\nroot AGENTS.md\n", 1, true) ~= nil):toBe(true)
+		expect(policy:find("\nroot AGENTS.md\ncold CLAUDE.md\n", 1, true) ~= nil):toBe(true)
+		expect(files["CLAUDE.md"]):toBe("@AGENTS.md\n")
+		expect(files[".gitignore"]):toBe(".lpm/\n.lute/\n.ops/\n!/.claude/\n/.claude/*\n!/.claude/skills/\n")
+		for _, text in { "`.ops/evidence/<run>/`", "`checkpoints/`", "`motion/`", "cite that run name" } do
+			expect(files["ACCEPTANCE.md"]:find(text, 1, true) ~= nil):toBe(true)
+		end
 		expect(policy:match("^budget %d+\n") ~= nil):toBe(true)
 		expect(files["AGENTS.md"]:find("\n## Where things are\n", 1, true) ~= nil):toBe(true)
 		local check = files["tools/check.luau"]
@@ -125,7 +130,34 @@ return function(suite: Verify.Harness)
 			run("git", "add", ".")
 			local check = "tools/check.luau"
 			local clean = run(lute, "run", check)
-			expect(clean:find("cold-context", 1, true) ~= nil):toBe(true)
+			local charged = 0
+			for _, name in { "execute-operate", "verify" } do
+				local shared = fs.readFileToString(repo .. "/.agents/skills/" .. name .. "/SKILL.md")
+				local pointer = fs.readFileToString(repo .. "/.claude/skills/" .. name .. "/SKILL.md")
+				local description = assert(shared:match("\ndescription: ([^\n]+)\n"))
+				expect(pointer:match("\ndescription: ([^\n]+)\n")):toBe(description)
+				charged += #description
+			end
+			local cold = #fs.readFileToString(repo .. "/AGENTS.md") + #fs.readFileToString(repo .. "/CLAUDE.md")
+			expect(
+				clean:find(
+					("cold-context %d/4096 bytes with .agents/skills descriptions %d\n"):format(cold + charged, charged),
+					1,
+					true
+				) ~= nil
+			):toBe(true)
+			fs.writeStringToFile(repo .. "/global-ignore", ".claude/\n")
+			local function ignored(path: string): boolean
+				local argv =
+					{ "git", "-c", "core.excludesFile=" .. repo .. "/global-ignore", "check-ignore", "-q", path }
+				return process.run(argv, { cwd = repo }).ok
+			end
+			expect(ignored(".claude/skills/verify/SKILL.md")):toBe(false)
+			expect(ignored(".claude/settings.local.json")):toBe(true)
+			expect(run("git", "ls-files", ".claude", "CLAUDE.md")):toBe(
+				".claude/skills/execute-operate/SKILL.md\n.claude/skills/verify/SKILL.md\nCLAUDE.md\n"
+			)
+			fs.remove(repo .. "/global-ignore")
 			expect(clean:find("feature map: 1 features, without scenario 1, findings 0", 1, true) ~= nil):toBe(true)
 			local function reject(path: string, source: string, message: string)
 				fs.writeStringToFile(repo .. "/" .. path, source)

@@ -40,7 +40,7 @@ lute run tools/lanes.luau mode
 The [planner](../tools/lib/product-scaffold.luau) combines the root templates and [product files](../templates/product).
 It creates missing files and reports every existing path it leaves alone. For an existing product repo, generate into a scratch directory first.
 Merge the documents, commands, tool pins, aliases, ignore rules and pull request template by hand.
-Commit the lock and skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
+Commit the lock, `CLAUDE.md` and the skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
 Once the checkout has a fetched trunk, run `lute run tools/seat.luau`. The last command prints `solo`: see [solo mode in a product](#solo-mode-in-a-product).
 
 Fill in AGENTS.md, STRATEGY.md, STATE.md, OPERATOR.md, BACKLOG.md and FEATURES.md.
@@ -62,7 +62,8 @@ A new checkout can run the check before it has specs. Fix the reported failure a
 
 The check also runs [check-agentic](../tools/check-agentic.luau) on the generated [agentic policy](../templates/product/tools/agentic.policy), so any finding under the [agentic standard](AGENTIC-STANDARD.md) fails it.
 It then runs the [feature check](#feature-map) on the acceptance ledger and the feature map.
-The policy names AGENTS.md as the root and a 4,096-byte budget. It lists the scaffolded operating documents and pull request template as `doc` and the four package skill pointers as `skill`.
+The policy names AGENTS.md as the root and a 4,096-byte budget. It lists `CLAUDE.md` as `cold`, the scaffolded operating documents and pull request template as `doc` and the four package skill pointers as `skill`.
+The pointers sit in two skills folders, and the budget is charged the larger folder only: see the [agent harness layout](#agent-harness-layout).
 Each operating document and generated command is a `target`, routed from the “Where things are” table the scaffold adds to AGENTS.md.
 A new product passes once the package-skills step has written the pointers. Bracketed placeholders pass the audit, and the product still fills them before operating.
 List each Markdown file the product adds within reach of the root as `doc`, each auto-loaded adapter file as `cold` and each new skill pointer as `skill`.
@@ -92,6 +93,11 @@ A link that does not resolve, or that names a file with no table, fails at the l
 `Checklist.lines(label, rows)` returns one count line per ledger file and then the total. One table gives the total alone.
 [Checklist-host](../tools/lib/checklist-host.luau) reads the files. Its `burndown(ledger, rerun)` prints those lines and returns 0.
 On a failure it prints the fault and the rerun command and returns 1.
+
+The ledger names the evidence directory. A live run `<run>` is kept under `.ops/evidence/<run>/`: frames in `checkpoints/`, clips in `motion/`, inputs and measurements beside them.
+A `pass:` citation uses that run name for `live=` and as the prefix of `frames=` and `clips=`.
+The generated `.gitignore` ignores `.ops/`, so a run stays on the host that recorded it and is not committed.
+The burn-down checks the form of a citation. It does not open the directory.
 
 Run `lute run .lpm/execute@<rev>/tools/checklist-burndown.luau --check ACCEPTANCE.md` for the same check without the wrapper.
 The [general command](../tools/checklist-burndown.luau) still accepts `[--id=<pattern>] <file>...` for ordinary checklists.
@@ -168,7 +174,9 @@ Commit the change in that worktree and pass `lute run tools/check.luau` before `
 Each `tick` starts one landing for the queued lanes and records the result of the last one.
 The landing rebases the lane onto the fetched `origin/main`, installs its packages and runs `lute run tools/check.luau` in the lane worktree.
 When the check passes it pushes to `origin`, fast-forwards the primary checkout and removes the lane worktree and branch.
-The landed lane's brief stays in `.ops/lanes/landing`.
+The landed lane's brief stays in `.ops/lanes/landing`, and no command clears that directory.
+Once `tick` or `wait` has printed `LANDED <lane>`, that brief is only a record: delete `.ops/lanes/landing/<lane>.txt` by hand.
+Leave the brief of a lane that is still queued or landing, because a failed landing moves it back to `.ops/lanes/doing`.
 When the check fails it pushes nothing. The lane keeps its commit, worktree and claim.
 `tick`, `wait` and the seat then print the failure for that lane: the check output, its log path and the rerun command.
 Fix the lane in its worktree, pass the check there and enqueue it again.
@@ -185,6 +193,47 @@ To publish, return the product's release command from `config` when a reason is 
   Copy the Implementation paragraph into STATE.md and the solo loop sentence into OPERATOR.md from the scratch documents.
   Commit, push `main` to `origin` and run `lute run tools/check.luau`, then `lute run tools/lanes.luau mode`, which prints `solo`.
   Land the next change with `admit`, `claim`, `land enqueue` and `tick` instead of a direct push.
+
+### Agent harness layout
+
+The scaffold serves Codex, Claude Code and Antigravity from one set of instructions and one set of skills.
+AGENTS.md is the single source of instructions, and Codex and Antigravity load it.
+Claude Code loads `CLAUDE.md`, which the scaffold writes as the one line `@AGENTS.md` to import the same file.
+Put a Claude-only instruction on a line below that import, and every shared rule in AGENTS.md.
+
+A skill lives in `.agents/skills/<name>/SKILL.md`, where Codex and Antigravity discover it.
+Claude Code discovers skills only in `.claude/skills/`, so `.claude/skills/<name>/SKILL.md` is a small pointer to the real skill.
+The [package skills](#package-skills) step writes both files for each installed package.
+For a skill the product writes itself, copy the shape of [Execute's own pointer](../.claude/skills/execute-operate/SKILL.md) and list both files as `skill`.
+
+The generated `.gitignore` ends with three lines. They commit `.claude/skills/` and ignore the rest of `.claude/`, even on a host whose global ignore file lists `.claude/`.
+
+```gitignore
+!/.claude/
+/.claude/*
+!/.claude/skills/
+```
+
+The generated policy counts `CLAUDE.md` as `cold`. A harness discovers skills in one of the two folders, so the [standard](AGENTIC-STANDARD.md) charges the budget the larger folder's descriptions only.
+A new scaffold prints the folder it charged:
+
+```text
+cold-context 3593/4096 bytes with .agents/skills descriptions 153
+```
+
+- [ ] For a product on the kit at `v0.49.0`, set `rev` to `v0.50.0` for `execute` and to `v0.15.0` for `verify` in `pkg.luau`.
+  In `.config.luau`, set the aliases to `./.lpm/execute@v0.50.0` and `./.lpm/verify@v0.15.0`.
+  In `lint.config.luau`, change `.lpm/verify@v0.11.0/` to `.lpm/verify@v0.15.0/` in all five rule paths.
+  In `tools/check.luau`, change the tools path to `.lpm/execute@v0.50.0/tools/`.
+  Change `/blob/v0.49.0/` to `/blob/v0.50.0/` in the pinned guide links of AGENTS.md, STATE.md, OPERATOR.md and FEATURES.md.
+  Run `lute pkg install --vendor`, then `lute run .lpm/execute@v0.50.0/tools/package-skills.luau`.
+  Write `CLAUDE.md` holding the one line `@AGENTS.md`. Move anything else an existing `CLAUDE.md` holds to AGENTS.md or its owner document first.
+  Add the line `cold CLAUDE.md` below `root AGENTS.md` in `tools/agentic.policy`.
+  Replace any `.claude` line in `.gitignore` with the three lines above, then run `git add .claude/skills CLAUDE.md`.
+  Copy the “Scenario checks” section from a scratch scaffold's ACCEPTANCE.md, and move each retained live run to `.ops/evidence/<run>/`.
+  Run `lute run tools/check.luau`. Its `cold-context` line now ends with the charged skills folder.
+  The check also runs the product's specs on the new Verify. Fix a spec it fails from [Verify's release history](https://github.com/voidmeld/verify/blob/v0.15.0/CHANGELOG.md).
+  Commit `pkg.luau`, `pkg.lock.luau`, the pointers and the edited files together.
 
 ### Product seat
 
