@@ -60,6 +60,7 @@ no statement collapsing and sorted requires. [Lute lint](../templates/product/li
 The product check reads literal aliases and requires for direct dependencies and development pins.
 Each needs an alias to its installed directory, an import in maintained code and registration of every rule in `lint.config.luau`.
 [Product lint](../tools/lib/product-lint.luau) provides `installedRules(mount, disk)`. It returns sorted paths to Luau rules under `src/checks/lint-rules/` and `checks/lint-rules/`.
+The disk can be the standard filesystem module or any table with its `exists` and `listDirectory` functions, the product-lint `Disk` type.
 `installedMount(aliases, name, revision)` returns the matching package directory or nil and a diagnostic for an absent or mismatched alias.
 Review the rules when changing a pin. Configure scope and adapter exclusions in the product.
 Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`.
@@ -94,7 +95,9 @@ Add a `target` and a table row for each new owner. When the filled root exceeds 
 The generated [landing command](../templates/product/tools/land.luau) leaves `requireEvidence` off so a solo project can start without lane reports.
 To enable it, set the paths, device labels and review fields in `evidence`, then set `requireEvidence = true`.
 For an existing host, set `Landing.Policy.report` to `Evidence.report(policy, run, fs)` from [land-evidence](../tools/lib/land-evidence.luau).
-Supply a runner that returns stdout for `run(argv, cwd)` and raises on failure, and the standard filesystem module.
+Supply a runner that returns stdout for `run(argv, cwd)` and raises on failure, and a disk.
+The standard filesystem module is one. An adapter can supply any table of the type `Evidence.Disk`, which names the five
+functions the check calls: `exists`, `type`, `readFileToString`, `listDirectory` and `metadata`.
 
 The callback reads `<reports>/<lane>.txt` in the primary checkout and checks the [report summary](helper-brief.md#report-summary) before reading Git.
 It compares the local `branchPrefix .. lane` tip with its merge base against `upstream`, at enqueue and again during landing.
@@ -108,9 +111,12 @@ Keep the names repository-relative and preserve every relevant change.
 | `devices`, `interfaceDevices`, `motionDevices` | Require the base list plus each applicable extra list. Omit `motionDevices` to require just the usual frames and a clip for motion. |
 | `reviews` | Each interface result needs one nonempty `<field>: <result>` line in the first eight lines. |
 | `dataFields` | Optional interface path patterns for Luau modules. Diffs limited to simple nonvisual field declarations, forwarding assignments, blanks or comments use the base device list. |
+| `dataFieldsExclude` | Optional path patterns checked first. A matching path never takes the `dataFields` exception and needs full interface evidence, so a stricter subtree can sit inside a `dataFields` pattern. |
 
-Put nonempty files directly in `<folder>/<lane>/` in the primary checkout. Use lowercase alphanumeric device labels with underscores.
-A PNG, JPG or JPEG filename must contain one distinct device label bounded by nonalphanumeric characters.
+Put nonempty files in `<folder>/<lane>/` in the primary checkout, directly or in nested folders such as
+`<folder>/<lane>/phone/checkpoints/01.jpg`. Linked folders are not followed. Use lowercase alphanumeric device labels with underscores.
+The path of a PNG, JPG or JPEG below `<folder>/<lane>/` must contain one distinct device label bounded by nonalphanumeric characters,
+in a folder name or the filename.
 Matching ignores case and accepts a hyphen in place of an underscore. A motion change also needs an MP4 or MOV.
 
 For a motion match with no changed motion value, write `Clips: none (no motion value changed: <why>)` within the first eight lines. This excuses only the clip.
@@ -119,7 +125,8 @@ The data-field exception allows only the tooling reason. Inspect the content and
 Correct missing evidence and retry `lute run tools/land.luau enqueue <lane>` under the project's landing authority.
 
 For a custom diff source, `Evidence.problem(policy, report, paths, changes, files, folder)` returns the first evidence problem or nil.
-Validate the summary separately. Supply a zero-context Git diff for `changes(selectedPaths)` and the names of nonempty regular files for `files()`.
+Validate the summary separately. Supply a zero-context Git diff for `changes(selectedPaths)` and, for `files()`,
+the paths of nonempty regular files relative to the evidence folder, with `/` between folder names.
 
 ### Acceptance and scenario checks
 
@@ -1583,8 +1590,12 @@ Point every checkout at one host directory and configure the same positive slot 
 Reserve a worker name before starting the child, pass its ticket to `adopt` in the child, and `release`
 the ticket after the worker exits. Priority remains advertised while the run waits and works.
 Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
-Waiting reservations take numbered tickets under `queue` and are served in ticket order. A priority reservation waits only
-for earlier priority tickets. A reservation for one named slot takes no ticket. Tickets of ended processes are skipped.
+Waiting reservations take numbered tickets under `queue`. A free slot goes to the oldest waiting ticket whose range
+contains it. A waiter whose range has no free slot does not hold up a later request that can take a different free slot.
+A priority reservation yields only to earlier priority tickets. `reserve(name, slot)` waits for that one slot and takes no ticket.
+`reserve(name, first, last)` takes any free slot from `first` to `last`, so a run can keep low slots free for
+priority checks. Pass the configured count as `last` to set only a minimum slot, or leave `first` nil to start at slot 1.
+A range reservation rescans its whole range on every retry inside the claim loop. Tickets of ended processes are skipped.
 A peer pause can first drain the configured pool, pause owned workers, and release the slots to its priority check. Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
 
 Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the

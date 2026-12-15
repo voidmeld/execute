@@ -2,7 +2,9 @@
 
 local Bdd = require("@verify/src/bdd")
 local Evidence = require("./lib/land-evidence")
+local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
+local fs = require("@std/fs")
 
 local policy: Evidence.Policy = {
 	reports = "reports",
@@ -81,6 +83,59 @@ return function(suite: Verify.Harness)
 		expect(check(path, wording:gsub('"Start here"', "words"), {})):toContain("tablet frame")
 	end)
 
+	test.it("counts nested captures through the filesystem module or a narrow disk", function()
+		Temporary.run(Temporary.root(), "nested-evidence", function(root)
+			local nested = table.clone(policy)
+			nested.folder = ".ops/evidence"
+			nested.devices = { "desktop", "phone" }
+			nested.interfaceDevices = {}
+			local function run(argv: { string }, _cwd: string): string
+				if argv[2] == "diff" then
+					return "panels/home.json\0sequences/intro.json\0"
+				end
+				return if argv[2] == "--literal-pathspecs" then "" else "abc\n"
+			end
+			local report = summary .. reviews
+			fs.createDirectory(root .. "/reports")
+			fs.writeStringToFile(root .. "/reports/demo.txt", report)
+			local lane = root .. "/.ops/evidence/demo"
+			local function capture(path: string, bytes: string)
+				local folder = assert((lane .. "/" .. path):match("^(.*)/[^/]+$"))
+				fs.createDirectory(folder, { makeParents = true })
+				fs.writeStringToFile(lane .. "/" .. path, bytes)
+			end
+			local function refusal(disk: Evidence.Disk): string
+				local ok, problem = pcall(Evidence.report(nested, run, disk), root, "demo")
+				expect(ok):toBe(false)
+				return tostring(problem)
+			end
+			capture("desktop/checkpoints/01.jpg", "frame")
+			capture("phone/checkpoints/01.jpg", "")
+			capture("phone/motion/clip.mp4", "")
+			expect(refusal(fs)):toContain("missing phone frame and motion clip")
+			capture("phone/checkpoints/01.jpg", "frame")
+			capture("phone/motion/clip.mp4", "clip")
+			expect(Evidence.report(nested, run, fs)(root, "demo")):toBe(report)
+			local hidden: Evidence.Disk = {
+				exists = fs.exists,
+				type = fs.type,
+				readFileToString = fs.readFileToString,
+				metadata = fs.metadata,
+				listDirectory = function(path: string): { fs.DirectoryEntry }
+					local entries: { fs.DirectoryEntry } = {}
+					for _, entry in fs.listDirectory(path) do
+						if entry.name ~= "phone" then
+							table.insert(entries, entry)
+						end
+					end
+					return entries
+				end,
+			}
+			expect(refusal(hidden)):toContain("missing phone frame and motion clip")
+			return true
+		end)
+	end)
+
 	test.it("only relaxes interface rules for opted-in nonvisual data fields", function()
 		local header = "@@ -1 +1 @@\n"
 		local fields = header .. "+itemId: string?,\n+itemId = state.itemId,"
@@ -94,5 +149,25 @@ return function(suite: Verify.Harness)
 		do
 			expect(check(path, tooling, basic, header .. line)):toContain(path)
 		end
+	end)
+
+	test.it("requires interface evidence for data fields in an excluded subtree", function()
+		local fields = "@@ -1 +1 @@\n+objectiveId = row.objectiveId,"
+		local strict = table.clone(policy)
+		strict.interface = { "^ui/" }
+		strict.dataFields = { "^ui/.*%.luau$" }
+		local function land(path: string): string?
+			return Evidence.problem(strict, tooling, { path }, function()
+				return fields
+			end, function()
+				return {}
+			end, "captures/work")
+		end
+		expect(land("ui/models/Row.luau")):toBeNil()
+		expect(land("ui/designs/Panel.luau")):toBeNil()
+		strict.dataFieldsExclude = { "^ui/designs/" }
+		expect(land("ui/models/Row.luau")):toBeNil()
+		expect(land("ui/designs/Panel.luau")):toContain("interface change in ui/designs/Panel.luau")
+		expect(land("ui/designs/Panel.luau")):toContain("tv frame")
 	end)
 end

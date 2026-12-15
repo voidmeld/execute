@@ -47,12 +47,15 @@ local function mkdir(path: string)
 	assert(ok or fs.type(path) == "dir", tostring(err))
 end
 
-export type Reserve = (string, number?) -> string
+export type Reserve = (string, number?, number?) -> string
 
-local function enqueue(queue: string, id: string, priority: boolean, identity: Lock.Identity?): string
+type Span = { first: number, last: number }
+
+local function enqueue(queue: string, id: string, priority: boolean, identity: Lock.Identity?, span: Span?): string
 	local staging = queue .. "/pending-" .. id .. "-" .. Files.unique()
 	fs.createDirectory(staging)
-	fs.writeStringToFile(staging .. "/" .. id .. (if priority then ".p" else ".o"), "")
+	local range = if span then ("." .. span.first .. "-" .. span.last) else ""
+	fs.writeStringToFile(staging .. "/" .. id .. (if priority then ".p" else ".o") .. range, "")
 	local number = 0
 	for _, entry in Lock.entries(queue) do
 		number = math.max(number, tonumber(entry.name) or 0)
@@ -66,7 +69,16 @@ local function enqueue(queue: string, id: string, priority: boolean, identity: L
 	end
 end
 
-local function waitingAhead(queue: string, place: string, priority: boolean, identity: Lock.Identity?): boolean
+local function waiter(name: string): (string, Span)
+	local class, first, last = name:match("%.([po])%.(%d+)%-(%d+)$")
+	if class and first and last then
+		return class, { first = assert(tonumber(first)), last = assert(tonumber(last)) }
+	end
+	return name:match("%.([po])$") or "o", { first = 1, last = math.huge }
+end
+
+local function waitingAhead(queue: string, place: string, priority: boolean, identity: Lock.Identity?): { Span }
+	local ahead: { Span } = {}
 	for _, entry in Lock.entries(queue) do
 		if entry.type == "dir" and tonumber(entry.name) and entry.name < place then
 			local path = queue .. "/" .. entry.name
@@ -74,8 +86,9 @@ local function waitingAhead(queue: string, place: string, priority: boolean, ide
 			for _, owner in Lock.entries(path) do
 				if Lock.alive(owner.name, identity) then
 					live = true
-					if not priority or owner.name:sub(-2) == ".p" then
-						return true
+					local class, span = waiter(owner.name)
+					if not priority or class == "p" then
+						table.insert(ahead, span)
 					end
 				else
 					local marker = path .. "/" .. owner.name
@@ -86,6 +99,15 @@ local function waitingAhead(queue: string, place: string, priority: boolean, ide
 			if not live then
 				pcall(fs.removeDirectory, path, nil)
 			end
+		end
+	end
+	return ahead
+end
+
+local function claimed(ahead: { Span }, slot: number): boolean
+	for _, span in ahead do
+		if slot >= span.first and slot <= span.last then
+			return true
 		end
 	end
 	return false
@@ -128,27 +150,31 @@ function Slots.withRun<T>(
 	if priority then
 		fs.writeStringToFile(priorities .. "/" .. request, "")
 	end
-	local function reserve(shard: string, onlySlot: number?): string
+	local function inside(slot: number?): boolean
+		return not slot or (slot >= 1 and slot <= limit and slot % 1 == 0)
+	end
+	local function reserve(shard: string, firstSlot: number?, lastSlot: number?): string
 		assert(shard:match("^[%w_%-]+$"), "invalid worker name")
-		assert(
-			not onlySlot or (onlySlot >= 1 and onlySlot <= limit and onlySlot % 1 == 0),
-			"slot outside configured limit"
-		)
+		assert(inside(firstSlot) and inside(lastSlot), "slot outside configured limit")
+		local first = firstSlot or 1
+		local last = lastSlot or firstSlot or limit
+		assert(first <= last, "empty slot range")
 		local marker = id .. "." .. shard .. "-" .. Files.unique()
 		local staging = root .. "/pending-" .. marker
 		fs.createDirectory(staging)
 		fs.writeStringToFile(staging .. "/" .. marker, "")
-		local place = if onlySlot then nil else enqueue(queue, id, priority, identity)
+		local span: Span? = if first == 1 and last == limit then nil else { first = first, last = last }
+		local place = if firstSlot and not lastSlot then nil else enqueue(queue, id, priority, identity, span)
 		local function take(): string
 			local poll = 0.1
 			while true do
-				local turn = true
 				local ticket = place
-				if ticket then
-					turn = not waitingAhead(queue, ticket, priority, identity)
-				end
-				if turn and (priority or not Lock.occupied(priorities, identity)) then
-					for slot = onlySlot or 1, onlySlot or limit do
+				local ahead = if ticket then waitingAhead(queue, ticket, priority, identity) else {}
+				if priority or not Lock.occupied(priorities, identity) then
+					for slot = first, last do
+						if claimed(ahead, slot) then
+							continue
+						end
 						local name = "slot-" .. slot
 						local path = root .. "/" .. name
 						if Lock.tryTake(staging, path, identity) then

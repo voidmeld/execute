@@ -1,6 +1,5 @@
 --!strict
 
-local fs = require("@std/fs")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax")
 local visitor = require("@std/syntax/visitor")
@@ -8,6 +7,11 @@ local visitor = require("@std/syntax/visitor")
 type Names = { [string]: boolean }
 type Map = { [string]: string }
 type Counts = { [string]: number }
+export type Entry = { read name: string, read type: string }
+export type Disk = {
+	read exists: (string) -> boolean,
+	read listDirectory: (string) -> { read [number]: Entry },
+}
 
 local function aliases(source: string): Map
 	local result: Map = {}
@@ -48,7 +52,7 @@ local function imports(root: syntax.CstStatBlock, used: Names)
 	visitor.visitBlock(root, walk)
 end
 
-local function installedRules(mount: string, disk: typeof(fs)): { string }
+local function installedRules(mount: string, disk: Disk): { string }
 	local paths = {}
 	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
 		local folder = mount .. prefix
