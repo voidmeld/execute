@@ -9,18 +9,7 @@ local parser = require("@std/syntax/parser")
 local process = require("@std/process")
 
 local function installedRules(mount: string): { string }
-	local paths = {}
-	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
-		local folder = mount .. prefix
-		if fs.exists(folder) then
-			for _, entry in fs.listDirectory(folder) do
-				if entry.type == "file" and entry.name:match("%.luau$") then
-					table.insert(paths, folder .. entry.name)
-				end
-			end
-		end
-	end
-	return paths
+	return Policy.installedRules(mount, fs)
 end
 
 type Pins = { [string]: { read rev: string } }

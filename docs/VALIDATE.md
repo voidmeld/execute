@@ -48,6 +48,8 @@ pull request. A changed specification must run through Verify.
 | open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
 | Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
+| Landing evidence | [policy](../tools/lib/land-evidence.luau), [summary](../tools/lib/lane-reports.luau) | [evidence spec](../tools/land-evidence.verify.luau), [packaged commands](../tools/product-scaffold.verify.luau) |
+| Optional ecosystem lint | [selector](../extensions/roblox/ecosystem/rules.luau), [lint config](../extensions/roblox/ecosystem/lint.config.luau) | [scaffold spec](../tools/product-scaffold.verify.luau) |
 | Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
 | Antigravity harness | [harness](../tools/lib/antigravity-harness.luau), [helper](../tools/antigravity-helper.luau) | [harness spec](../tools/antigravity-harness.verify.luau) |
 | Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau), [branch age](../tools/lib/branch-age.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau), [branch age spec](../tools/branch-age.verify.luau) |

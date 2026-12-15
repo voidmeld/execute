@@ -67,27 +67,35 @@ function Reports.lastMessagePath(report: string): string
 	return report:gsub("%.txt$", "") .. ".last-message"
 end
 
-local KEYS = { "Commits", "Checks", "Frames", "Unproven", "Next" }
+local KEYS = { "Verdict", "Commits", "Checks", "Frames", "Unproven", "Next" }
 
-function Reports.summaryProblem(report: string?): string?
-	if not report or report == "" then
-		return "no report: write one starting with " .. Reports.SUMMARY
-	end
+function Reports.summary(report: string): { string }
 	local block: { string } = {}
 	for line in (report .. "\n"):gmatch("([^\n]*)\n") do
 		if #block == 8 then
 			break
 		end
-		table.insert(block, line)
+		table.insert(block, (line:gsub("\r$", "")))
 	end
-	local verdict = (block[1] or ""):match("^Verdict: *(%a+)")
+	return block
+end
+
+function Reports.summaryProblem(report: string?): string?
+	if not report or report == "" then
+		return "no report: write one starting with " .. Reports.SUMMARY
+	end
+	local block = Reports.summary(report)
+	local verdict = (block[1] or ""):match("^Verdict: (%a+)$")
 	if verdict ~= "ready" and verdict ~= "blocked" and verdict ~= "finding" then
 		return "the report must start with Verdict: ready|blocked|finding; see " .. Reports.SUMMARY
 	end
 	for _, key in KEYS do
 		local count = 0
 		for _, line in block do
-			if line:match("^" .. key .. ": *%S") then
+			if line:match("^" .. key .. ":") then
+				if not line:match("^" .. key .. ":%s*%S") then
+					return "fill the " .. key .. ": line; see " .. Reports.SUMMARY
+				end
 				count += 1
 			end
 		end

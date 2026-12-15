@@ -4,14 +4,25 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local Scaffold = require("./lib/product-scaffold")
 
-local usage = "usage: lute run <execute>/tools/scaffold-product.luau <directory> [--execute=<tag or commit>]"
+local usage =
+	"usage: lute run <execute>/tools/scaffold-product.luau <directory> [--execute=<tag or commit>] [--roblox-ecosystem]"
 local script, target = process.args[1], process.args[2]
-assert(target and target ~= "" and not target:match("^%-%-") and #process.args <= 3, usage)
+assert(target and target ~= "" and not target:match("^%-%-"), usage)
 local root = script:match("^(.*)/tools/scaffold%-product%.luau$") or "."
-local rev = if process.args[3] then process.args[3]:match("^%-%-execute=(.+)$") else root:match("execute@([^/]+)$")
+local rev, ecosystem = nil, false
+for i = 3, #process.args do
+	local arg = process.args[i]
+	if arg == "--roblox-ecosystem" and not ecosystem then
+		ecosystem = true
+	else
+		assert(not rev, usage)
+		rev = assert(arg:match("^%-%-execute=(.+)$"), usage)
+	end
+end
+rev = rev or root:match("execute@([^/]+)$")
 local files = Scaffold.plan(assert(rev, usage), function(path)
 	return fs.readFileToString(root .. "/" .. path)
-end)
+end, ecosystem)
 local kept = Scaffold.write(files, {
 	exists = function(path)
 		return fs.exists(target .. "/" .. path)

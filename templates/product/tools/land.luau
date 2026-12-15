@@ -1,15 +1,34 @@
 --!strict
 
+local Evidence = require("@execute/tools/lib/land-evidence")
 local Failure = require("@execute/tools/lib/land-failure")
 local LandHost = require("@execute/tools/lib/land-host")
 local Landing = require("@execute/tools/lib/landing")
 local Lanes = require("./lanes")
 local Peers = require("@execute/tools/lib/lane-peers")
+local fs = require("@std/fs")
 local process = require("@std/process")
 
 local root = Lanes.repo .. "/" .. Lanes.policy.stateDir
+local requireEvidence = false
+local evidence: Evidence.Policy = {
+	reports = Lanes.policy.stateDir .. "/reports",
+	folder = ".ops/evidence",
+	branchPrefix = Lanes.policy.branchPrefix,
+	upstream = "refs/remotes/origin/" .. Lanes.policy.main,
+	visible = { "^src/", "^assets/" },
+	interface = { "^src/ui/" },
+	motion = { "^assets/animation/" },
+	exclude = { "%.md$", "%.verify%.luau?$", "%.spec%.luau?$" },
+	devices = { "phone_portrait", "desktop" },
+	interfaceDevices = { "phone_landscape", "console" },
+	motionDevices = { "phone_landscape", "console" },
+	reviews = { "Interface review", "Gamepad" },
+	motionWords = { "animat", "motion", "camera", "tween" },
+}
 local wrote = false
 local policy: Landing.Policy = {
+	report = if requireEvidence then Evidence.report(evidence, Lanes.deps.run, fs) else nil,
 	config = function(_, lane)
 		return {
 			repo = Lanes.repo,

@@ -6,7 +6,7 @@ exported member and type.
 
 | Task | Reference |
 | --- | --- |
-| Start a product repo, work it in solo mode and check live evidence | [Product kit](#product-kit) |
+| Start a product repo, work it in solo mode and check live evidence | [Product kit](#product-kit), [landing evidence](#landing-evidence) |
 | Check a feature map against the acceptance ledger, or split the ledger across files | [Feature map](#feature-map) |
 | Find calls, arguments, and member references in Luau source | [Call scanner](#call-scanner) |
 | Queue, watch and land parallel worktrees | [Lanes](#lanes) |
@@ -57,7 +57,16 @@ The generated package lock is exempt from source formatting and strict typing.
 [StyLua](../templates/product/stylua.toml) checks tabs, width 120, `AutoPreferDouble`, input call parentheses,
 no statement collapsing and sorted requires. [Lute lint](../templates/product/lint.config.luau) loads Verify's pinned rules.
 
-The product check reads literal aliases and requires for direct dependencies and development pins. Each needs an alias to its installed directory, an import in maintained code and explicit registration of every rule under `src/checks/lint-rules/` or `checks/lint-rules/` in `lint.config.luau`. Review the rules before adding their paths. Configure the scope and adapter exclusions for each rule in the product. Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`.
+The product check reads literal aliases and requires for direct dependencies and development pins.
+Each needs an alias to its installed directory, an import in maintained code and registration of every rule in `lint.config.luau`.
+[Product lint](../tools/lib/product-lint.luau) provides `installedRules(mount, disk)`. It returns sorted paths to Luau rules under `src/checks/lint-rules/` and `checks/lint-rules/`.
+`installedMount(aliases, name, revision)` returns the matching package directory or nil and a diagnostic for an absent or mismatched alias.
+Review the rules when changing a pin. Configure scope and adapter exclusions in the product.
+Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`.
+
+Roblox products can pass `--roblox-ecosystem` to the scaffold for [automatic registration](../extensions/roblox/docs/ECOSYSTEM.md#lint-rules).
+The optional [lint template](../extensions/roblox/ecosystem/lint.config.luau) uses the [ecosystem rule selector](../extensions/roblox/ecosystem/rules.luau).
+The switch adds no dependencies. Without it, keep registering reviewed rules explicitly.
 
 For an existing corpus, use [product-lint](../tools/lib/product-lint.luau) to compare count maps keyed by relative path and category. `compare(current, committed)` returns increases and reductions, including removed paths. Reject any increase before writing. Record reductions in the same change and compare the candidate limits with the merge base so a raised allowance cannot hide a regression.
 The [Luau configuration](../templates/product/config.luau) enables strict mode, type errors and lint errors.
@@ -79,6 +88,38 @@ Add a `target` and a table row for each new owner. When the filled root exceeds 
   Copy `tools/agentic.policy` from the scratch scaffold. In `tools/check.luau`, update the pinned tools path and add the `check-agentic.luau` line after `check-no-any.luau`.
   Replace the “Product CEO” section of AGENTS.md with the scratch “Where things are” table. Begin each dated STATE.md direction entry with `Owner:`.
   Add the product's own documents, auto-loaded files and skills to the policy as described above. Fix each finding until the check passes.
+
+### Landing evidence
+
+The generated [landing command](../templates/product/tools/land.luau) leaves `requireEvidence` off so a solo project can start without lane reports.
+To enable it, set the paths, device labels and review fields in `evidence`, then set `requireEvidence = true`.
+For an existing host, set `Landing.Policy.report` to `Evidence.report(policy, run, fs)` from [land-evidence](../tools/lib/land-evidence.luau).
+Supply a runner that returns stdout for `run(argv, cwd)` and raises on failure, and the standard filesystem module.
+
+The callback reads `<reports>/<lane>.txt` in the primary checkout and checks the [report summary](helper-brief.md#report-summary) before reading Git.
+It compares the local `branchPrefix .. lane` tip with its merge base against `upstream`, at enqueue and again during landing.
+It returns the report or raises the refusal. Supply `paths(repo, names, base, tip)` to expand changed manifests into product-specific paths.
+Keep the names repository-relative and preserve every relevant change.
+
+| Policy fields | How they select evidence |
+| --- | --- |
+| `visible`, `interface`, `motion`, `exclude` | Lists of Luau path patterns. Any of the first three selects a path. Exclusions win. |
+| `motionWords` | Lowercase word prefixes in selected paths and added or removed lines. Separate words with spaces. The check splits camel case and punctuation. |
+| `devices`, `interfaceDevices`, `motionDevices` | Require the base list plus each applicable extra list. Omit `motionDevices` to require just the usual frames and a clip for motion. |
+| `reviews` | Each interface result needs one nonempty `<field>: <result>` line in the first eight lines. |
+| `dataFields` | Optional interface path patterns for Luau modules. Diffs limited to simple nonvisual field declarations, forwarding assignments, blanks or comments use the base device list. |
+
+Put nonempty files directly in `<folder>/<lane>/` in the primary checkout. Use lowercase alphanumeric device labels with underscores.
+A PNG, JPG or JPEG filename must contain one distinct device label bounded by nonalphanumeric characters.
+Matching ignores case and accepts a hyphen in place of an underscore. A motion change also needs an MP4 or MOV.
+
+For a motion match with no changed motion value, write `Clips: none (no motion value changed: <why>)` within the first eight lines. This excuses only the clip.
+Outside interface changes, `Frames: none (tooling-only: <why>)` or `Frames: none (text-only: "<changed text>")` excuses capture.
+The data-field exception allows only the tooling reason. Inspect the content and reasons during review. The check verifies file names and sizes.
+Correct missing evidence and retry `lute run tools/land.luau enqueue <lane>` under the project's landing authority.
+
+For a custom diff source, `Evidence.problem(policy, report, paths, changes, files, folder)` returns the first evidence problem or nil.
+Validate the summary separately. Supply a zero-context Git diff for `changes(selectedPaths)` and the names of nonempty regular files for `files()`.
 
 ### Acceptance and scenario checks
 
