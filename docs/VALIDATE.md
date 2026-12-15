@@ -53,7 +53,7 @@ pull request. A changed specification must run through Verify.
 | Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
 | Antigravity harness | [harness](../tools/lib/antigravity-harness.luau), [helper](../tools/antigravity-helper.luau) | [harness spec](../tools/antigravity-harness.verify.luau) |
 | Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau), [branch age](../tools/lib/branch-age.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau), [branch age spec](../tools/branch-age.verify.luau) |
-| Storage | [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau) |
+| Storage | [slots](../tools/lib/ops-slots.luau), [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau), [slot range spec](../tools/ops-slots.lute.verify.luau) |
 | Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
 | Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |
 | Scheduling | [tick](../tools/tick-lanes.luau), [supervisor](../tools/supervise-lanes.luau) | [tick spec](../tools/tick-lanes.verify.luau) |
