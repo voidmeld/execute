@@ -3,6 +3,12 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.54.0
+
+- The product landing template can require evidence for visible changes through `@execute/tools/lib/land-evidence` in the existing report callback: choose paths, devices, motion indicators and review fields, and it checks distinctly labeled frames and clips against the branch diff. Capture requirements stay off by default.
+- The shared report reader rejects extra verdict text and duplicate summary fields. Reports need one verdict line and each summary field once.
+- `tools/scaffold-product.luau --roblox-ecosystem` selects a lint config that registers rules from the project's direct and development pins, so a pin update brings its new lint rules without registering each file. An existing project scaffolds into a scratch directory and merges `tools/land.luau` and `lint.config.luau`.
+
 ## 0.53.0
 
 - `tools/lib/product-lint` checks a consumer's pins, aliases, dependency imports and explicit lint rule registration, and compares migration counts. It belongs to the optional ecosystem layer of the Roblox extension.
