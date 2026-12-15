@@ -111,6 +111,7 @@ Keep the names repository-relative and preserve every relevant change.
 | `devices`, `interfaceDevices`, `motionDevices` | Require the base list plus each applicable extra list. Omit `motionDevices` to require just the usual frames and a clip for motion. |
 | `reviews` | Each interface result needs one nonempty `<field>: <result>` line in the first eight lines. |
 | `dataFields` | Optional interface path patterns for Luau modules. Diffs limited to simple nonvisual field declarations, forwarding assignments, blanks or comments use the base device list. |
+| `dataFieldsExclude` | Optional path patterns checked first. A matching path never takes the `dataFields` exception and needs full interface evidence, so a stricter subtree can sit inside a `dataFields` pattern. |
 
 Put nonempty files in `<folder>/<lane>/` in the primary checkout, directly or in nested folders such as
 `<folder>/<lane>/phone/checkpoints/01.jpg`. Linked folders are not followed. Use lowercase alphanumeric device labels with underscores.

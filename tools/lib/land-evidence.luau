@@ -19,6 +19,7 @@ export type Policy = {
 	reviews: { string },
 	motionWords: { string },
 	dataFields: { string }?,
+	dataFieldsExclude: { string }?,
 	paths: ((string, { string }, string, string) -> { string })?,
 }
 
@@ -180,7 +181,12 @@ function Evidence.problem(
 			continue
 		end
 		moving = moving or animation or motion(path, policy.motionWords)
-		if ui and not interface and matches(path, policy.dataFields or {}) then
+		if
+			ui
+			and not interface
+			and matches(path, policy.dataFields or {})
+			and not matches(path, policy.dataFieldsExclude or {})
+		then
 			local fields, motionChanged = inspect(changes({ path }), policy.motionWords)
 			moving = moving or motionChanged
 			if fields then

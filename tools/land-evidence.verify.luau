@@ -150,4 +150,24 @@ return function(suite: Verify.Harness)
 			expect(check(path, tooling, basic, header .. line)):toContain(path)
 		end
 	end)
+
+	test.it("requires interface evidence for data fields in an excluded subtree", function()
+		local fields = "@@ -1 +1 @@\n+objectiveId = row.objectiveId,"
+		local strict = table.clone(policy)
+		strict.interface = { "^ui/" }
+		strict.dataFields = { "^ui/.*%.luau$" }
+		local function land(path: string): string?
+			return Evidence.problem(strict, tooling, { path }, function()
+				return fields
+			end, function()
+				return {}
+			end, "captures/work")
+		end
+		expect(land("ui/models/Row.luau")):toBeNil()
+		expect(land("ui/designs/Panel.luau")):toBeNil()
+		strict.dataFieldsExclude = { "^ui/designs/" }
+		expect(land("ui/models/Row.luau")):toBeNil()
+		expect(land("ui/designs/Panel.luau")):toContain("interface change in ui/designs/Panel.luau")
+		expect(land("ui/designs/Panel.luau")):toContain("tv frame")
+	end)
 end
