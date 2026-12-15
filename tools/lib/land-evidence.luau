@@ -1,7 +1,6 @@
 --!strict
 
 local Reports = require("./lane-reports")
-local fs = require("@std/fs")
 
 local Evidence = {}
 
@@ -21,6 +20,15 @@ export type Policy = {
 	motionWords: { string },
 	dataFields: { string }?,
 	paths: ((string, { string }, string, string) -> { string })?,
+}
+
+export type Entry = { read name: string, read type: string }
+export type Disk = {
+	read exists: (string) -> boolean,
+	read type: (string) -> string,
+	read readFileToString: (string) -> string,
+	read listDirectory: (string) -> { read [number]: Entry },
+	read metadata: (string) -> { read size: number },
 }
 
 type Run = ({ string }, string) -> string
@@ -217,7 +225,7 @@ function Evidence.problem(
 	return nil
 end
 
-function Evidence.report(policy: Policy, run: Run, disk: typeof(fs)): (string, string) -> string?
+function Evidence.report(policy: Policy, run: Run, disk: Disk): (string, string) -> string?
 	assert(#policy.devices > 0, "set at least one evidence device")
 	return function(repo, lane)
 		assert(lane:match("^[%w][%w_.%-]*$"), "invalid evidence lane")
@@ -242,12 +250,18 @@ function Evidence.report(policy: Policy, run: Run, disk: typeof(fs)): (string, s
 		local function files(): { string }
 			local full = repo .. "/" .. folder
 			local names = {}
-			if disk.exists(full) and disk.type(full) == "dir" then
-				for _, entry in disk.listDirectory(full) do
-					if entry.type == "file" and disk.metadata(full .. "/" .. entry.name).size > 0 then
-						table.insert(names, entry.name)
+			local function walk(directory: string, prefix: string)
+				for _, entry in disk.listDirectory(directory) do
+					local path = directory .. "/" .. entry.name
+					if entry.type == "dir" then
+						walk(path, prefix .. entry.name .. "/")
+					elseif entry.type == "file" and disk.metadata(path).size > 0 then
+						table.insert(names, prefix .. entry.name)
 					end
 				end
+			end
+			if disk.exists(full) and disk.type(full) == "dir" then
+				walk(full, "")
 			end
 			return names
 		end
