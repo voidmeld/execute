@@ -3,6 +3,11 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.55.0
+
+- `land-evidence` counts frames and clips in nested run folders, exports a narrow `Evidence.Disk` type (passing `fs` still works) and takes an optional `dataFieldsExclude` list so nested interface folders still need evidence.
+- `ops-slots` `reserve(name, first, last)` takes any free slot in a range; a waiter blocks only the slots it can use, so a priority slot stays free for priority work.
+
 ## 0.54.0
 
 - The product landing template can require evidence for visible changes through `@execute/tools/lib/land-evidence` in the existing report callback: choose paths, devices, motion indicators and review fields, and it checks distinctly labeled frames and clips against the branch diff. Capture requirements stay off by default.
