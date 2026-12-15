@@ -5,7 +5,7 @@ To inspect changes between two tags, run `git log --first-parent --oneline <olde
 
 ## 0.53.0
 
-- `tools/lib/product-lint` checks a product's pins, aliases, dependency imports and explicit lint rule registration, and compares migration counts. It belongs to the optional ecosystem layer of the Roblox extension.
+- `tools/lib/product-lint` checks a consumer's pins, aliases, dependency imports and explicit lint rule registration, and compares migration counts. It belongs to the optional ecosystem layer of the Roblox extension.
 
 ## 0.52.0
 
