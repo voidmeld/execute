@@ -1591,7 +1591,10 @@ Reserve a worker name before starting the child, pass its ticket to `adopt` in t
 the ticket after the worker exits. Priority remains advertised while the run waits and works.
 Existing workers finish. Ordinary runs wait for priority calls to finish before taking another slot.
 Waiting reservations take numbered tickets under `queue` and are served in ticket order. A priority reservation waits only
-for earlier priority tickets. A reservation for one named slot takes no ticket. Tickets of ended processes are skipped.
+for earlier priority tickets. `reserve(name, slot)` waits for that one slot and takes no ticket.
+`reserve(name, first, last)` takes any free slot from `first` to `last`, so a run can keep low slots free for
+priority checks. Pass the configured count as `last` to set only a minimum slot, or leave `first` nil to start at slot 1. A range reservation takes a ticket and rescans its whole range on
+every retry inside the claim loop. Tickets of ended processes are skipped.
 A peer pause can first drain the configured pool, pause owned workers, and release the slots to its priority check. Owner identity includes process start time for stale-slot recovery. Hosts can supply a PID identity provider.
 
 Call `ops-retention.run(root, policy, dryRun, completed)` under the release writer's lock. Supply the

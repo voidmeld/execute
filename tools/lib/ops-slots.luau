@@ -47,7 +47,7 @@ local function mkdir(path: string)
 	assert(ok or fs.type(path) == "dir", tostring(err))
 end
 
-export type Reserve = (string, number?) -> string
+export type Reserve = (string, number?, number?) -> string
 
 local function enqueue(queue: string, id: string, priority: boolean, identity: Lock.Identity?): string
 	local staging = queue .. "/pending-" .. id .. "-" .. Files.unique()
@@ -128,17 +128,20 @@ function Slots.withRun<T>(
 	if priority then
 		fs.writeStringToFile(priorities .. "/" .. request, "")
 	end
-	local function reserve(shard: string, onlySlot: number?): string
+	local function inside(slot: number?): boolean
+		return not slot or (slot >= 1 and slot <= limit and slot % 1 == 0)
+	end
+	local function reserve(shard: string, firstSlot: number?, lastSlot: number?): string
 		assert(shard:match("^[%w_%-]+$"), "invalid worker name")
-		assert(
-			not onlySlot or (onlySlot >= 1 and onlySlot <= limit and onlySlot % 1 == 0),
-			"slot outside configured limit"
-		)
+		assert(inside(firstSlot) and inside(lastSlot), "slot outside configured limit")
+		local first = firstSlot or 1
+		local last = lastSlot or firstSlot or limit
+		assert(first <= last, "empty slot range")
 		local marker = id .. "." .. shard .. "-" .. Files.unique()
 		local staging = root .. "/pending-" .. marker
 		fs.createDirectory(staging)
 		fs.writeStringToFile(staging .. "/" .. marker, "")
-		local place = if onlySlot then nil else enqueue(queue, id, priority, identity)
+		local place = if firstSlot and not lastSlot then nil else enqueue(queue, id, priority, identity)
 		local function take(): string
 			local poll = 0.1
 			while true do
@@ -148,7 +151,7 @@ function Slots.withRun<T>(
 					turn = not waitingAhead(queue, ticket, priority, identity)
 				end
 				if turn and (priority or not Lock.occupied(priorities, identity)) then
-					for slot = onlySlot or 1, onlySlot or limit do
+					for slot = first, last do
 						local name = "slot-" .. slot
 						local path = root .. "/" .. name
 						if Lock.tryTake(staging, path, identity) then
