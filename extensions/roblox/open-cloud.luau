@@ -37,9 +37,12 @@ export type Metadata = { method: string?, body: string?, headers: { [string]: st
 export type Response = { ok: boolean, status: number, body: string, headers: { [string]: string } }
 export type Request = (url: string, metadata: Metadata) -> Response
 export type Visibility = "private" | "public"
+export type CreatorType = "group" | "user"
 export type Policy = {
 	operatorUserId: string,
-	groupId: string,
+	groupId: string?,
+	userId: string?,
+	creatorType: CreatorType?,
 	universes: { [string]: Visibility },
 	contracts: { refusal: string, response: string },
 }
@@ -47,7 +50,8 @@ export type Deps = { apiKey: string, request: Request, now: () -> number, sleep:
 export type Destination = {
 	operatorUserId: string,
 	universeId: string,
-	group: string,
+	group: string?,
+	user: string?,
 	visibility: string,
 	scope: string,
 }
@@ -325,18 +329,54 @@ function OpenCloud.placeScope(value: unknown, policy: Policy, universeId: string
 	return matched == 1
 end
 
+local function numericId(value: unknown): string?
+	if type(value) ~= "string" or value:match("^[1-9]%d*$") == nil then
+		return nil
+	end
+	return value
+end
+
+local function policyOwner(policy: Policy): (CreatorType?, string?)
+	local hasGroup = policy.groupId ~= nil
+	local hasUser = policy.userId ~= nil
+	if hasGroup and hasUser then
+		return nil, nil
+	end
+	local kind: CreatorType? = policy.creatorType
+	if kind == nil then
+		kind = if hasUser then "user" elseif hasGroup then "group" else nil
+	end
+	if kind == "group" then
+		local id = numericId(policy.groupId)
+		if id == nil or hasUser then
+			return nil, nil
+		end
+		return "group", id
+	elseif kind == "user" then
+		local id = numericId(policy.userId)
+		if id == nil or hasGroup then
+			return nil, nil
+		end
+		return "user", id
+	end
+	return nil, nil
+end
+
 function OpenCloud.destinationVisibility(value: unknown, policy: Policy, universeId: string): string?
 	local universe = view(value)
-	if universe == nil then
+	local kind, ownerId = policyOwner(policy)
+	if universe == nil or kind == nil or ownerId == nil then
 		return nil
 	end
 	local allowed = policy.universes[universeId]
 	local visibility = universe.fields.visibility
+	local ownerMatches = if kind == "group"
+		then universe.fields.user == nil and universe.fields.group == "groups/" .. ownerId
+		else universe.fields.group == nil and universe.fields.user == "users/" .. ownerId
 	if
 		allowed == nil
 		or universe.fields.path ~= "universes/" .. universeId
-		or universe.fields.user ~= nil
-		or universe.fields.group ~= "groups/" .. policy.groupId
+		or not ownerMatches
 		or type(visibility) ~= "string"
 	then
 		return nil
@@ -379,13 +419,15 @@ function OpenCloud.preflight(deps: Deps, policy: Policy, universeId: string): (D
 	local visibility = if read
 		then OpenCloud.destinationVisibility(OpenCloud.decode(universe), policy, universeId)
 		else nil
-	if type(visibility) ~= "string" then
+	local kind, ownerId = policyOwner(policy)
+	if type(visibility) ~= "string" or kind == nil or ownerId == nil then
 		return nil, "destination_preflight_failed"
 	end
 	return {
 		operatorUserId = policy.operatorUserId,
 		universeId = universeId,
-		group = "groups/" .. policy.groupId,
+		group = if kind == "group" then "groups/" .. ownerId else nil,
+		user = if kind == "user" then "users/" .. ownerId else nil,
 		visibility = visibility,
 		scope = OpenCloud.PLACE_SCOPE,
 	},

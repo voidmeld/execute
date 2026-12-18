@@ -28,4 +28,43 @@ return function(suite: Verify.Harness)
 		expect(#added):toBe(2)
 		expect(removed[1]):toBe("a:input")
 	end)
+	test.it(
+		"rejects Lute-only @alias requires in Rojo-mapped runtime sources while allowing @self and @game",
+		function()
+			local project = [[{
+			"tree": {
+				"$className": "DataModel",
+				"ReplicatedStorage": {
+					"Shared": { "$path": "src/shared" },
+					"Packages": { "Facet": { "$path": ".lpm/facet@v1" } }
+				},
+				"StarterPlayer": {
+					"StarterPlayerScripts": {
+						"Client": { "$path": "src/client" }
+					}
+				}
+			}
+		}]]
+			local roots = Policy.rojoRuntimePaths(project)
+			expect(roots):toEqual({ "src/client", "src/shared" })
+			local sources: { [string]: string } = {
+				["src/client/init.client.luau"] = 'local C = require("@compose/src/core")\nlocal S = require("@self/hud")\nreturn C, S\n',
+				["src/shared/util.luau"] = 'local P = require("@game/ReplicatedStorage/Packages/Play")\nreturn P\n',
+				["src/shared/util.verify.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
+				["tools/check.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
+			}
+			local files = {
+				"src/client/init.client.luau",
+				"src/shared/util.luau",
+				"src/shared/util.verify.luau",
+				"tools/check.luau",
+			}
+			local failures = Policy.runtimeAliasAudit(files, function(path: string): string
+				return sources[path]
+			end, roots)
+			expect(#failures):toBe(1)
+			expect(failures[1]):toContain("src/client/init.client.luau")
+			expect(failures[1]):toContain("@compose")
+		end
+	)
 end

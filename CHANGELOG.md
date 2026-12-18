@@ -3,6 +3,12 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.55.2
+
+- Allow `-- lute-lint-*` tool directives in `tools/check-comments.luau`, matching Verify's `source_directives` lint rule.
+- Support user-owned universes in `OpenCloud.destinationVisibility` and `OpenCloud.publish` via mutually exclusive `userId` / `creatorType = "user"` policy fields while preserving strict group-owned enforcement.
+- Add `rojoRuntimePaths` and `runtimeAliasAudit` to `tools/lib/product-lint.luau` and wire them into `templates/product/tools/check.luau` to reject Lute-only `@alias` requires in Rojo-mapped Roblox runtime code.
+
 ## 0.55.1
 
 - Luau check reuse follows transitive imports even when an earlier string literal names the same module. Editing a nested dependency now reruns the affected check.

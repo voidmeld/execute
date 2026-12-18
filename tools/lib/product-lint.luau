@@ -1,5 +1,6 @@
 --!strict
 
+local json = require("@std/json")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax")
 local visitor = require("@std/syntax/visitor")
@@ -120,6 +121,116 @@ local function compare(current: Counts, limits: Counts): ({ string }, { string }
 	return increases, reductions
 end
 
+local ROBLOX_ALIASES: { [string]: boolean } = { self = true, game = true }
+local VENDOR_SEGMENTS: { [string]: boolean } = {
+	[".lpm"] = true,
+	packages = true,
+	Packages = true,
+	vendor = true,
+	node_modules = true,
+}
+
+local function normalizePath(value: string): string
+	local slashed = value:gsub("\\", "/"):gsub("^%./", ""):gsub("/+$", "")
+	return slashed
+end
+
+local function isVendorPath(value: string): boolean
+	for segment in value:gmatch("[^/]+") do
+		if VENDOR_SEGMENTS[segment] then
+			return true
+		end
+	end
+	return false
+end
+
+local function collectRojoPaths(node: unknown, out: { string })
+	if type(node) ~= "table" then
+		return
+	end
+	for key, value in node do
+		if key == "$path" and type(value) == "string" then
+			local cleaned = normalizePath(value)
+			if cleaned ~= "" and not isVendorPath(cleaned) then
+				table.insert(out, cleaned)
+			end
+		elseif type(key) == "string" and key:sub(1, 1) ~= "$" and not VENDOR_SEGMENTS[key] then
+			collectRojoPaths(value, out)
+		end
+	end
+end
+
+local function rojoRuntimePaths(projectSource: string): { string }
+	local ok, decoded = pcall(json.deserialize, projectSource)
+	if not ok or type(decoded) ~= "table" then
+		return {}
+	end
+	local tree: unknown = nil
+	for key, value in decoded do
+		if key == "tree" then
+			tree = value
+			break
+		end
+	end
+	local paths: { string } = {}
+	collectRojoPaths(tree, paths)
+	table.sort(paths)
+	return paths
+end
+
+local function underRoot(file: string, root: string): boolean
+	return file == root or file:sub(1, #root + 1) == root .. "/"
+end
+
+local function runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
+	local failures: { string } = {}
+	local cleanedRoots: { string } = {}
+	for _, root in roots do
+		local cleaned = normalizePath(root)
+		if cleaned ~= "" then
+			table.insert(cleanedRoots, cleaned)
+		end
+	end
+	for _, rawPath in files do
+		local file = normalizePath(rawPath)
+		if file:match("%.verify%.luau$") or isVendorPath(file) then
+			continue
+		end
+		local mapped = false
+		for _, root in cleanedRoots do
+			if underRoot(file, root) then
+				mapped = true
+				break
+			end
+		end
+		if not mapped then
+			continue
+		end
+		local seen: { [string]: boolean } = {}
+		local walk = visitor.create()
+		walk.visitExprCall = function(node: syntax.CstExprCall): boolean
+			local arg = node.arguments[1]
+			if node.func.tag == "global" and node.func.name.text == "require" and arg and arg.tag == "string" then
+				local alias = arg.value.text:match("^@([%w_.%-]+)")
+				if alias ~= nil and not ROBLOX_ALIASES[alias] and not seen[alias] then
+					seen[alias] = true
+					table.insert(
+						failures,
+						file
+							.. ": Lute-only require '@"
+							.. alias
+							.. "' fails in Roblox runtime; use relative or Instance paths"
+					)
+				end
+			end
+			return true
+		end
+		visitor.visitBlock(parser.parse(read(rawPath)).root, walk)
+	end
+	table.sort(failures)
+	return failures
+end
+
 return table.freeze({
 	aliases = aliases,
 	imports = imports,
@@ -127,4 +238,6 @@ return table.freeze({
 	compare = compare,
 	installedMount = installedMount,
 	installedRules = installedRules,
+	rojoRuntimePaths = rojoRuntimePaths,
+	runtimeAliasAudit = runtimeAliasAudit,
 })

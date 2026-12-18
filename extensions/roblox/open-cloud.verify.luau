@@ -235,6 +235,28 @@ return function(suite: Verify.Harness)
 			local owned = universe(PRIVATE, "PRIVATE")
 			owned.user = "users/" .. OPERATOR
 			expect(OpenCloud.destinationVisibility(owned, policy, PRIVATE)):toBeNil()
+
+			local userPolicy: OpenCloud.Policy = {
+				operatorUserId = OPERATOR,
+				userId = OPERATOR,
+				creatorType = "user",
+				universes = { [PRIVATE] = "private", [PUBLIC] = "public" },
+				contracts = policy.contracts,
+			}
+			local userOwned = { path = "universes/" .. PRIVATE, user = "users/" .. OPERATOR, visibility = "PRIVATE" }
+			expect(OpenCloud.destinationVisibility(userOwned, userPolicy, PRIVATE)):toBe("PRIVATE")
+			expect(OpenCloud.destinationVisibility(universe(PRIVATE, "PRIVATE"), userPolicy, PRIVATE)):toBeNil()
+			local wrongUser = { path = "universes/" .. PRIVATE, user = "users/999", visibility = "PRIVATE" }
+			expect(OpenCloud.destinationVisibility(wrongUser, userPolicy, PRIVATE)):toBeNil()
+			local ambiguous: OpenCloud.Policy = {
+				operatorUserId = OPERATOR,
+				groupId = GROUP,
+				userId = OPERATOR,
+				universes = { [PRIVATE] = "private" },
+				contracts = policy.contracts,
+			}
+			expect(OpenCloud.destinationVisibility(userOwned, ambiguous, PRIVATE)):toBeNil()
+			expect(OpenCloud.destinationVisibility(universe(PRIVATE, "PRIVATE"), ambiguous, PRIVATE)):toBeNil()
 		end)
 
 		it("requires exactly the write place scope for the target universe from an active operator key", function()

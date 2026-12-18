@@ -29,6 +29,12 @@ local function checkPins(files: { string })
 	local aliases = Policy.aliases(fs.readFileToString(".config.luau"))
 	local registered = require("../lint.config").lute.lint.rulepaths
 	local failures = Policy.audit(pins, aliases, used, registered, installedRules)
+	if fs.exists("default.project.json") then
+		local runtimeRoots = Policy.rojoRuntimePaths(fs.readFileToString("default.project.json"))
+		for _, problem in Policy.runtimeAliasAudit(files, fs.readFileToString, runtimeRoots) do
+			table.insert(failures, problem)
+		end
+	end
 	assert(#failures == 0, table.concat(failures, "\n"))
 end
 

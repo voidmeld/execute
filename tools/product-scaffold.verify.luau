@@ -264,6 +264,12 @@ return function(suite: Verify.Harness)
 			local state = fs.readFileToString(repo .. "/STATE.md")
 			fs.writeStringToFile(repo .. "/STATE.md", (state:gsub("%(%[date%]%)", "(2026-01-02)")))
 			reject("probe.luau", "--!strict\n-- explanation\nreturn 1\n", "prohibited comment")
+			fs.writeStringToFile(
+				repo .. "/probe.luau",
+				"--!strict\n-- lute-lint-global-ignore(play_boundaries)\nreturn 1\n"
+			)
+			expect(run(lute, "run", check):find("Product checks passed", 1, true) ~= nil):toBe(true)
+			fs.remove(repo .. "/probe.luau")
 			reject("probe.luau", "--!strict\nreturn 1 :: number\n", "type casts are forbidden")
 			reject("probe.lua", "return 1\n", "requires --!strict")
 			reject("probe.luau", "--!strict\nlocal n: any = 1\nreturn n\n", "explicit any is forbidden")

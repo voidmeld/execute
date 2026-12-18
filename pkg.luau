@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.55.1",
+		version = "0.55.2",
 		files = {
 			"/AGENTS.template.md",
 			"/ACCEPTANCE.template.md",
