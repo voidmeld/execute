@@ -207,15 +207,18 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 		end
 	end
 	local pending = table.clone(entries)
+	local queued: { [string]: boolean } = {}
 	for _, entry in entries do
 		paths[entry] = true
+		queued[entry] = true
 	end
 	while #pending > 0 do
 		local file = table.remove(pending)
 		if file and file:match("%.luau?$") and tree.source.read(file) then
 			note(file)
 			for _, target in UnitReuse.edges(file, tree) do
-				if not paths[target] then
+				if not queued[target] then
+					queued[target] = true
 					paths[target] = true
 					table.insert(pending, target)
 				end

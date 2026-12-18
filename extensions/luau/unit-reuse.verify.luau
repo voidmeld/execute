@@ -127,6 +127,23 @@ return function(suite: Verify.Harness)
 			test.expect(probes):toBe(2)
 		end)
 
+		test.it("follows imports even when a parent names the imported file as data first", function()
+			local entry = "src/entry.luau"
+			local inner = "src/inner.luau"
+			local leaf = "src/leaf.luau"
+			local modules = {
+				[entry] = 'local path = "src/inner.luau"\nreturn require("./outer")',
+				["src/outer.luau"] = 'return require("./inner")',
+				[inner] = 'return require("./leaf")',
+				[leaf] = "return 1",
+			}
+			local tree =
+				UnitReuse.tree(source(modules), kinds({ [inner] = "file" }), { [entry] = true, [inner] = true })
+			local dependencies = UnitReuse.dependencies({ entry }, tree)
+			test.expect(UnitReuse.cause({ leaf }, dependencies)):toBe(leaf)
+			test.expect(UnitReuse.cause({ "src/unrelated.luau" }, dependencies)):toBeNil()
+		end)
+
 		test.it("depends on the unit, its requires, named repository paths and vendored pins", function()
 			local tree = UnitReuse.tree(source(files), kinds(known), tracked, vendored)
 			local dependencies = UnitReuse.dependencies({ unit, spec }, tree)
