@@ -3,6 +3,10 @@
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 
+## 0.55.1
+
+- Luau check reuse follows transitive imports even when an earlier string literal names the same module. Editing a nested dependency now reruns the affected check.
+
 ## 0.55.0
 
 - `land-evidence` counts frames and clips in nested run folders, exports a narrow `Evidence.Disk` type (passing `fs` still works) and takes an optional `dataFieldsExclude` list so nested interface folders still need evidence.
