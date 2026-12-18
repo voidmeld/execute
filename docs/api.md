@@ -51,7 +51,7 @@ Follow the [Roblox guide](../extensions/roblox/README.md) for test destinations,
 
 The generated [check](../templates/product/tools/check.luau) covers tracked and untracked, non-ignored `.luau` and `.lua` files.
 The generated package lock is exempt from source formatting and strict typing.
-[Check-comments](../tools/check-comments.luau) allows compiler directives and required license notices.
+[Check-comments](../tools/check-comments.luau) allows compiler directives, `-- lute-lint-*` rule directives, and required license notices.
 [Check-no-any](../tools/check-no-any.luau) requires `--!strict` and rejects explicit `any` and type casts.
 
 [StyLua](../templates/product/stylua.toml) checks tabs, width 120, `AutoPreferDouble`, input call parentheses,
@@ -63,7 +63,7 @@ Each needs an alias to its installed directory, an import in maintained code and
 The disk can be the standard filesystem module or any table with its `exists` and `listDirectory` functions, the product-lint `Disk` type.
 `installedMount(aliases, name, revision)` returns the matching package directory or nil and a diagnostic for an absent or mismatched alias.
 Review the rules when changing a pin. Configure scope and adapter exclusions in the product.
-Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`.
+Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`. `product-lint.rojoRuntimePaths(projectJson)` extracts Rojo-mapped Roblox runtime roots (excluding vendor/package directories) and `product-lint.runtimeAliasAudit(files, read, roots)` flags Lute-only `@alias` requires (outside `@self` and `@game`) in those runtime files.
 
 Roblox products can pass `--roblox-ecosystem` to the scaffold for [automatic registration](../extensions/roblox/docs/ECOSYSTEM.md#lint-rules).
 The optional [lint template](../extensions/roblox/ecosystem/lint.config.luau) uses the [ecosystem rule selector](../extensions/roblox/ecosystem/rules.luau).
@@ -674,7 +674,7 @@ access. It decodes an entry whose value is a JSON string. It returns `nil` and `
 
 In the Execute source checkout, see `extensions/roblox/open-cloud.verify.luau` for the executable specification.
 
-This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, and `OpenCloud.CredentialReceipt`.
+This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.CreatorType`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, and `OpenCloud.CredentialReceipt`.
 
 ## Rojo endpoint
 
@@ -746,7 +746,7 @@ one write-only place scope that includes the universe.
 
 `destinationVisibility(universe: unknown, policy: Policy, universeId: string) -> string?`
 
-`destinationVisibility` returns `PRIVATE` or an admitted `PUBLIC` for a group-owned universe in the policy.
+`destinationVisibility` returns `PRIVATE` or an admitted `PUBLIC` for a group-owned (`groupId`) or user-owned (`userId` / `creatorType = "user"`) universe in the policy.
 
 ### `OpenCloud.preflight`
 
