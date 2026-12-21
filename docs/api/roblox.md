@@ -195,3 +195,88 @@ assert(PlaceEvidence.matchesPrepared(attempt, paths, isSha256))
 ```
 
 Supply `artifact`, `projectBytes` and `identityBytes` from the prepared checkout. The journal can retain the returned paths, digests and artifact size. The reader validates the stored shape and destination paths. Comparing the recorded digests to fresh bytes remains the caller's responsibility.
+
+## Publish targets
+
+Declare every place a product publishes in one matrix, then build and publish them by name.
+`PublishTargets.matrix(rows)` takes `PublishTargets.Row` values: a `name`, the `universeId` and `placeId` as
+decimal strings, the Rojo `project` file and an optional `output`. A missing output becomes
+`build/<name>.rbxl`. It returns `PublishTargets.Target` values in declared order, or `nil` and one of:
+
+- `publish_targets_empty`
+- `publish_target_name_invalid:<index>` for a name that is not letters, digits, `_` or `-`, or
+  `publish_target_name_duplicate:<name>`
+- `publish_target_universe_invalid:<name>` or `publish_target_place_invalid:<name>` for an id that is not a
+  positive decimal string
+- `publish_target_place_duplicate:<name>` when two rows name the same universe and place
+- `publish_target_project_missing:<name>`, `publish_target_output_missing:<name>` or
+  `publish_target_output_duplicate:<name>`
+
+```luau
+local PublishTargets = require("@execute/extensions/roblox/publish-targets")
+local targets = assert(PublishTargets.matrix({
+	{ name = "staging", universeId = "1001", placeId = "2001", project = "default.project.json" },
+	{ name = "production", universeId = "1002", placeId = "2002", project = "default.project.json" },
+}))
+local builds = PublishTargets.build(targets, run)
+local rows = PublishTargets.each(assert(PublishTargets.select(targets, { "staging" })), publishOne)
+local unsettled = PublishTargets.settled(rows)
+```
+
+`PublishTargets.select(targets, names)` returns the named targets in matrix order, or `nil` and
+`publish_target_unknown:<name>`, or `publish_targets_empty` when no name is given.
+`PublishTargets.buildCommand(target)` returns `rojo build <project> --output <output>` as an argument list.
+`PublishTargets.build(targets, run)` passes each command to your `run`, which returns a
+`PublishTargets.CommandResult` with `exitcode`, `stdout` and `stderr`. It builds every target and returns one
+`PublishTargets.Build` each, with `ok` and a `detail`: `built <output>`, `build_exit_<code>:<last output line>`
+or `build_threw:<error>`.
+
+`PublishTargets.each(targets, publish)` calls your `publish(target)` in order and returns one
+`PublishTargets.Publication` per target with the `status`, `reason` and optional `version` it returned.
+Wrap [one journaled publication](#issue-one-journaled-place-publication) in that function. After the first
+status other than `PUBLISHED` it attempts no later target and reports each as `SKIPPED` with
+`publish_target_not_attempted`. A `publish` that raises is reported as `AMBIGUOUS` with
+`publish_target_threw:<error>`, because the upload may have landed.
+`PublishTargets.settled(rows)` returns the first row that is not `PUBLISHED`, or `nil` when all are.
+Authorization, the key, each target's journal and every retry decision stay with the caller.
+
+In the Execute source checkout, see `extensions/roblox/publish-targets.verify.luau` for the executable specification.
+
+## Post-publish smoke
+
+After a place is published, run the product's own probe against it and record what a user would meet.
+`PublishSmoke.run(target, version, probe, host)` calls a `PublishSmoke.Probe`, your function that takes the
+target and version and returns a `PublishSmoke.Reading`. A reading has `ok`, an optional measured `value`
+such as seconds until a user can act, and an optional `detail`. The `PublishSmoke.Host` supplies your `clock`
+in seconds, an optional `slowAfter` threshold and an optional `timeoutSeconds`.
+
+```luau
+local PublishSmoke = require("@execute/extensions/roblox/publish-smoke")
+local outcome = PublishSmoke.run(target, version, joinAndMeasure, { clock = os.clock, slowAfter = 20 })
+ledger = PublishSmoke.record(ledger, outcome)
+local held = PublishSmoke.refusal(ledger, { target.name }, unprovenLimit, reason)
+```
+
+It returns a `PublishSmoke.Outcome` with the `target` name, `version`, `release` key, `result`, `value`,
+`detail` and the `seconds` the probe took. The result uses the [release outcome](release.md#release-outcomes) words:
+
+- `pass` or `slow` for an `ok` reading, chosen by `ReleaseOutcome.classify` against `slowAfter`; with no
+  threshold it is `pass`, and with no value the elapsed seconds are the value
+- `refused` when the reading is not `ok`, with its detail or `publish_smoke_refused`, and when the probe raises,
+  with `publish_smoke_probe_threw:<error>`
+- `unproven` with `publish_smoke_timed_out:<seconds>s` when an `ok` probe ran longer than `timeoutSeconds`, or
+  with `publish_smoke_value_invalid` for a negative or non-finite value
+
+The helper cannot interrupt a probe, so the probe must enforce its own deadline.
+`PublishSmoke.release(target, version)` returns the key `<target>@<version>` and raises when either part
+contains a space or the target contains `@`. `PublishSmoke.all(targets, versions, probe, host)` probes each
+target at the version mapped to its name and raises when a target has none.
+
+`PublishSmoke.record(bytes, outcome)` returns the next release outcome bytes with that key's result, through
+`ReleaseOutcome.record`. Record `unproven` under the same key when the place is published.
+One record then holds every target, so `ReleaseOutcome.refusal` on it reads only the latest rows of all targets.
+`PublishSmoke.refusal(bytes, targets, limit, reason)` applies the same rule to each named target's own rows
+and returns the first `release_outcome_unproven:<count>` or `release_outcome_refused:<release>`, or `nil`.
+The limit, the thresholds and what the probe does stay with the product.
+
+In the Execute source checkout, see `extensions/roblox/publish-smoke.verify.luau` for the executable specification.

@@ -27,6 +27,7 @@ return {
 			"/docs/api/**",
 			"/docs/UPGRADING.md",
 			"/extensions/**",
+			"/examples/**",
 			"/tools/check-comments.luau",
 			"/tools/check-no-any.luau",
 			"/tools/lib/check-result.luau",
