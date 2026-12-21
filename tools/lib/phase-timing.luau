@@ -95,9 +95,12 @@ function PhaseTiming.new(host: Host): Timer
 		rows = function(): { Phase }
 			local copy: { Phase } = {}
 			for _, phase in phases do
-				table.insert(copy, table.freeze(table.clone(phase)))
+				local row: Phase = { name = phase.name, seconds = phase.seconds, ok = phase.ok }
+				table.insert(copy, row)
+				table.freeze(row)
 			end
-			return table.freeze(copy)
+			table.freeze(copy)
+			return copy
 		end,
 		total = function(): number
 			return totalOf(phases)

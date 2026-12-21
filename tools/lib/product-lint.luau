@@ -259,7 +259,8 @@ end
 
 local function duplicates(lock: string): { string }
 	local revisions: { [string]: { string } } = {}
-	for name, rev in lock:gmatch('%["([^"@]+)@([^"]+)"%]%s*=') do
+	for key in lock:gmatch('%["([^"@]+@[^"]+)"%]%s*=') do
+		local name, rev = assert(key:match("^[^@]+")), assert(key:match("@(.+)$"))
 		local known = revisions[name] or {}
 		if not table.find(known, rev) then
 			table.insert(known, rev)
