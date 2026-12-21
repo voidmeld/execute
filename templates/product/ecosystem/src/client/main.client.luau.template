@@ -1,0 +1,22 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Facet = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Facet"))
+local Starter = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Starter"))
+
+local remote = ReplicatedStorage:WaitForChild(Starter.REMOTE)
+assert(remote:IsA("RemoteEvent"), Starter.REMOTE .. " must be a RemoteEvent")
+
+local app = Facet.app({ name = "Starter" })
+local UI = app.UI
+
+local function Home()
+	return UI.Screen({
+		UI.Text({ text = Starter.status(0) }),
+	})
+end
+
+app.mount(Home)
+script.Destroying:Connect(app.dispose)
+remote:FireServer(Starter.REQUEST)

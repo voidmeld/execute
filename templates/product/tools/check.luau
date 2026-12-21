@@ -1,5 +1,6 @@
 --!strict
 
+local Files = require("@execute/tools/lib/ops-files")
 local Policy = require("@execute/tools/lib/product-lint")
 local Repository = require("@verify/src/checks/repository")
 local Verify = require("@verify/src/core")
@@ -53,12 +54,37 @@ local function run(argv: { string })
 	end
 end
 
+local function analyze(files: { string }, ...: string)
+	local argv =
+		{ "luau-lsp", "analyze", "--flag:LuauSolverV2=true", "--ignore=**/.lute/**", "--ignore=**/.lpm/**", ... }
+	table.move(files, 1, #files, #argv + 1, argv)
+	run(argv)
+end
+
+local function analyzeRuntime(runtime: { string })
+	local loadLock: (string) -> Policy.DefinitionsLock = require
+	local types, problem = Policy.definitions(loadLock("./roblox-types.lock"), {
+		exists = fs.exists,
+		read = fs.readFileToString,
+		sha256 = Files.sha256,
+		fetch = function(url: string, path: string): boolean
+			return execute({ "curl", "--fail", "--location", "--silent", "--create-dirs", "--output", path, url }).ok
+		end,
+	})
+	assert(types, problem)
+	fs.createDirectory(".lute", { makeParents = true })
+	run({ "rojo", "sourcemap", "default.project.json", "--output", ".lute/sourcemap.json" })
+	analyze(runtime, "--platform=roblox", "--sourcemap=.lute/sourcemap.json", "--definitions=" .. types)
+end
+
 local function check()
-	local tools = ".lpm/execute@<rev>/tools/"
+	local mount = Policy.aliases(fs.readFileToString(".config.luau")).execute
+	local tools = assert(mount, ".config.luau: bind @execute to the installed package"):gsub("^%./", "") .. "/tools/"
 	run({ "lute", "run", tools .. "check-comments.luau" })
 	run({ "lute", "run", tools .. "check-no-any.luau" })
 	run({ "lute", "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
 	run({ "lute", "run", tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" })
+	run({ "lute", "run", tools .. "check-links.luau" })
 
 	local files = Repository.selected({
 		untracked = true,
@@ -66,22 +92,23 @@ local function check()
 		exclude = { ["pkg.lock.luau"] = true },
 	})
 	local format = { "stylua", "--check", "--config-path", "stylua.toml" }
-	local analyze = {
-		"luau-lsp",
-		"analyze",
-		"--platform=standard",
-		"--flag:LuauSolverV2=true",
-		"--ignore=**/.lute/**",
-		"--ignore=**/.lpm/**",
-	}
-	for _, path in files do
-		table.insert(format, path)
-		table.insert(analyze, path)
-	end
+	table.move(files, 1, #files, #format + 1, format)
 	run(format)
 	lint(execute, fs.exists)
 	checkPins(files)
-	run(analyze)
+
+	local runtime: { string }, host: { string } = {}, files
+	if fs.exists("tools/roblox-types.lock.luau") then
+		local project = fs.readFileToString("default.project.json")
+		runtime, host = Policy.runtimeFiles(files, Policy.rojoRuntimePaths(project))
+	end
+	analyze(host, "--platform=standard")
+	if #runtime > 0 then
+		analyzeRuntime(runtime)
+	end
+	if fs.exists("tools/place-boot.luau") then
+		run({ "lute", "run", "tools/place-boot.luau" })
+	end
 
 	for _, path in files do
 		if path:match("%.verify%.luau$") then

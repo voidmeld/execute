@@ -104,7 +104,7 @@ the paths of nonempty regular files relative to the evidence folder, with `/` be
 
 ### Acceptance and scenario checks
 
-Keep the rows of [ACCEPTANCE.md](../../ACCEPTANCE.template.md) in priority order, in one table or split across linked files.
+Keep the rows of [ACCEPTANCE.md](../../templates/ACCEPTANCE.template.md) in priority order, in one table or split across linked files.
 Follow its scenario convention for each row.
 The [burn-down](../../templates/product/tools/burndown.luau) and seat both call [Checklist.ledger](../../tools/lib/checklist.luau).
 It returns rows or raises on a malformed table, duplicate ID, unknown status or missing live citations.
@@ -135,7 +135,7 @@ Split the ledger when one file is too long to review or its pillars have separat
 
 ### Feature map
 
-Keep [FEATURES.md](../../FEATURES.template.md) as the index, with one row per user-facing feature under its pillar.
+Keep [FEATURES.md](../../templates/FEATURES.template.md) as the index, with one row per user-facing feature under its pillar.
 A long pillar moves to `features/<pillar>.md`, linked from the index and listed as `doc` in `tools/agentic.policy`.
 The generated check runs [check-features](../../tools/check-features.luau) on the ledger, the index and that directory.
 

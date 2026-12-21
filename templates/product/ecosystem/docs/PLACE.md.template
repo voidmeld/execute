@@ -1,0 +1,27 @@
+# Place
+
+The place is a thin runtime over the pinned libraries. [default.project.json](../default.project.json) mounts it for Rojo.
+Use a library module where one fits, and fix friction in that library by pull request.
+The [ecosystem guide](https://github.com/voidmeld/execute/blob/<rev>/extensions/roblox/docs/ECOSYSTEM.md) says what each library owns and how to move a pin.
+
+| Part | Source | Check |
+| --- | --- | --- |
+| Server entry: admits remote calls and holds a profile session per player | [main.server.luau](../src/server/main.server.luau) | [Place boot](../tools/place-boot.luau) |
+| Client entry: mounts the interface | [main.client.luau](../src/client/main.client.luau) | [Place boot](../tools/place-boot.luau) |
+| Shared rules: plain Luau with no engine calls | [Starter.luau](../src/shared/Starter.luau) | [Starter.verify.luau](../src/shared/Starter.verify.luau) |
+| Studio scenario: checkpoints and device profiles | [boot.luau](../scenarios/boot.luau) | [boot.lute.verify.luau](../scenarios/boot.lute.verify.luau) |
+
+## Rules
+
+- Runtime files under `src/` require by instance path or relative path. An `@alias` require works only under Lute, and `lute run tools/check.luau` rejects one there.
+- The two entries are the host setup. Only they create the Facet app and touch remotes, so [lint.config.luau](../lint.config.luau) exempts them from the library boundary rules.
+- Keep one Compose in the place: the copy mounted under Facet. Read it through `Facet.Compose`.
+- Put rules that need no engine in `src/shared` and prove them with a `*.verify.luau` file beside them. Rojo leaves those files out of the place.
+- `lute run tools/check.luau` type-checks runtime files against the pinned Roblox definitions in [roblox-types.lock.luau](../tools/roblox-types.lock.luau), then builds and boots the place headless.
+
+## Proof
+
+Headless checks prove that the place builds, boots and keeps its rules. They do not prove what a player sees.
+For a player-visible change, run the scenario in Studio on each profile it names and keep the frames and clips as the [acceptance ledger](../ACCEPTANCE.md) describes.
+Verify's [scenario guide](https://github.com/voidmeld/verify/blob/<verify>/docs/scenarios.md) covers the Studio run, its checkpoints and its device profiles.
+Add a waypoint and its checkpoint to the scenario before the code that reaches it.

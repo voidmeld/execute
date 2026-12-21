@@ -6,7 +6,7 @@ when direction or the process changes, not on every tick. Keep it to about one s
 
 ## Process
 
-The [six points](docs/quality-loop.md#process) with this product's values. Change the process here and nowhere else.
+The [six points](../docs/quality-loop.md#process) with this product's values. Change the process here and nowhere else.
 
 1. Loop: use the live product as [an established user: which prepared accounts, never the owner's own] on [the
    device users hold]. Fix the worst thing a user meets and prove it with [a recording] beside a reference.
@@ -25,7 +25,7 @@ product, and how each connects to the tree]. The judge runs on [model]. Simplifi
 against [target]. [A budget line, if the owner rations usage.]
 
 Implementation: [solo, hands or delegated], the mode `lanes mode` prints. The operator works each brief through the
-[solo loop](docs/quality-loop.md#solo-mode) unless helpers own it. [Helpers, if any: harness, models and caps.]
+[solo loop](../docs/quality-loop.md#solo-mode) unless helpers own it. [Helpers, if any: harness, models and caps.]
 
 ## Direction
 

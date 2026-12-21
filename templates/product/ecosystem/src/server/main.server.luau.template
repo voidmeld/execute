@@ -1,0 +1,65 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Play = ReplicatedStorage.Packages.Play
+local Admission = require(Play.roblox["remote-admission"])
+local Payload = require(Play.core.net.payload)
+local Persistence = require(Play.core.persistence)
+local Starter = require(ReplicatedStorage.Shared.Starter)
+
+local remote = ReplicatedStorage:WaitForChild(Starter.REMOTE)
+assert(remote:IsA("RemoteEvent"), Starter.REMOTE .. " must be a RemoteEvent")
+
+local function keyFor(player: Player): string
+	return tostring(player.UserId)
+end
+
+local admission = Admission.new({
+	clock = os.clock,
+	keyFor = keyFor,
+	budget = function(_channel: string)
+		return Starter.BUDGET
+	end,
+	payload = { bounds = Starter.BOUNDS },
+	maxKeys = 64,
+	connect = function(event: RemoteEvent, deliver: (Player, ...unknown) -> ()): () -> ()
+		local connection = event.OnServerEvent:Connect(function(player: Player, ...: unknown)
+			deliver(player, ...)
+		end)
+		return function()
+			connection:Disconnect()
+		end
+	end,
+	own = function(_release: () -> ()) end,
+	notify = function(_channel: string, _player: Player, _reason: string) end,
+})
+
+admission.serve(Starter.REMOTE, remote, function(player: Player, arguments: Payload.Arguments)
+	local reply = Starter.reply(arguments[1])
+	if reply then
+		remote:FireClient(player, reply)
+	end
+end)
+
+local Session = Persistence.profile_session.create(Starter.SESSION)
+local sessions: { [Player]: Persistence.ProfileSessionState } = {}
+
+local function open(player: Player)
+	sessions[player] = Session.open(os.clock())
+end
+
+Players.PlayerAdded:Connect(open)
+for _, player in Players:GetPlayers() do
+	open(player)
+end
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	admission.forget(keyFor(player))
+	local session = sessions[player]
+	sessions[player] = nil
+	if session and Session.close(session, os.clock()).ok and Session.begin(session, os.clock()).ok then
+		Session.finish(session, os.clock(), true)
+	end
+end)

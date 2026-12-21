@@ -1,5 +1,7 @@
 --!strict
 
+local Pins = require("../../extensions/roblox/ecosystem/pins")
+
 export type File = { path: string, text: string }
 export type Host = {
 	exists: (path: string) -> boolean,
@@ -8,7 +10,23 @@ export type Host = {
 
 local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
-local verify = "v0.19.0"
+local ecosystemFiles = {
+	"default.project.json",
+	"docs/ASSETS.md",
+	"docs/PLACE.md",
+	"generate/briefs/briefs.verify.luau",
+	"generate/briefs/example-crate.generate.luau",
+	"scenarios/boot.luau",
+	"scenarios/boot.lute.verify.luau",
+	"src/client/main.client.luau",
+	"src/server/main.server.luau",
+	"src/shared/Starter.luau",
+	"src/shared/Starter.verify.luau",
+	"tools/place-boot.luau",
+	"tools/roblox-types.lock.luau",
+}
+local ecosystemRoute =
+	"| Change the place or an asset | `rg -n 'path' default.project.json` | [Place](docs/PLACE.md), [asset rules](docs/ASSETS.md) |\n"
 local seat = "lute run tools/seat.luau"
 local routes = table.concat({
 	"",
@@ -19,9 +37,17 @@ local routes = table.concat({
 	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
 	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner decisions](OWNER.md), [feature map](FEATURES.md) |",
 	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Acceptance ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
-	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](docs/api/product-kit.md#product-kit) |",
+	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](../docs/api/product-kit.md#product-kit) |",
 	"",
 }, "\n")
+
+local function entry(name: string, source: string, rev: string): string
+	return ('\t\t\t%s = {\n\t\t\t\tsourceKind = "github",\n\t\t\t\tsource = "%s",\n\t\t\t\trev = "%s",\n\t\t\t},\n'):format(
+		name,
+		source,
+		rev
+	)
+end
 
 function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean?): { File }
 	assert(
@@ -34,9 +60,10 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 	end
 	local base = "https://github.com/voidmeld/execute/blob/" .. rev .. "/"
 	for _, name in documents do
-		local text = (read(name .. ".template.md") .. (if name == "AGENTS" then routes else ""))
+		local tail = if name ~= "AGENTS" then "" elseif ecosystem then routes .. ecosystemRoute else routes
+		local text = (read("templates/" .. name .. ".template.md") .. tail)
 			:gsub("%.template%.md%)", ".md)")
-			:gsub("%]%(%s*docs/", "](" .. base .. "docs/")
+			:gsub("%]%(%s*%.%./docs/", "](" .. base .. "docs/")
 			:gsub("<operator command>", seat)
 			:gsub("<fast guardrail command>", "lute run tools/check.luau")
 			:gsub("%[operator command%]", seat)
@@ -48,18 +75,29 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 		end
 		add(name .. ".md", text)
 	end
+	local names: { string } = {}
+	for name in Pins do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	local function fill(text: string): string
+		local filled = text:gsub("<rev>", rev)
+		for _, name in names do
+			filled = filled:gsub("<" .. name .. ">", Pins[name].rev)
+		end
+		return filled
+	end
 	local function template(path: string): string
 		if ecosystem and path == "lint.config.luau" then
 			return read("extensions/roblox/ecosystem/lint.config.luau")
 		end
-		return (read("templates/product/" .. path):gsub("<rev>", rev):gsub("<verify>", verify))
+		return fill(read("templates/product/" .. path))
 	end
 	for _, path in
 		{
 			"OWNER.md",
 			"stylua.toml",
 			"lint.config.luau",
-			"tools/agentic.policy",
 			"tools/check.luau",
 			"tools/burndown.luau",
 			"tools/lanes.luau",
@@ -71,11 +109,44 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 	end
 	local rokit = read("rokit.toml")
 	local sdk = assert(rokit:match('lute%s*=%s*"[^"@]+@(%d+%.%d+%.%d+)'), "restore the Lute pin in rokit.toml")
-	add("pkg.luau", template("manifest.luau"))
-	add(".config.luau", (template("config.luau"):gsub("<sdk>", sdk)))
-	add("rokit.toml", rokit .. 'rojo = "rojo-rbx/rojo@7.7.1"\n')
+	local manifest, config, policy =
+		template("manifest.luau"), template("config.luau"), template("tools/agentic.policy")
+	if ecosystem then
+		local groups = { [false] = {}, [true] = { entry("execute", "https://github.com/voidmeld/execute", rev) } }
+		local aliases: { string } = {}
+		for _, name in names do
+			local pin = Pins[name]
+			table.insert(groups[pin.dev], entry(name, pin.source, pin.rev))
+			if name ~= "verify" then
+				table.insert(aliases, ('\t\t\t%s = "./.lpm/%s@%s",\n'):format(name, name, pin.rev))
+			end
+		end
+		table.sort(groups[true])
+		manifest = "--!strict\n\nreturn {\n\tpackage = {\n\t\tdependencies = {\n"
+			.. table.concat(groups[false])
+			.. "\t\t},\n\t\tdev_dependencies = {\n"
+			.. table.concat(groups[true])
+			.. "\t\t},\n\t},\n}\n"
+		config = config:gsub("\t\t\tverify = ", table.concat(aliases) .. "\t\t\tverify = ")
+		local lines = { "doc docs/ASSETS.md", "doc docs/PLACE.md" }
+		for _, name in { "compose", "facet-critique-ui", "facet-use-facet", "generate", "play" } do
+			table.insert(lines, "skill .agents/skills/" .. name .. "/SKILL.md")
+			table.insert(lines, "skill .claude/skills/" .. name .. "/SKILL.md")
+		end
+		for _, path in ecosystemFiles do
+			table.insert(lines, "target " .. path)
+			local source = "templates/product/ecosystem/" .. path
+			add(path, fill(read(if path:match("%.json$") then source else source .. ".template")))
+		end
+		policy = policy:gsub("^budget %d+", "budget 4608") .. table.concat(lines, "\n") .. "\n"
+	end
+	add("tools/agentic.policy", policy)
+	add("pkg.luau", manifest)
+	add(".config.luau", (config:gsub("<sdk>", sdk)))
+	add("rokit.toml", rokit)
 	add(".gitignore", ".lpm/\n.lute/\n.ops/\n!/.claude/\n/.claude/*\n!/.claude/skills/\n")
 	add("CLAUDE.md", "@AGENTS.md\n")
+	add(".github/workflows/ci.yml", read("templates/product/ci.yml"))
 	local pr = ".github/pull_request_template.md"
 	add(pr, read(pr))
 	return files

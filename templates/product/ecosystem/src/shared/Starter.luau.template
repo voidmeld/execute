@@ -1,0 +1,29 @@
+--!strict
+
+local Starter = {}
+
+local immediateReasons: { [string]: boolean } = { leave = true }
+
+Starter.REMOTE = "StarterPing"
+Starter.REQUEST = "ping"
+Starter.REPLY = "pong"
+Starter.BUDGET = { capacity = 10, refillPerSec = 5 }
+Starter.BOUNDS = { maxArguments = 1, maxEntries = 8, maxDepth = 1, maxString = 32, maxKey = 16 }
+Starter.SESSION = {
+	leaseSeconds = 60,
+	renewBeforeSeconds = 20,
+	coalesceSeconds = 5,
+	shutdownSeconds = 10,
+	ordinaryReason = "changed",
+	immediateReasons = immediateReasons,
+}
+
+function Starter.reply(request: unknown): string?
+	return if request == Starter.REQUEST then Starter.REPLY else nil
+end
+
+function Starter.status(replies: number): string
+	return if replies == 0 then "Connecting" else ("Connected after %d replies"):format(replies)
+end
+
+return Starter

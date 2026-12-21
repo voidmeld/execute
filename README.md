@@ -8,7 +8,7 @@ Each project supplies two commands. One runs a fast check before a push. The oth
 
 ## Start in your project
 
-1. In your project root, copy [AGENTS.template.md](AGENTS.template.md) to `AGENTS.md` and [BACKLOG.template.md](BACKLOG.template.md) to `BACKLOG.md`.
+1. In your project root, copy [templates/AGENTS.template.md](templates/AGENTS.template.md) to `AGENTS.md` and [templates/BACKLOG.template.md](templates/BACKLOG.template.md) to `BACKLOG.md`.
 2. In `AGENTS.md`, list the commands, who may run them, and the rules everyone must follow.
 3. Put the owner's first request at the top of `BACKLOG.md`. Follow the [operating guide](docs/OPERATING.md) to make and check that change.
 
@@ -23,9 +23,9 @@ only the specified revision to the specified destination.
 | Serve Codex, Claude Code and Antigravity from one set of instructions and skills in a product | [Agent harness layout](docs/api/product-kit.md#agent-harness-layout) |
 | Check a product's feature map against its acceptance ledger, or split a long ledger across files | [Feature map](docs/api/product-kit.md#feature-map) and [acceptance checks](docs/api/product-kit.md#acceptance-and-scenario-checks) |
 | Keep an operation improving a product when the owner has nothing queued | [The six-point process](docs/quality-loop.md#process) |
-| Define who the product serves, its mission and the outcomes to judge | [Strategy template](STRATEGY.template.md) |
-| Keep the owner's direction and the process through context compaction, a new session or a handoff | [State](docs/quality-loop.md#state) and [its template](STATE.template.md) |
-| Seat an operator and keep an unattended operation checking itself | [Operator template](OPERATOR.template.md) |
+| Define who the product serves, its mission and the outcomes to judge | [Strategy template](templates/STRATEGY.template.md) |
+| Keep the owner's direction and the process through context compaction, a new session or a handoff | [State](docs/quality-loop.md#state) and [its template](templates/STATE.template.md) |
+| Seat an operator and keep an unattended operation checking itself | [Operator template](templates/OPERATOR.template.md) |
 | Print the next move from live lane, branch and landing state | [Operator brief](docs/api/operator.md#operator-brief) |
 | Choose who works the briefs: the operator alone, the operator with light-model hands, or helpers | [Dispatch modes](docs/quality-loop.md#dispatch-modes) |
 | Give an independent part of a change to a helper | [Helper brief](docs/helper-brief.md) and [agent adapters](adapters/README.md) |

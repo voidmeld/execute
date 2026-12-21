@@ -1,0 +1,37 @@
+--!strict
+
+local Bdd = require("@verify/src/bdd")
+local Compose = require("@compose/src/core")
+local Persistence = require("@play/src/core/persistence")
+local Starter = require("./Starter")
+local Verify = require("@verify/src/core")
+
+return function(suite: Verify.Harness)
+	local test = Bdd.create(suite)
+	local expect = test.expect
+
+	test.it("answers only the declared request", function()
+		expect(Starter.reply(Starter.REQUEST)):toBe(Starter.REPLY)
+		expect(Starter.reply("other")):toBe(nil)
+		expect(Starter.reply(nil)):toBe(nil)
+	end)
+
+	test.it("derives the status line from a reply count", function()
+		local replies = Compose.cell(0)
+		local status = Compose.formula(function(use): string
+			return Starter.status(use(replies))
+		end)
+		expect(status:peek()):toBe("Connecting")
+		replies:set(2)
+		expect(status:peek()):toBe("Connected after 2 replies")
+	end)
+
+	test.it("opens and releases a profile session under the shared lease", function()
+		local Session = Persistence.profile_session.create(Starter.SESSION)
+		local session = Session.open(0)
+		expect(Session.close(session, 1).ok):toBe(true)
+		expect(Session.begin(session, 1).ok):toBe(true)
+		Session.finish(session, 2, true)
+		expect(session.released):toBe(true)
+	end)
+end

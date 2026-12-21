@@ -9,6 +9,13 @@ type Names = { [string]: boolean }
 type Map = { [string]: string }
 type Counts = { [string]: number }
 export type Entry = { read name: string, read type: string }
+export type DefinitionsLock = { read url: string, read sha256: string, read path: string }
+export type DefinitionsHost = {
+	read exists: (string) -> boolean,
+	read read: (string) -> string,
+	read sha256: (string) -> string,
+	read fetch: (url: string, path: string) -> boolean,
+}
 export type Disk = {
 	read exists: (string) -> boolean,
 	read listDirectory: (string) -> { read [number]: Entry },
@@ -231,6 +238,35 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 	return failures
 end
 
+local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
+	local runtime: { string }, other: { string } = {}, {}
+	for _, rawPath in files do
+		local file = normalizePath(rawPath)
+		local mapped = false
+		if not file:match("%.verify%.luau$") and not isVendorPath(file) then
+			for _, root in roots do
+				mapped = mapped or underRoot(file, normalizePath(root))
+			end
+		end
+		table.insert(if mapped then runtime else other, rawPath)
+	end
+	return runtime, other
+end
+
+local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
+	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
+		return lock.path, nil
+	end
+	if not host.fetch(lock.url, lock.path) or not host.exists(lock.path) then
+		return nil, "could not fetch " .. lock.url .. " to " .. lock.path
+	end
+	local digest = host.sha256(host.read(lock.path))
+	if digest ~= lock.sha256 then
+		return nil, lock.path .. " has sha256 " .. digest .. " and the lock expects " .. lock.sha256
+	end
+	return lock.path, nil
+end
+
 return table.freeze({
 	aliases = aliases,
 	imports = imports,
@@ -238,6 +274,8 @@ return table.freeze({
 	compare = compare,
 	installedMount = installedMount,
 	installedRules = installedRules,
+	definitions = definitions,
 	rojoRuntimePaths = rojoRuntimePaths,
+	runtimeFiles = runtimeFiles,
 	runtimeAliasAudit = runtimeAliasAudit,
 })
