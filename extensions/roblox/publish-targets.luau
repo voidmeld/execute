@@ -38,6 +38,10 @@ function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 			return nil, "publish_target_project_missing:" .. name
 		elseif output == "" then
 			return nil, "publish_target_output_missing:" .. name
+		elseif row.project:sub(1, 1) == "-" then
+			return nil, "publish_target_project_invalid:" .. name
+		elseif output:sub(1, 1) == "-" then
+			return nil, "publish_target_output_invalid:" .. name
 		elseif outputs[output] then
 			return nil, "publish_target_output_duplicate:" .. name
 		end

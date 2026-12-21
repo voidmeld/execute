@@ -90,6 +90,7 @@ return function(suite: Verify.Harness)
 		expect(check:find('tools .. "check-links.luau" }', 1, true) ~= nil):toBe(true)
 		expect(check:find("execute@", 1, true)):toBe(nil)
 		expect(files["default.project.json"]):toBe(nil)
+		expect(files["AGENTS.md"]):toContain("[policy](tools/agentic.policy) |")
 	end)
 
 	test.it("keeps every scaffolded pin within the formatter's width at a full commit", function()
@@ -132,7 +133,7 @@ return function(suite: Verify.Harness)
 		expect(project:find("<", 1, true)):toBe(nil)
 		expect(Policy.rojoRuntimePaths(project)):toEqual({ "src/client", "src/server", "src/shared" })
 		local policy = files["tools/agentic.policy"]
-		expect(policy:match("^budget (%d+)\n")):toBe("4608")
+		expect(policy:match("^budget (%d+)\n")):toBe("4096")
 		for path, text in files do
 			if path:match("^docs/") then
 				expect(policy):toContain("\ndoc " .. path .. "\n")
@@ -143,7 +144,9 @@ return function(suite: Verify.Harness)
 				expect(text:sub(1, 9)):toBe("--!strict")
 			end
 		end
-		expect(files["AGENTS.md"]):toContain("[Place](docs/PLACE.md), [asset rules](docs/ASSETS.md)")
+		expect(files["AGENTS.md"]):toContain("[policy](tools/agentic.policy), [place](docs/PLACE.md) |")
+		expect(files["AGENTS.md"]:find("<place>", 1, true)):toBe(nil)
+		expect(files["docs/PLACE.md"]):toContain("[asset rules](ASSETS.md)")
 		expect(files["docs/PLACE.md"]):toContain("/blob/v9.9.9/extensions/roblox/docs/ECOSYSTEM.md")
 		expect(files["docs/PLACE.md"]):toContain("/verify/blob/" .. Pins.verify.rev .. "/docs/scenarios.md")
 		for _, profile in { "phone_portrait", "phone_landscape", "desktop", "console" } do

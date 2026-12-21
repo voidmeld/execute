@@ -4,6 +4,7 @@ local ComposeMount = require("@facet/compose_mount")
 local Lute = require("@verify/src/lute")
 local Policy = require("@execute/tools/lib/product-lint")
 local Roblox = require("@verify/src/roblox")
+local Starter = require("../src/shared/Starter")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
@@ -46,12 +47,29 @@ local function boot()
 			cache = Roblox.createPlaceCache(host),
 			files = Lute.fixture.files,
 		})
+		local problem: string? = nil
+		if #place.lines > 0 then
+			problem = "boot diagnostics:\n" .. table.concat(place.lines, "\n")
+		elseif #place.serverScripts == 0 or #place.clientScripts == 0 then
+			problem = "the server and client entries did not both run"
+		elseif not table.find(place.roots, "Starter") then
+			problem = "the client did not mount the Starter interface"
+		else
+			local wanted, shown = Starter.status(1), false
+			for _ = 1, 8 do
+				place.step()
+				for _, node in place.playerGui:GetDescendants() do
+					shown = shown or (node:IsA("TextLabel") and node.Text == wanted)
+				end
+			end
+			if not shown then
+				problem = 'the interface never showed "' .. wanted .. '": the remote round trip did not complete'
+			end
+		end
 		for index = #place.runtime.closeHandlers, 1, -1 do
 			place.runtime.closeHandlers[index]()
 		end
-		assert(#place.serverScripts > 0, "no server script ran")
-		assert(#place.clientScripts > 0, "no client script ran")
-		assert(#place.lines == 0, "boot diagnostics:\n" .. table.concat(place.lines, "\n"))
+		assert(problem == nil, problem)
 	end)
 	bridge.close()
 	assert(ok, tostring(failure))
@@ -69,4 +87,4 @@ local ok, failure = pcall(check)
 if not ok then
 	error("place boot: " .. tostring(failure) .. "\nFix the failure and rerun lute run tools/place-boot.luau", 0)
 end
-print("place boot: built " .. OUTPUT .. " and ran the server and client entries")
+print("place boot: built " .. OUTPUT .. " and completed the remote round trip in the simulator")

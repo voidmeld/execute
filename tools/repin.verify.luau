@@ -84,6 +84,88 @@ return function(suite: Verify.Harness)
 		expect(same):toBe(text)
 	end)
 
+	test.it("rewrites a mount only at a name boundary", function()
+		local change = { name = "compose", from = "v0.8.12", to = "v0.9.0" }
+		local text =
+			'a = "./.lpm/compose@v0.8.12"\nb = "./.lpm/mycompose@v0.8.12"\nc = "x-compose@v0.8.12"\ncompose@v0.8.12'
+		local rewritten, count = Repin.rewrite(text, change)
+		expect(count):toBe(2)
+		expect(rewritten):toBe(
+			'a = "./.lpm/compose@v0.9.0"\nb = "./.lpm/mycompose@v0.8.12"\nc = "x-compose@v0.8.12"\ncompose@v0.9.0'
+		)
+	end)
+
+	test.it("moves only tag pins to the latest release and keeps a commit pin unless it is named", function()
+		local current = {
+			play = { source = "p", rev = "v1.0.0" },
+			execute = { source = "e", rev = commit },
+			verify = { source = "v", rev = "v0.9.0" },
+		}
+		local listings = {
+			play = "1\trefs/tags/v1.1.0\n",
+			execute = "1\trefs/tags/v0.5.0\n",
+			verify = "1\trefs/heads/main\n",
+		}
+		expect(Repin.latestFor(current, listings, {})):toEqual({ play = "v1.1.0", verify = "v0.9.0" })
+		expect(Repin.latestFor(current, listings, { execute = "v0.5.0", play = "v1.0.5" })):toEqual({
+			execute = "v0.5.0",
+			play = "v1.0.5",
+			verify = "v0.9.0",
+		})
+	end)
+
+	test.it("makes a shared dependency follow the package that declares it", function()
+		local current = {
+			compose = { source = "c", rev = "v0.8.0" },
+			facet = { source = "f", rev = "v1.0.0" },
+			play = { source = "p", rev = "v2.0.0" },
+		}
+		local leader = [[
+return { package = {
+	dependencies = { compose = { source = "c", rev = "v0.8.5" }, absent = { source = "a", rev = "v9.0.0" } },
+	dev_dependencies = { play = { source = "p", rev = "v0.0.1" } },
+} }
+]]
+		local declared = { facet = Repin.declares(leader) }
+		expect(declared.facet.play):toBe(nil)
+		expect(Repin.declares("return { package = { dev_dependencies = {} } }")):toEqual({})
+		local resolved = assert(Repin.follow(current, { compose = "v0.9.9", facet = "v1.1.0" }, {}, declared))
+		expect(resolved):toEqual({ compose = "v0.8.5", facet = "v1.1.0" })
+		expect(assert(Repin.follow(current, { play = "v2.1.0" }, {}, declared))):toEqual({
+			compose = "v0.8.5",
+			play = "v2.1.0",
+		})
+		local refused, conflict = Repin.follow(current, { compose = "v0.9.9" }, { compose = "v0.9.9" }, declared)
+		expect(refused):toBe(nil)
+		expect(conflict):toBe("compose=v0.9.9 conflicts with facet v1.0.0, which declares compose v0.8.5")
+		expect(assert(Repin.follow(current, { compose = "v0.8.5" }, { compose = "v0.8.5" }, declared))):toEqual({
+			compose = "v0.8.5",
+		})
+	end)
+
+	test.it("refuses a revision the remote does not hold before anything is written", function()
+		local asked: { string } = {}
+		local function fetch(source: string, ref: string): string?
+			table.insert(asked, source .. " " .. ref)
+			return if ref == "refs/tags/v1.0.0" or ref == commit then "manifest" else nil
+		end
+		expect((Repin.exists("src", "v1.0.0", fetch))):toBe("manifest")
+		expect((Repin.exists("src", commit, fetch))):toBe("manifest")
+		local missing, problem = Repin.exists("src", "v9.9.9", fetch)
+		expect(missing):toBe(nil)
+		expect(problem):toBe("src has no v9.9.9")
+		local _, invalid = Repin.exists("src", "main", fetch)
+		expect(invalid):toBe("main is not a release tag or a full commit")
+		expect(asked):toEqual({ "src refs/tags/v1.0.0", "src " .. commit, "src refs/tags/v9.9.9" })
+	end)
+
+	test.it("resolves a tag to the commit it names, through an annotated tag", function()
+		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.0.0^{}\nccc3\trefs/tags/v1.0.1\n"
+		expect(Repin.tagCommit(listing, "v1.0.0")):toBe("bbb2")
+		expect(Repin.tagCommit(listing, "v1.0.1")):toBe("ccc3")
+		expect(Repin.tagCommit(listing, "v1.0")):toBe(nil)
+	end)
+
 	test.it("keeps the scaffold's Verify pin equal to this repository's own pin", function()
 		local own = Repin.pins(fs.readFileToString("pkg.luau"))
 		expect(Pins.verify.rev):toBe(own.verify.rev)
@@ -91,6 +173,7 @@ return function(suite: Verify.Harness)
 		for name, pin in Pins do
 			expect(shipped[name].rev):toBe(pin.rev)
 			expect(Repin.valid(pin.rev)):toBe(true)
+			expect(#pin.commit == 40 and Repin.valid(pin.commit)):toBe(true)
 			expect(pin.follows == nil or Pins[pin.follows] ~= nil):toBe(true)
 		end
 	end)

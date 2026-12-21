@@ -14,13 +14,13 @@ for index = 2, #process.args do
 	local key, value = process.args[index]:match("^%-%-(%l+)=(.+)$")
 	if key == "exclude" and value then
 		exclude[value] = true
-	elseif key == "allow" and value and value:match("^(.+)=(.+)$") then
-		local path, literal = value:match("^(.+)=(.+)$")
+	elseif key == "allow" and value and value:match("^(.-)=(.+)$") then
+		local path, literal = value:match("^(.-)=(.+)$")
 		local literals = allowedLiterals[assert(path)] or {}
 		table.insert(literals, assert(literal))
 		allowedLiterals[assert(path)] = literals
-	elseif key == "deny" and value and value:match("^(.+)=(.+)$") then
-		local pattern, why = value:match("^(.+)=(.+)$")
+	elseif key == "deny" and value and value:match("^(.-)=(.+)$") then
+		local pattern, why = value:match("^(.-)=(.+)$")
 		table.insert(rules, { pattern = assert(pattern), why = assert(why) })
 	else
 		error(USAGE, 0)

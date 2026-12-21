@@ -36,6 +36,11 @@ local function checkPins(files: { string })
 			table.insert(failures, problem)
 		end
 	end
+	if fs.exists("pkg.lock.luau") then
+		for _, problem in Policy.duplicates(fs.readFileToString("pkg.lock.luau")) do
+			table.insert(failures, problem)
+		end
+	end
 	assert(#failures == 0, table.concat(failures, "\n"))
 end
 
@@ -99,6 +104,10 @@ local function check()
 
 	local runtime: { string }, host: { string } = {}, files
 	if fs.exists("tools/roblox-types.lock.luau") then
+		assert(
+			fs.exists("default.project.json"),
+			"tools/roblox-types.lock.luau needs default.project.json: restore the Rojo project or remove the lock"
+		)
 		local project = fs.readFileToString("default.project.json")
 		runtime, host = Policy.runtimeFiles(files, Policy.rojoRuntimePaths(project))
 	end

@@ -60,6 +60,10 @@ return function(suite: Verify.Harness)
 				"publish_target_project_missing:staging"
 			)
 			expect(refusal({ row("staging", "10", "11", "") })):toBe("publish_target_output_missing:staging")
+			expect(refusal({ { name = "staging", universeId = "10", placeId = "11", project = "--watch" } })):toBe(
+				"publish_target_project_invalid:staging"
+			)
+			expect(refusal({ row("staging", "10", "11", "-o") })):toBe("publish_target_output_invalid:staging")
 			expect(refusal({ row("staging", "10", "11"), row("production", "20", "21", "build/staging.rbxl") })):toBe(
 				"publish_target_output_duplicate:production"
 			)
@@ -146,6 +150,7 @@ return function(suite: Verify.Harness)
 			expect(rows[2].status):toBe("AMBIGUOUS")
 			expect(rows[2].reason):toBe("publish_target_threw:journal closed")
 			expect(assert(PublishTargets.settled(rows)).target.name):toBe("production")
+			expect(PublishTargets.settled({})):toBe(nil)
 		end)
 	end)
 end

@@ -25,8 +25,6 @@ local ecosystemFiles = {
 	"tools/place-boot.luau",
 	"tools/roblox-types.lock.luau",
 }
-local ecosystemRoute =
-	"| Change the place or an asset | `rg -n 'path' default.project.json` | [Place](docs/PLACE.md), [asset rules](docs/ASSETS.md) |\n"
 local seat = "lute run tools/seat.luau"
 local routes = table.concat({
 	"",
@@ -34,10 +32,10 @@ local routes = table.concat({
 	"",
 	"| Task | Search from the root | Owner |",
 	"| --- | --- | --- |",
-	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
-	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner decisions](OWNER.md), [feature map](FEATURES.md) |",
-	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Acceptance ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
-	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](../docs/api/product-kit.md#product-kit) |",
+	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
+	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner](OWNER.md), [feature map](FEATURES.md) |",
+	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
+	"| Check a change | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [policy](tools/agentic.policy)<place> |",
 	"",
 }, "\n")
 
@@ -60,7 +58,8 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 	end
 	local base = "https://github.com/voidmeld/execute/blob/" .. rev .. "/"
 	for _, name in documents do
-		local tail = if name ~= "AGENTS" then "" elseif ecosystem then routes .. ecosystemRoute else routes
+		local place = if ecosystem then ", [place](docs/PLACE.md)" else ""
+		local tail = if name == "AGENTS" then routes:gsub("<place>", place) else ""
 		local text = (read("templates/" .. name .. ".template.md") .. tail)
 			:gsub("%.template%.md%)", ".md)")
 			:gsub("%]%(%s*%.%./docs/", "](" .. base .. "docs/")
@@ -138,7 +137,7 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 			local source = "templates/product/ecosystem/" .. path
 			add(path, fill(read(if path:match("%.json$") then source else source .. ".template")))
 		end
-		policy = policy:gsub("^budget %d+", "budget 4608") .. table.concat(lines, "\n") .. "\n"
+		policy ..= table.concat(lines, "\n") .. "\n"
 	end
 	add("tools/agentic.policy", policy)
 	add("pkg.luau", manifest)

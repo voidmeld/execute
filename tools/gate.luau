@@ -103,20 +103,13 @@ local producers: { Gate.ProducerDraft } = {
 		"tools",
 	}),
 	{
-		id = "ecosystem-pins",
-		kind = "command",
-		argv = { "lute", "run", "tools/check-ecosystem-pins.luau" },
-		tier = "slow",
-		why = "the ecosystem scaffold pins the latest release of each library",
-	},
-	{
 		id = "ecosystem-scaffold",
 		kind = "command",
 		argv = { "lute", "run", "tools/check-ecosystem-scaffold.luau" },
 		exclusive = true,
 		tier = "slow",
 		deadlineSeconds = 1800,
-		why = "a new ecosystem project installs its pins and passes its own check",
+		why = "a new ecosystem project installs its recorded pins and passes its own check",
 	},
 	{
 		id = "clean-clone",

@@ -38,8 +38,12 @@ return function(suite: Verify.Harness)
 			expect(rows[1].name):toBe("build")
 			expect(rows[1].ok):toBe(true)
 			expect(math.abs(rows[1].seconds - 1.24) < 1e-9):toBe(true)
-			table.insert(rows, { name = "extra", seconds = 1, ok = true })
+			expect((pcall(table.insert, rows, { name = "extra", seconds = 1, ok = true }))):toBe(false)
+			expect((pcall(function()
+				rows[1].seconds = 0
+			end))):toBe(false)
 			expect(#timer.rows()):toBe(1)
+			expect(math.abs(timer.rows()[1].seconds - 1.24) < 1e-9):toBe(true)
 		end)
 
 		it("records a failed phase and rethrows its error unchanged", function()

@@ -257,6 +257,33 @@ local function runtimeFiles(files: { string }, roots: { string }): ({ string }, 
 	return runtime, other
 end
 
+local function duplicates(lock: string): { string }
+	local revisions: { [string]: { string } } = {}
+	for name, rev in lock:gmatch('%["([^"@]+)@([^"]+)"%]%s*=') do
+		local known = revisions[name] or {}
+		if not table.find(known, rev) then
+			table.insert(known, rev)
+		end
+		revisions[name] = known
+	end
+	local failures: { string } = {}
+	for name, known in revisions do
+		if #known > 1 then
+			table.sort(known)
+			table.insert(
+				failures,
+				("pkg.lock.luau: %s resolves at %s; pin %s to the revision its dependent declares"):format(
+					name,
+					table.concat(known, " and "),
+					name
+				)
+			)
+		end
+	end
+	table.sort(failures)
+	return failures
+end
+
 local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
 	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
 		return lock.path, nil
@@ -279,6 +306,7 @@ return table.freeze({
 	installedMount = installedMount,
 	installedRules = installedRules,
 	definitions = definitions,
+	duplicates = duplicates,
 	rojoRuntimePaths = rojoRuntimePaths,
 	runtimeFiles = runtimeFiles,
 	runtimeAliasAudit = runtimeAliasAudit,

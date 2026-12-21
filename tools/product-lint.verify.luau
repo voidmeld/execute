@@ -119,4 +119,18 @@ return function(suite: Verify.Harness)
 		local _, offline = Policy.definitions(lock, host)
 		expect(offline):toBe("could not fetch https://example.test/types.d.luau to types.d.luau")
 	end)
+	test.it("reports a package the lock resolves at two revisions", function()
+		local lock = [[
+return { packages = {
+	["compose@v0.8.12"] = { name = "compose" },
+	["facet@v0.22.23"] = { name = "facet", dependencies = { compose = "compose@v0.8.11" } },
+	["compose@v0.8.11"] = { name = "compose" },
+	["play@v1.0.0"] = { name = "play" },
+} }
+]]
+		expect(Policy.duplicates(lock)):toEqual({
+			"pkg.lock.luau: compose resolves at v0.8.11 and v0.8.12; pin compose to the revision its dependent declares",
+		})
+		expect(Policy.duplicates((lock:gsub('%["compose@v0%.8%.11"%][^\n]+\n', "")))):toEqual({})
+	end)
 end

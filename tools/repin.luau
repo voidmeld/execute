@@ -4,16 +4,21 @@ local Repin = require("./lib/repin")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
-local usage = "usage: lute run <execute>/tools/repin.luau [--latest] [<name>=<release tag or full commit>]..."
-local requested: { [string]: string } = {}
+local usage =
+	"usage: lute run <execute>/tools/repin.luau [--latest] [--exclude=<path>]... [<name>=<release tag or full commit>]..."
+local explicit: { [string]: string } = {}
+local excluded: { [string]: boolean } = { ["pkg.lock.luau"] = true, ["CHANGELOG.md"] = true }
 local latest = false
 for index = 2, #process.args do
 	local argument = process.args[index]
 	local name, rev = argument:match("^([%w_%-]+)=(.+)$")
+	local skip = argument:match("^%-%-exclude=(.+)$")
 	if argument == "--latest" then
 		latest = true
+	elseif skip then
+		excluded[skip] = true
 	elseif name and rev then
-		requested[name] = rev
+		explicit[name] = rev
 	else
 		error(usage, 0)
 	end
@@ -21,17 +26,57 @@ end
 assert(fs.exists("pkg.luau"), "repin: run from the root that holds pkg.luau")
 local manifest = fs.readFileToString("pkg.luau")
 local pins = Repin.pins(manifest)
+
+local scratch = ".lute/tmp/repin-" .. tostring(process.pid())
+local function fetch(source: string, ref: string): string?
+	fs.createDirectory(scratch, { makeParents = true })
+	local function git(...: string): process.ProcessResult
+		return process.run({ "git", ... }, { cwd = scratch })
+	end
+	local found: string? = nil
+	if git("init", "-q", "--bare").ok and git("fetch", "-q", "--depth=1", source, ref).ok then
+		local shown = git("show", "FETCH_HEAD:pkg.luau")
+		found = if shown.ok then shown.stdout else ""
+	end
+	fs.removeDirectory(scratch, { recursive = true })
+	return found
+end
+
+local requested = explicit
 if latest then
+	local listings: { [string]: string } = {}
 	for name, pin in pins do
-		if requested[name] == nil and pin.source:match("^https://") then
+		if explicit[name] == nil and pin.source:match("^https://") then
 			local listed = process.run({ "git", "ls-remote", "--tags", "--refs", pin.source, "v*" })
 			assert(listed.ok, "repin: could not list tags of " .. pin.source .. "\n" .. listed.stderr)
-			requested[name] = Repin.latest(listed.stdout) or pin.rev
+			listings[name] = listed.stdout
+		end
+	end
+	requested = Repin.latestFor(pins, listings, explicit)
+end
+assert(next(requested) ~= nil, usage)
+for name in requested do
+	if not pins[name] then
+		error("repin: pkg.luau pins no " .. name .. ": add the dependency first", 0)
+	end
+end
+local declared: { [string]: Repin.Pins } = {}
+for name, pin in pins do
+	local target = requested[name] or pin.rev
+	if pin.source:match("^https://") then
+		local remote, problem = Repin.exists(pin.source, target, fetch)
+		if remote then
+			declared[name] = Repin.declares(remote)
+		elseif requested[name] then
+			error("repin: " .. tostring(problem), 0)
 		end
 	end
 end
-assert(next(requested) ~= nil, usage)
-local changes, problem = Repin.plan(manifest, requested)
+local resolved, conflict = Repin.follow(pins, requested, explicit, declared)
+if not resolved then
+	error("repin: " .. tostring(conflict), 0)
+end
+local changes, problem = Repin.plan(manifest, resolved)
 if not changes then
 	error("repin: " .. tostring(problem), 0)
 end
@@ -47,7 +92,7 @@ for path in listed.stdout:gmatch("[^\r\n]+") do
 	for _, suffix in suffixes do
 		text = text or path:match(suffix) ~= nil
 	end
-	if text and path ~= "pkg.lock.luau" and fs.exists(path) then
+	if text and not excluded[path] and fs.exists(path) then
 		local before = fs.readFileToString(path)
 		local after, total = before, 0
 		for _, change in changes do

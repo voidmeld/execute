@@ -69,6 +69,11 @@ local function pins(manifest: string): Pins
 	return found
 end
 
+local function declares(manifest: string): Pins
+	local block = manifest:match("[^%w_]dependencies%s*=%s*(%b{})")
+	return if block then pins(block) else {}
+end
+
 local function repository(source: string): string
 	return (source:gsub("/+$", ""):gsub("%.git$", ""))
 end
@@ -106,7 +111,8 @@ local function rewrite(text: string, change: Change, source: string?): (string, 
 			break
 		end
 		table.insert(kept, result:sub(from, start - 1))
-		if result:sub(finish + 1, finish + 1):match("[%w%.%-_]") then
+		local before = if start > 1 then result:sub(start - 1, start - 1) else ""
+		if before:match("[%w_%-]") or result:sub(finish + 1, finish + 1):match("[%w%.%-_]") then
 			table.insert(kept, mount)
 		else
 			table.insert(kept, change.name .. "@" .. change.to)
@@ -153,4 +159,97 @@ local function plan(manifest: string, requested: { [string]: string }): ({ Chang
 	return changes, nil
 end
 
-return table.freeze({ latest = latest, pins = pins, plan = plan, rewrite = rewrite, valid = valid })
+local function tagCommit(listing: string, tag: string): string?
+	local direct: string? = nil
+	for sha, ref in listing:gmatch("(%x+)%s+refs/tags/(%S+)") do
+		if ref == tag .. "^{}" then
+			return sha
+		elseif ref == tag then
+			direct = sha
+		end
+	end
+	return direct
+end
+
+local function commit(rev: string): boolean
+	return #rev == 40 and rev:match("^%x+$") ~= nil
+end
+
+local function latestFor(
+	current: Pins,
+	listings: { [string]: string },
+	explicit: { [string]: string }
+): { [string]: string }
+	local requested = table.clone(explicit)
+	for name, pin in current do
+		local listing = listings[name]
+		if requested[name] == nil and listing and not commit(pin.rev) then
+			requested[name] = latest(listing) or pin.rev
+		end
+	end
+	return requested
+end
+
+local function follow(
+	current: Pins,
+	requested: { [string]: string },
+	explicit: { [string]: string },
+	declared: { [string]: Pins }
+): ({ [string]: string }?, string?)
+	local resolved = table.clone(requested)
+	local leaders: { string } = {}
+	for leader in declared do
+		table.insert(leaders, leader)
+	end
+	table.sort(leaders)
+	for _, leader in leaders do
+		local names: { string } = {}
+		for name in declared[leader] do
+			table.insert(names, name)
+		end
+		table.sort(names)
+		for _, name in names do
+			local want = declared[leader][name].rev
+			if current[name] and current[leader] then
+				if explicit[name] and explicit[name] ~= want then
+					local target = resolved[leader] or current[leader].rev
+					return nil,
+						("%s=%s conflicts with %s %s, which declares %s %s"):format(
+							name,
+							explicit[name],
+							leader,
+							target,
+							name,
+							want
+						)
+				end
+				resolved[name] = want
+			end
+		end
+	end
+	return resolved, nil
+end
+
+local function exists(source: string, rev: string, fetch: (source: string, rev: string) -> string?): (string?, string?)
+	if not valid(rev) then
+		return nil, rev .. " is not a release tag or a full commit"
+	end
+	local manifest = fetch(source, if commit(rev) then rev else "refs/tags/" .. rev)
+	if manifest == nil then
+		return nil, source .. " has no " .. rev
+	end
+	return manifest, nil
+end
+
+return table.freeze({
+	declares = declares,
+	exists = exists,
+	follow = follow,
+	latest = latest,
+	latestFor = latestFor,
+	pins = pins,
+	plan = plan,
+	rewrite = rewrite,
+	tagCommit = tagCommit,
+	valid = valid,
+})

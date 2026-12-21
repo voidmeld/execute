@@ -7,14 +7,24 @@ local process = require("@std/process")
 local REV = string.rep("a", 40)
 local lute = tostring(process.execPath())
 
+local token = process.env.EXECUTE_INSTALL_TOKEN or ""
+local withheld = { EXECUTE_INSTALL_TOKEN = "", GITHUB_TOKEN = "", GH_TOKEN = "" }
+
 local function sh(cwd: string, ...: string): process.ProcessResult
-	return process.run({ ... }, { cwd = cwd })
+	return process.run({ ... }, { cwd = cwd, env = withheld })
 end
 
 local function must(cwd: string, ...: string): string
 	local result = sh(cwd, ...)
 	assert(result.ok, table.concat({ ... }, " ") .. " failed in " .. cwd .. "\n" .. result.stdout .. result.stderr)
 	return result.stdout
+end
+
+local function install(cwd: string)
+	local env = table.clone(withheld)
+	env.GITHUB_TOKEN = token
+	local result = process.run({ lute, "pkg", "install", "--vendor" }, { cwd = cwd, env = env })
+	assert(result.ok, "lute pkg install --vendor failed in " .. cwd .. "\n" .. result.stdout .. result.stderr)
 end
 
 local function rejects(project: string, path: string, anchor: string, addition: string, message: string)
@@ -32,6 +42,7 @@ local function rejects(project: string, path: string, anchor: string, addition: 
 	)
 end
 
+must(".", lute, "run", "tools/check-ecosystem-pins.luau", "--commits")
 Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	local package, project = home .. "/execute", home .. "/project"
 	for path in must(".", lute, "pkg", "publish", "--list"):gmatch("[^\r\n]+") do
@@ -61,7 +72,7 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	assert(start and finish, "the scaffolded pkg.luau does not pin execute at the requested revision")
 	local localSource = ('sourceKind = "path",\n\t\t\t\tsource = "%s",'):format(package)
 	fs.writeStringToFile(project .. "/pkg.luau", manifest:sub(1, start - 1) .. localSource .. manifest:sub(finish + 1))
-	must(project, lute, "pkg", "install", "--vendor")
+	install(project)
 	fs.writeStringToFile(project .. "/pkg.luau", manifest)
 	must(project, "cp", "-R", package, project .. "/.lpm/execute@" .. REV)
 
@@ -79,10 +90,18 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 		assert(passed:find(line, 1, true), "the scaffolded check did not print " .. line .. "\n" .. passed)
 	end
 	local server, typed = "src/server/main.server.luau", "\n\tlocal typed: number = game.Name\n\tprint(typed)"
+	local used, budget = passed:match("cold%-context (%d+)/(%d+) bytes")
+	local headroom = (tonumber(budget) or 0) - (tonumber(used) or 0)
+	assert(
+		budget == "4096" and headroom >= 100,
+		"the scaffold leaves " .. headroom .. " bytes of the 4096-byte cold budget at a full commit pin; keep 100"
+	)
 	rejects(project, server, "admission.forget(keyFor(player))", typed, "TypeError")
 	rejects(project, "src/client/main.client.luau", "app.mount(Home)", '\nerror("unbootable")', "unbootable")
 	local alias = '\nStarter.play = require("@play/src/core/persistence")'
 	rejects(project, "src/shared/Starter.luau", "local Starter = {}", alias, "Lute-only require '@play'")
+	local silent = "\n\treply = nil"
+	rejects(project, server, "local reply = Starter.reply(arguments[1])", silent, "round trip did not complete")
 	return true
 end)
-print("ecosystem-scaffold: a new ecosystem project installs, passes its check and rejects three broken edits")
+print("ecosystem-scaffold: a new ecosystem project installs, passes its check and rejects four broken edits")
