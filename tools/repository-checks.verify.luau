@@ -69,7 +69,7 @@ return function(suite: Verify.Harness)
 			expect(
 				(check("check-leakage", "--deny=harbour%s+codename=private name", "--allow=notes.md=harbour codename"))
 			):toBe(true)
-			fs.writeStringToFile(repo .. "/asset.luau", '--!strict\nreturn "rbxassetid://123"\n')
+			fs.writeStringToFile(repo .. "/asset.luau", '--!strict\nreturn "rbx' .. 'assetid://123"\n')
 			local shipped, material = check("check-leakage")
 			expect(shipped):toBe(false)
 			expect(material):toContain("product asset identifier")

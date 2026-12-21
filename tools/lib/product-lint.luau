@@ -248,7 +248,11 @@ local function runtimeFiles(files: { string }, roots: { string }): ({ string }, 
 				mapped = mapped or underRoot(file, normalizePath(root))
 			end
 		end
-		table.insert(if mapped then runtime else other, rawPath)
+		if mapped then
+			table.insert(runtime, rawPath)
+		else
+			table.insert(other, rawPath)
+		end
 	end
 	return runtime, other
 end
