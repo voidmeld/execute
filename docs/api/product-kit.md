@@ -65,6 +65,7 @@ A new checkout can run the check before it has specs. Fix the reported failure a
 The check also runs [check-agentic](../../tools/check-agentic.luau) on the generated [agentic policy](../../templates/product/tools/agentic.policy), so any finding under the [agentic standard](../AGENTIC-STANDARD.md) fails it.
 It then runs the [feature check](#feature-map) on the acceptance ledger and the feature map.
 The policy names AGENTS.md as the root and a 4,096-byte budget. It lists `CLAUDE.md` as `cold`, the scaffolded operating documents and pull request template as `doc` and the four package skill pointers as `skill`.
+An ecosystem scaffold keeps the same budget with seven skill pointers: its root table carries one extra link, to `docs/PLACE.md`, which routes the starter's files.
 The pointers sit in two skills folders, and the budget is charged the larger folder only: see the [agent harness layout](#agent-harness-layout).
 Each operating document and generated command is a `target`, routed from the “Where things are” table the scaffold adds to AGENTS.md.
 A new product passes once the package-skills step has written the pointers. Bracketed placeholders pass the audit, and the product still fills them before operating.

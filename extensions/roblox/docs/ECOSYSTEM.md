@@ -50,19 +50,25 @@ The scaffold writes the product kit plus these parts:
 | Operations | `tools/`, `.github/`, `docs/PLACE.md` | The check, landing, lane, seat and burn-down commands, a CI workflow, the pull request template and a policy that routes every scaffolded document |
 
 The starter holds no game content. The runtime entries are the host setup, so the generated lint config exempts those two files from the Play and Facet boundary rules.
-The generated policy sets a 4,608-byte budget, because five libraries add their skill descriptions to the cold context.
+The generated policy keeps the [product kit's budget](../../../docs/api/product-kit.md#product-checks) with the libraries' skill descriptions counted.
 The scenario declares what a Studio run must reach. Run it in Studio before claiming anything a player sees.
 
 ## Pins
 
 [pins.luau](../ecosystem/pins.luau) is the one place Execute records the library releases a new project starts on.
+Each entry holds the release tag and the commit that tag named when it was recorded.
 Compose follows Facet: its pin is the revision that Facet release declares, so the place holds a single Compose.
-The gate runs two checks on that file, and both need network access.
-`tools/check-ecosystem-pins.luau` fails when a library has a newer release tag, and `--write` moves the pins.
-`tools/check-ecosystem-scaffold.luau` scaffolds a project from the working tree, installs the pins and runs its check.
-It then makes three broken edits and requires the check to reject each one.
 
-In a product, move a pin with the [repin command](../../../docs/UPGRADING.md#repin).
+Execute's gate runs `tools/check-ecosystem-scaffold.luau`, which needs network access.
+It first refuses any tag that no longer names its recorded commit. It then scaffolds a project from the working tree, installs the pins and runs the project's check.
+Last, it makes four broken edits and requires the check to reject each one.
+
+`tools/check-ecosystem-pins.luau` compares the pins with the newest release tags and is not part of the gate, so a library release never fails an unrelated pull request.
+A scheduled workflow runs it and fails with the update command when a pin is behind. `--write` moves the tags and commits in the file.
+
+A scaffolded product pins tags, and its committed `pkg.lock.luau` records each package's content digest.
+A tag moved upstream therefore fails `lute pkg install --vendor --locked` instead of changing what the product runs. Pin a full commit where a tag is not trusted.
+In a product, move a pin with the [repin command](../../../docs/UPGRADING.md#repin). The product check refuses a lock that resolves one package at two revisions.
 
 ## Lint rules
 

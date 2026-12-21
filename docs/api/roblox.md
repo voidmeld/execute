@@ -211,6 +211,8 @@ decimal strings, the Rojo `project` file and an optional `output`. A missing out
 - `publish_target_place_duplicate:<name>` when two rows name the same universe and place
 - `publish_target_project_missing:<name>`, `publish_target_output_missing:<name>` or
   `publish_target_output_duplicate:<name>`
+- `publish_target_project_invalid:<name>` or `publish_target_output_invalid:<name>` for a path that starts with
+  `-`, which the build command would read as a flag
 
 ```luau
 local PublishTargets = require("@execute/extensions/roblox/publish-targets")
@@ -237,7 +239,8 @@ Wrap [one journaled publication](#issue-one-journaled-place-publication) in that
 status other than `PUBLISHED` it attempts no later target and reports each as `SKIPPED` with
 `publish_target_not_attempted`. A `publish` that raises is reported as `AMBIGUOUS` with
 `publish_target_threw:<error>`, because the upload may have landed.
-`PublishTargets.settled(rows)` returns the first row that is not `PUBLISHED`, or `nil` when all are.
+`PublishTargets.settled(rows)` returns the first row that is not `PUBLISHED`. It returns `nil` when every row is
+`PUBLISHED`, and also for an empty list, so pass it the rows of a non-empty matrix.
 Authorization, the key, each target's journal and every retry decision stay with the caller.
 
 In the Execute source checkout, see `extensions/roblox/publish-targets.verify.luau` for the executable specification.
@@ -267,7 +270,7 @@ It returns a `PublishSmoke.Outcome` with the `target` name, `version`, `release`
 - `unproven` with `publish_smoke_timed_out:<seconds>s` when an `ok` probe ran longer than `timeoutSeconds`, or
   with `publish_smoke_value_invalid` for a negative or non-finite value
 
-The helper cannot interrupt a probe, so the probe must enforce its own deadline.
+`timeoutSeconds` is judged after the probe returns. The helper cannot interrupt a probe, so the probe must enforce its own deadline.
 `PublishSmoke.release(target, version)` returns the key `<target>@<version>` and raises when either part
 contains a space or the target contains `@`. `PublishSmoke.all(targets, versions, probe, host)` probes each
 target at the version mapped to its name and raises when a target has none.

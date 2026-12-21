@@ -1,8 +1,29 @@
 # Module reference
 
-This page lists every export of each packaged module, one module at a time. The topical pages explain how the modules fit together: [product kit](product-kit.md), [landing](landing.md), [lanes](lanes.md), [release](release.md), [Roblox](roblox.md), [operator](operator.md), [checks](checks.md) and [packages](packages.md). Each heading below is a path, and a product loads that module with `require("@execute/<path>")` without the `.luau` suffix.
+This page lists every export of the host modules, one module at a time, and [points to the page](#modules-documented-on-topical-pages) that documents each other packaged module. The topical pages explain how the modules fit together: [product kit](product-kit.md), [landing](landing.md), [lanes](lanes.md), [release](release.md), [Roblox](roblox.md), [operator](operator.md), [checks](checks.md) and [packages](packages.md). Each heading below is a path, and a product loads that module with `require("@execute/<path>")` without the `.luau` suffix.
 
 The names used here, such as `LandQueue`, are labels for this reference. A product may bind a module to any local name.
+
+## Modules documented on topical pages
+
+These packaged modules have a full entry for every export on their topical page and are not repeated here.
+
+| Module | Name used | Page |
+| --- | --- | --- |
+| `extensions/luau/attribute-access.luau` | `AttributeAccess` | [Attribute access](checks.md#attribute-access) |
+| `extensions/luau/call-scanner.luau` | `CallScanner` | [Call scanner](checks.md#call-scanner) |
+| `extensions/luau/impacted-groups.luau` | `ImpactedGroups` | [Impacted groups](checks.md#impacted-groups) |
+| `extensions/luau/lanes.luau` | `Lanes` | [Lanes](lanes.md#lanes) |
+| `extensions/luau/register-limit.luau` | `RegisterLimit` | [Register limit](checks.md#register-limit) |
+| `extensions/luau/scoped-checks.luau` | `ScopedChecks` | [Scoped checks](checks.md#scoped-checks) |
+| `extensions/luau/silent-fallbacks.luau` | `SilentFallbacks` | [Silent fallbacks](checks.md#silent-fallbacks) |
+| `extensions/luau/source-scan.luau` | `SourceScan` | [Source scan](checks.md#source-scan) |
+| `extensions/luau/worker-setup.luau` | `WorkerSetup` | [Worker setup](lanes.md#worker-setup) |
+| `extensions/roblox/open-cloud.luau` | `OpenCloud` | [Open Cloud](roblox.md#open-cloud) |
+| `extensions/roblox/publish-targets.luau` | `PublishTargets` | [Publish targets](roblox.md#publish-targets) |
+| `extensions/roblox/publish-smoke.luau` | `PublishSmoke` | [Post-publish smoke](roblox.md#post-publish-smoke) |
+| `tools/lib/release-plan.luau` | `ReleasePlan` | [Release plan](release.md#release-plan) |
+| `tools/lib/phase-timing.luau` | `PhaseTiming` | [Phase timing](release.md#phase-timing) |
 
 ## Entry points and building blocks
 
@@ -29,7 +50,7 @@ Plans the files of a new product. Referred to as `ProductScaffold`. See [product
 
 | Export | What it does |
 | --- | --- |
-| `ProductScaffold.plan(rev, read, ecosystem?) -> { File }` | Returns the files to write, built from the templates that `read(path)` returns. It throws `use --execute=<release tag or full commit>` for another kind of `rev`. A true `ecosystem` swaps in the Roblox ecosystem lint configuration. |
+| `ProductScaffold.plan(rev, read, ecosystem?) -> { File }` | Returns the files to write, built from the templates that `read(path)` returns. It throws `use --execute=<release tag or full commit>` for another kind of `rev`. A true `ecosystem` also adds the library pins and aliases from the pins file, the Rojo project, the starter sources, proof and asset files, their policy lines and a route to `docs/PLACE.md`, and swaps in the ecosystem lint configuration. |
 | `ProductScaffold.write(files, host) -> { string }` | Writes each file that does not exist yet and returns the paths it kept untouched. |
 
 Types: `ProductScaffold.File` is `{ path, text }`. `ProductScaffold.Host` is `{ exists, write }`.
@@ -50,6 +71,7 @@ Audits a product's package pins, aliases and lint rules. Referred to as `Product
 | `ProductLint.runtimeAliasAudit(files, read, roots) -> { string }` | Returns one failure per file and alias for an alias `require` in a file under a runtime root. `@self` and `@game` are allowed, and specifications and vendored files are skipped. |
 | `ProductLint.runtimeFiles(files, roots) -> ({ string }, { string })` | Splits files into those under a Rojo runtime root and the rest, in input order. Specifications and vendored files always fall in the second list. |
 | `ProductLint.definitions(lock, host) -> (string?, string?)` | Returns the lock's path once the file there has the locked SHA-256, fetching it through `host.fetch` when absent or different. Otherwise it returns nil with `could not fetch <url> to <path>` or the digest mismatch. |
+| `ProductLint.duplicates(lock) -> { string }` | Returns one sorted failure line for each package that a lock text resolves at more than one revision, naming the revisions. |
 
 Types: `ProductLint.Entry` is `{ name, type }`. `ProductLint.Disk` is `{ exists, listDirectory }`. `ProductLint.DefinitionsLock` is `{ url, sha256, path }`. `ProductLint.DefinitionsHost` is `{ exists, read, sha256, fetch }`.
 
@@ -100,7 +122,7 @@ Checks that a lane report names the evidence its changes need. Referred to as `E
 | Export | What it does |
 | --- | --- |
 | `Evidence.problem(policy, report, paths, changes, files, folder) -> string?` | Returns the first evidence problem of a report for the changed paths, or nil. |
-| `Evidence.report(policy, run, disk) -> function` | Returns a `(repo, lane) -> string?` reader that fits the `report` field of the landing policy. |
+| `Evidence.report(policy, run, disk) -> function` | Returns a `(repo, lane) -> string?` reader that fits the `report` field of the landing policy. It asserts `set at least one evidence device` when the policy lists none. The reader returns the report text, and throws the refusal as a plain string when the report is missing or malformed or the lane's diff lacks required evidence. |
 
 Types: `Evidence.Policy` holds the report and evidence folders, the path patterns, the required devices and the review words. `Evidence.Entry` is `{ name, type }`. `Evidence.Disk` names the five filesystem functions the reader uses.
 
@@ -295,6 +317,11 @@ Plans and applies a pin change as text edits. Referred to as `Repin`. The [repin
 | `Repin.rewrite(text, change, source?) -> (string, number)` | Rewrites the named entry's `rev`, every `<name>@<from>` mount and, given the source, its `/blob/<from>/` and `/tree/<from>/` links. It returns the text and the number of edits, and leaves a longer revision that only starts with `<from>` alone. |
 | `Repin.latest(listing) -> string?` | Returns the highest `v<major>.<minor>.<patch>` tag in `git ls-remote --tags` output, or nil when it lists none. |
 | `Repin.valid(rev) -> boolean` | Says whether a revision is a release tag or a 40-character commit. |
+| `Repin.declares(manifest) -> Pins` | Reads only the runtime `dependencies` block of a manifest, so a development dependency never leads another pin. |
+| `Repin.latestFor(current, listings, explicit) -> { [string]: string }` | Returns the explicit requests plus the latest tag for each listed name that is pinned to a tag. A pin on a full commit moves only when it is named. |
+| `Repin.follow(current, requested, explicit, declared) -> ({ [string]: string }?, string?)` | Sets each pinned dependency that another pinned package declares to the declared revision. An explicit request that differs is refused as `<name>=<rev> conflicts with <leader> <rev>, which declares <name> <rev>`. |
+| `Repin.exists(source, rev, fetch) -> (string?, string?)` | Asks `fetch(source, ref)` for the manifest at a tag or commit and returns it. It returns nil with `<source> has no <rev>` when the remote lacks it, and never fetches an invalid revision. |
+| `Repin.tagCommit(listing, tag) -> string?` | Returns the commit a tag names in `git ls-remote --tags` output, preferring the peeled entry of an annotated tag. |
 
 Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to }`.
 
@@ -448,14 +475,14 @@ The `land` command of a product. Referred to as `Landing`. See [reviewed landing
 
 | Export | What it does |
 | --- | --- |
-| `Landing.command(policy, home, args) -> (boolean, string)` | Dispatches `enqueue`, `hold`, `front`, `push`, `release-done` or a batch, where the second word of `args` is the action. It returns whether everything succeeded and the output lines. Bad arguments return false with the usage text, and a refused action returns false with `FAIL <lane>: <reason>`. |
+| `Landing.command(policy, home, args) -> (boolean, string)` | Dispatches `enqueue`, `hold`, `front`, `push`, `release-done` or a batch, where the second word of `args` is the action. It returns whether everything succeeded and the output lines. Bad arguments return false with the usage text, and a refused lane action returns false with `FAIL <lane>: <reason>`. A failed `release-done` returns false with the bare error text and no `FAIL` prefix. |
 | `Landing.run(policy, home, entries, commands?, peers?, decided?) -> Outcome` | Lands one batch under the repository's landing lock and returns what landed and what failed. It throws `nothing to land` for an empty batch. |
 | `Landing.push(policy, config, commands?) -> string` | Runs the check on the clean primary checkout and pushes its head to the trunk. Returns the pushed commit. It throws when the primary is off the trunk branch, has changes, or moved during the check. |
-| `Landing.settle(policy, home, token, commands?) -> string` | Finishes a detached release and starts the pending one, if any. Returns `STALE <token>`, `RELEASED <token>`, a release note, or a `release held: ...` line. |
+| `Landing.settle(policy, home, token, commands?) -> string` | Finishes a detached release under the landing lock and starts the pending one, if any. Returns `STALE <token>` for an unknown token, the hold text the detach policy gives or `RELEASED <token>` when nothing is pending, and otherwise the launched release's note or a `release held: ...` line. It throws `supply a detach policy` when the command host has none. |
 | `Landing.strays(git, worktree) -> { string }` | Returns the sorted paths named `<file>-e` that sit beside a tracked `<file>`. |
 | `Landing.USAGE` | The usage text that `command` returns for bad arguments. |
 
-Types: `Landing.Entry`, `Landing.Outcome` and `Landing.Decision` are the types of the same names in the batch planner below. `Landing.LaneDiff` is `{ name, paths }`. `Landing.Policy` holds the required `config`, `lock`, `queue`, `commands` and `peers` functions and the optional cache, precheck, groups, suspects, progress, report, markers and Git reader.
+Types: `Landing.Entry`, `Landing.Outcome` and `Landing.Decision` are the types of the same names in the batch planner below. `Landing.LaneDiff` is `{ name, paths }`. `Landing.Policy` holds the required `config`, `lock`, `queue`, `commands` and `peers` functions and the optional cache, `checkName`, precheck, groups, suspects, progress, report, markers and Git reader. `checkName` labels the check step in the shared check cache.
 
 ### `tools/lib/land-queue.luau`
 

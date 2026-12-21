@@ -42,7 +42,7 @@ is ambiguous, keep the journal and read the destination back: `landedSince(attem
 whether the destination changed at or after the pending record's time. If it did, hold the unknown
 version for a person; if not, the upload never landed and may be retried.
 
-Retain successful releases with [journal retention](landing.md#machine-wide-check-slots) and
+Retain successful releases with [journal retention](#journal-retention) and
 read automated release checks with [release verdicts](#release-verdicts).
 
 ## Journal retention
