@@ -19,8 +19,8 @@ local pins: { read [string]: Pin } = {
 	},
 	generate = {
 		source = "https://github.com/voidmeld/generate",
-		rev = "v0.15.0",
-		commit = "5994e0aa01daeb4c19aeb21fee02c1b1d412b5e5",
+		rev = "v0.16.0",
+		commit = "4b2479b18e39b54b3dd0d3391a0054d85e913200",
 		dev = true,
 	},
 	play = {
