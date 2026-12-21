@@ -19,6 +19,7 @@ The command ships from 0.56.0 on. A product on an older release takes the [0.56.
 It rewrites the `rev` in `pkg.luau`, each `<name>@<old rev>` mount in aliases, lint rule paths and Rojo projects, and pinned `/blob/<old rev>/` links to that library.
 It reads every tracked text file except the lock and `CHANGELOG.md`, and `--exclude=<path>` skips another file. It prints each file it changed.
 Before it writes, it fetches each named revision and refuses one the remote does not hold, a name that is not pinned, and a revision that is not a release tag or full commit.
+When a pin's remote cannot be read, the command warns and nothing follows that pin on that run.
 A dependency that another pinned package declares follows that package: with Facet pinned, Compose moves to the revision that Facet release declares, and a different explicit Compose is refused.
 Pass `--latest` to move every tag pin to its newest release tag. A pin on a full commit moves only when you name it.
 Review the release history of each library before you commit.

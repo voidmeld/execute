@@ -19,8 +19,8 @@ If you add or remove a specification, run `lute run tools/check-test-manifest.lu
 If you change a public export, update the [API reference](api.md) page that owns it and, for a new module, the [surface list](../tools/public-surfaces.luau).
 
 Commit your changes, then run `lute run tools/gate.luau` with a clean worktree. The full gate also tests a fresh clone.
-Its `ecosystem-pins` and `ecosystem-scaffold` checks need network access: they read release tags and install the pinned libraries into a scratch project.
-When `ecosystem-pins` fails, run `lute run tools/check-ecosystem-pins.luau --write` and commit the bump on its own.
+Its `ecosystem-scaffold` check needs network access: it installs the pinned libraries into a scratch project.
+The pins are compared with the newest releases outside the gate. When that scheduled check fails, run `lute run tools/check-ecosystem-pins.luau --write` and commit the bump on its own.
 If a check fails, read its output under `.lute/tmp/execute-gate/`. Use `--only <producer>`, `--file <spec>`,
 or `--name <text>` to rerun the relevant check while fixing the problem. Commit the fix and run the full gate on the new commit.
 

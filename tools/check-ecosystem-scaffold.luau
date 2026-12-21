@@ -8,6 +8,9 @@ local REV = string.rep("a", 40)
 local lute = tostring(process.execPath())
 
 local token = process.env.EXECUTE_INSTALL_TOKEN or ""
+if token == "" then
+	token = process.env.GITHUB_TOKEN or ""
+end
 local withheld = { EXECUTE_INSTALL_TOKEN = "", GITHUB_TOKEN = "", GH_TOKEN = "" }
 
 local function sh(cwd: string, ...: string): process.ProcessResult
@@ -93,8 +96,8 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	local used, budget = passed:match("cold%-context (%d+)/(%d+) bytes")
 	local headroom = (tonumber(budget) or 0) - (tonumber(used) or 0)
 	assert(
-		budget == "4096" and headroom >= 100,
-		"the scaffold leaves " .. headroom .. " bytes of the 4096-byte cold budget at a full commit pin; keep 100"
+		budget == "4096" and headroom >= 400,
+		"the scaffold leaves " .. headroom .. " bytes of the 4096-byte cold budget at a full commit pin; keep 400"
 	)
 	rejects(project, server, "admission.forget(keyFor(player))", typed, "TypeError")
 	rejects(project, "src/client/main.client.luau", "app.mount(Home)", '\nerror("unbootable")', "unbootable")

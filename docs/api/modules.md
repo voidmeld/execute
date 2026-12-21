@@ -319,11 +319,12 @@ Plans and applies a pin change as text edits. Referred to as `Repin`. The [repin
 | `Repin.valid(rev) -> boolean` | Says whether a revision is a release tag or a 40-character commit. |
 | `Repin.declares(manifest) -> Pins` | Reads only the runtime `dependencies` block of a manifest, so a development dependency never leads another pin. |
 | `Repin.latestFor(current, listings, explicit) -> { [string]: string }` | Returns the explicit requests plus the latest tag for each listed name that is pinned to a tag. A pin on a full commit moves only when it is named. |
-| `Repin.follow(current, requested, explicit, declared) -> ({ [string]: string }?, string?)` | Sets each pinned dependency that another pinned package declares to the declared revision. An explicit request that differs is refused as `<name>=<rev> conflicts with <leader> <rev>, which declares <name> <rev>`. |
+| `Repin.follow(current, requested, explicit, declared) -> ({ [string]: string }?, string?)` | Sets each pinned dependency that another pinned package declares to the declared revision. An explicit request that differs is refused as `<name>=<rev> conflicts with <leader> <rev>, which declares <name> <rev>`. Two leaders that disagree are refused as `<a> and <b> declare different revisions of <name> (<rev> and <rev>); pin releases that agree`. |
 | `Repin.exists(source, rev, fetch) -> (string?, string?)` | Asks `fetch(source, ref)` for the manifest at a tag or commit and returns it. It returns nil with `<source> has no <rev>` when the remote lacks it, and never fetches an invalid revision. |
 | `Repin.tagCommit(listing, tag) -> string?` | Returns the commit a tag names in `git ls-remote --tags` output, preferring the peeled entry of an annotated tag. |
+| `Repin.audit(pin, listing, newest) -> (Audit?, string?)` | Compares a recorded pin with a tag listing. It reports the target tag and commit, whether the pin is `behind` the newest release when `newest` is set and the pin follows no other, and whether its own tag `moved` off the recorded commit. A missing tag returns nil with `<source> has no tag <tag>`. |
 
-Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to }`.
+Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to }`. `Repin.Recorded` is `{ source, rev, commit, follows? }`. `Repin.Audit` is `{ rev, commit, behind, moved }`.
 
 ## Lanes
 

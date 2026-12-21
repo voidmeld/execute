@@ -2,6 +2,8 @@
 
 export type Pins = { [string]: { source: string, rev: string } }
 export type Change = { name: string, from: string, to: string }
+export type Recorded = { read source: string, read rev: string, read commit: string, read follows: string? }
+export type Audit = { rev: string, commit: string, behind: boolean, moved: boolean }
 
 local function escape(text: string): string
 	return (text:gsub("%p", "%%%0"))
@@ -171,6 +173,19 @@ local function tagCommit(listing: string, tag: string): string?
 	return direct
 end
 
+local function audit(pin: Recorded, listing: string, newest: boolean): (Audit?, string?)
+	local wanted = pin.rev
+	if newest and pin.follows == nil then
+		wanted = latest(listing) or pin.rev
+	end
+	local current = tagCommit(listing, pin.rev)
+	local target = tagCommit(listing, wanted)
+	if not current or not target then
+		return nil, pin.source .. " has no tag " .. (if current then wanted else pin.rev)
+	end
+	return { rev = wanted, commit = target, behind = wanted ~= pin.rev, moved = current ~= pin.commit }, nil
+end
+
 local function commit(rev: string): boolean
 	return #rev == 40 and rev:match("^%x+$") ~= nil
 end
@@ -197,6 +212,7 @@ local function follow(
 	declared: { [string]: Pins }
 ): ({ [string]: string }?, string?)
 	local resolved = table.clone(requested)
+	local decided: { [string]: string } = {}
 	local leaders: { string } = {}
 	for leader in declared do
 		table.insert(leaders, leader)
@@ -223,6 +239,18 @@ local function follow(
 							want
 						)
 				end
+				local earlier = decided[name]
+				if earlier and declared[earlier][name].rev ~= want then
+					return nil,
+						("%s and %s declare different revisions of %s (%s and %s); pin releases that agree"):format(
+							earlier,
+							leader,
+							name,
+							declared[earlier][name].rev,
+							want
+						)
+				end
+				decided[name] = leader
 				resolved[name] = want
 			end
 		end
@@ -242,6 +270,7 @@ local function exists(source: string, rev: string, fetch: (source: string, rev: 
 end
 
 return table.freeze({
+	audit = audit,
 	declares = declares,
 	exists = exists,
 	follow = follow,

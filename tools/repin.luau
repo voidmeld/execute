@@ -69,6 +69,8 @@ for name, pin in pins do
 			declared[name] = Repin.declares(remote)
 		elseif requested[name] then
 			error("repin: " .. tostring(problem), 0)
+		else
+			print(("repin: warning: could not read %s %s, so nothing follows it this run"):format(name, target))
 		end
 	end
 end

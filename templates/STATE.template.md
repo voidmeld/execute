@@ -34,6 +34,13 @@ document and delete it here.
 
 - Owner: “[direction]” ([date])
 
+## Domain expertise
+
+If the project keeps a reference shelf, read the relevant entry in [shelf path]
+before choosing an approach. Every review and QA lane reads its section of
+[reviewer's-eye checklist path] by default. The owner's recorded taste and feedback
+in [location] take precedence over the shelf and checklist.
+
 ## Limits
 
 - [a request the owner declined, or a grant with its scope; a grant recorded here is a reminder, not permission]

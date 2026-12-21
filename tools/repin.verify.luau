@@ -138,6 +138,14 @@ return { package = {
 		local refused, conflict = Repin.follow(current, { compose = "v0.9.9" }, { compose = "v0.9.9" }, declared)
 		expect(refused):toBe(nil)
 		expect(conflict):toBe("compose=v0.9.9 conflicts with facet v1.0.0, which declares compose v0.8.5")
+		local rival = { compose = { source = "c", rev = "v0.7.0" } }
+		local none, split = Repin.follow(current, { play = "v2.1.0" }, {}, { facet = declared.facet, play = rival })
+		expect(none):toBe(nil)
+		expect(split):toBe(
+			"facet and play declare different revisions of compose (v0.8.5 and v0.7.0); pin releases that agree"
+		)
+		local agreed = { facet = declared.facet, play = { compose = { source = "c", rev = "v0.8.5" } } }
+		expect(assert(Repin.follow(current, {}, {}, agreed))):toEqual({ compose = "v0.8.5" })
 		expect(assert(Repin.follow(current, { compose = "v0.8.5" }, { compose = "v0.8.5" }, declared))):toEqual({
 			compose = "v0.8.5",
 		})
@@ -164,6 +172,35 @@ return { package = {
 		expect(Repin.tagCommit(listing, "v1.0.0")):toBe("bbb2")
 		expect(Repin.tagCommit(listing, "v1.0.1")):toBe("ccc3")
 		expect(Repin.tagCommit(listing, "v1.0")):toBe(nil)
+	end)
+
+	test.it("tells a pin that is behind from a tag that moved", function()
+		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.1.0\n"
+		local pin = { source = "src", rev = "v1.0.0", commit = "aaa1" }
+		expect((Repin.audit(pin, listing, false))):toEqual({
+			rev = "v1.0.0",
+			commit = "aaa1",
+			behind = false,
+			moved = false,
+		})
+		expect((Repin.audit(pin, listing, true))):toEqual({
+			rev = "v1.1.0",
+			commit = "bbb2",
+			behind = true,
+			moved = false,
+		})
+		local retagged = { source = "src", rev = "v1.0.0", commit = "ccc3" }
+		expect((Repin.audit(retagged, listing, true))):toEqual({
+			rev = "v1.1.0",
+			commit = "bbb2",
+			behind = true,
+			moved = true,
+		})
+		local follower = { source = "src", rev = "v1.0.0", commit = "aaa1", follows = "leader" }
+		expect(assert(Repin.audit(follower, listing, true)).behind):toBe(false)
+		local gone, problem = Repin.audit({ source = "src", rev = "v0.9.0", commit = "x" }, listing, true)
+		expect(gone):toBe(nil)
+		expect(problem):toBe("src has no tag v0.9.0")
 	end)
 
 	test.it("keeps the scaffold's Verify pin equal to this repository's own pin", function()

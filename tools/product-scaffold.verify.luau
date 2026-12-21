@@ -90,6 +90,13 @@ return function(suite: Verify.Harness)
 		expect(check:find('tools .. "check-links.luau" }', 1, true) ~= nil):toBe(true)
 		expect(check:find("execute@", 1, true)):toBe(nil)
 		expect(files["default.project.json"]):toBe(nil)
+		expect(files["OPERATOR.md"]):toContain(
+			"[seat](tools/seat.luau), [lanes](tools/lanes.luau) and [landing](tools/land.luau)"
+		)
+		expect(files["AGENTS.md"]:find("## Domain expertise", 1, true)):toBe(nil)
+		expect(files["AGENTS.md"]):toContain("and its domain expertise sources")
+		expect(files["STATE.md"]):toContain("## Domain expertise")
+		expect(#files["AGENTS.md"] < 3000):toBe(true)
 		expect(files["AGENTS.md"]):toContain("[policy](tools/agentic.policy) |")
 	end)
 

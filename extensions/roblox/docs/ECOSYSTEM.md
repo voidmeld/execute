@@ -64,7 +64,7 @@ It first refuses any tag that no longer names its recorded commit. It then scaff
 Last, it makes four broken edits and requires the check to reject each one.
 
 `tools/check-ecosystem-pins.luau` compares the pins with the newest release tags and is not part of the gate, so a library release never fails an unrelated pull request.
-A scheduled workflow runs it and fails with the update command when a pin is behind. `--write` moves the tags and commits in the file.
+A scheduled workflow runs it and fails with the update command when a pin is behind. `--write` moves the tags and commits in the file. It refuses a tag that moved upstream unless `--accept-moved` is also passed.
 
 A scaffolded product pins tags, and its committed `pkg.lock.luau` records each package's content digest.
 A tag moved upstream therefore fails `lute pkg install --vendor --locked` instead of changing what the product runs. Pin a full commit where a tag is not trusted.

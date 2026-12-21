@@ -32,7 +32,7 @@ local routes = table.concat({
 	"",
 	"| Task | Search | Owner |",
 	"| --- | --- | --- |",
-	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
+	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [handoff](OPERATOR.md) |",
 	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner](OWNER.md), [features](FEATURES.md) |",
 	"| Prove a promise | `rg -n 'P-' ACCEPTANCE.md` | [Ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
 	"| Check a change | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [policy](tools/agentic.policy)<place> |",
@@ -71,6 +71,7 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 			:gsub("`lanes ", "`lute run tools/lanes.luau ")
 		if name == "OPERATOR" then
 			text = text:gsub("%[command%]", seat)
+			text ..= "\nThe commands are [seat](tools/seat.luau), [lanes](tools/lanes.luau) and [landing](tools/land.luau).\n"
 		end
 		add(name .. ".md", text)
 	end
