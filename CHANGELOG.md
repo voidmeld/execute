@@ -2,6 +2,30 @@
 
 The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
+An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
+
+## 0.56.0
+
+Follow [Upgrading](docs/UPGRADING.md#0560) to move a product to this release. An entry that starts with **Breaking:** needs a step there.
+
+- `tools/scaffold-product.luau --roblox-ecosystem` writes a Roblox project already wired into the ecosystem libraries. It pins Compose, Facet and Play as dependencies and Verify, Execute and Generate as development dependencies, mounts them in `default.project.json` with one Compose under Facet, and adds a server entry on Play's remote admission and profile session, a client entry that mounts a Facet app, a shared module, a Verify spec, a scenario with checkpoints and the four device profiles, a headless place boot, an example Generate brief, asset rules and a routed policy. The new project passes `lute run tools/check.luau` before any product code exists.
+- `extensions/roblox/ecosystem/pins.luau` is the one record of those library releases. Each entry records the release tag and the commit it named. The gate's `ecosystem-scaffold` check refuses a moved tag, installs the pins into a scratch project, runs its check and requires it to reject four broken edits. `tools/check-ecosystem-pins.luau` compares the pins with the newest releases outside the gate, on a scheduled workflow, and its `--write` refuses a moved tag without `--accept-moved`.
+- `tools/repin.luau` moves a pin in one command: it rewrites `pkg.luau`, aliases, lint rule paths, Rojo mounts and pinned guide links, and `--latest` takes each newest release tag while leaving commit pins alone. It checks each revision on the remote before writing, makes a shared dependency follow the package that declares it, and skips `CHANGELOG.md` and any `--exclude` path. `tools/lib/repin.luau` is its planner.
+- The product check reads the Execute tools path from the `execute` alias, runs `check-links.luau`, type-checks Rojo runtime files against locked Roblox definitions when `tools/roblox-types.lock.luau` exists, and runs `tools/place-boot.luau` when present. It refuses a lock that resolves one package at two revisions. `product-lint` gains `runtimeFiles`, `definitions` and `duplicates`. Every scaffold gets `.github/workflows/ci.yml`.
+- `extensions/roblox/publish-targets.luau` declares a matrix of universe, place and Rojo project, builds each target and publishes them in order through the caller's function. `extensions/roblox/publish-smoke.luau` runs a product-supplied probe after a publish and folds the result into the release-outcome record.
+- `tools/lib/release-plan.luau` records what ships, its gates and its destinations before a release acts, and gives `Promotion.sequence` an `admit` reason until every required gate has passed. `tools/lib/phase-timing.luau` logs and summarizes phase durations. `examples/ship.luau` and `examples/release-single-place.luau` are worked, runnable releases; the package now ships `examples/`.
+- `check-license.luau`, `check-comments.luau` and `check-leakage.luau` take the consumer's copyright line, comment patterns and deny rules as flags, and ship in the package with `tools/checks-policy.luau`.
+- The public-surface check now covers every packaged module under `tools/lib` and `extensions`, and the new [module reference](docs/api/modules.md) documents each export. It states which lane module a product adopts.
+- **Breaking:** Execute depends on Verify `v0.20.0`, and the product kit pins the same release, so an adopter repins Verify with Execute. Since `v0.15.0`, `Scenario.walkTraversal` became a table with a `run` function, a missing font family at Heavy weight raises `unsupported_text_metrics`, and a few simulated symbol widths at SemiBold and Bold are 1 to 2 pixels narrower. A scaffolded `pkg.luau` writes each pin across several lines, so a full commit pin stays within the formatter's width.
+- The adapters for Claude and Codex document the queued harness, its command line and its limits. CONTRIBUTING.md covers setup, change rules and the release commit. The README opens with a choice of path and links the reviewer's eye and reference shelf templates.
+- **Breaking:** the API reference is split into `docs/api/` pages by topic, with `docs/api.md` as the index. A link to `docs/api.md#<section>` on `main` must name the new page; links pinned to an older tag still resolve.
+- **Breaking:** the adopter templates moved from the repository root to `templates/`, in the checkout and in the package.
+- **Breaking:** the upgrade steps moved from the API reference to `docs/UPGRADING.md`.
+- **Breaking:** `check-license.luau` no longer requires `AGENTS.md` and `README.md` beside the license file.
+- The root `rokit.toml` pins Rojo, so a scaffold's tool pins are a copy of Execute's.
+- The full gate needs network access for `ecosystem-scaffold`. CI passes the workflow token to the gate step as `EXECUTE_INSTALL_TOKEN`; the check hands it only to the scratch `lute pkg install` and blanks it for the scaffolded project's own check.
+- A scaffolded root stays within the standard 4,096-byte cold budget with the libraries' skills counted, and the gate requires 400 bytes of headroom at a full commit pin. To make that room, the optional "Domain expertise" section moved from `templates/AGENTS.template.md` to `templates/STATE.template.md`, and a scaffold's OPERATOR.md links the seat, lane and landing commands.
+- **Breaking:** `--roblox-ecosystem` writes the whole starter where it used to write only the lint config. For an existing project, scaffold into a scratch directory, or copy `extensions/roblox/ecosystem/lint.config.luau` alone.
 
 ## 0.55.2
 
