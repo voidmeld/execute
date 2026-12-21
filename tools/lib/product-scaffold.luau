@@ -8,7 +8,7 @@ export type Host = {
 
 local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
-local verify = "v0.15.0"
+local verify = "v0.19.0"
 local seat = "lute run tools/seat.luau"
 local routes = table.concat({
 	"",
