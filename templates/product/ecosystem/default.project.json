@@ -1,0 +1,36 @@
+{
+	"name": "place",
+	"globIgnorePaths": ["**/*.verify.luau", "**/checks/**"],
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": {
+			"$properties": { "PlayerScriptsUseInputActionSystem": "Enabled" }
+		},
+		"ReplicatedStorage": {
+			"StarterPing": { "$className": "RemoteEvent" },
+			"Shared": { "$path": "src/shared" },
+			"Packages": {
+				"$className": "Folder",
+				"Play": { "$path": ".lpm/play@<play>/src" },
+				"Facet": {
+					"$path": ".lpm/facet@<facet>",
+					"vendor": {
+						"$className": "Folder",
+						"compose": {
+							"$className": "Folder",
+							"src": { "$path": ".lpm/compose@<compose>/src" }
+						}
+					}
+				}
+			}
+		},
+		"ServerScriptService": {
+			"Server": { "$path": "src/server" }
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"Client": { "$path": "src/client" }
+			}
+		}
+	}
+}

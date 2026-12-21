@@ -3,12 +3,12 @@
 Use this loop to keep one operator improving a product around the clock, including when the owner has nothing
 queued. The owner sets direction and judges taste. The product chooses who implements changes under [Helpers](#helpers).
 The operator sets priorities, reviews the proof, lands changes and judges the released product. The whole process is the six
-points below; the product writes its own values for them at the top of its [state file](../STATE.template.md).
+points below; the product writes its own values for them at the top of its [state file](../templates/STATE.template.md).
 
 ## Process
 
 1. **One loop.** Use the live product as an established user, on the device its users hold. Fix the worst thing a
-   user meets, prove the fix with a recording beside a [reference](../REFERENCE-SHELF.template.md), release it, and
+   user meets, prove the fix with a recording beside a [reference](../templates/REFERENCE-SHELF.template.md), release it, and
    delete what the fix made unnecessary. Use prepared accounts with history, never the owner's own.
 2. **One order.** The owner's reports, then broken basics, then the judge's ranking. Work one top item at a time.
    Owner feedback overrides the operator's design calls.
@@ -43,7 +43,7 @@ theirs and the place they left it. When a wait passes an hour with nothing live,
 saying what blocks.
 
 The operator's one command prints what the process depends on, each from live state with
-[`operator-process`](api.md#operator-process). It shows whether the live release was entered as an established user,
+[`operator-process`](api/operator.md#operator-process). It shows whether the live release was entered as an established user,
 a missing gate, a due judge, and whether the product is over its size target with no simplification under way. Every
 broken line names work the operator can resolve.
 
@@ -52,8 +52,8 @@ age set in state. Print the blockers first and use the same check in dispatch. R
 row and show its weakest layer, finding and current share of running lanes against the strategy target.
 At review, count the day's confirmed releases using their recorded enqueue reasons to measure the
 user-visible share. Keep one repository checklist of decisions waiting on the owner. Continue delegated
-work while those decisions are open. The [strategy](../STRATEGY.template.md) owns the outcomes and the
-[state file](../STATE.template.md) owns operating thresholds and escalation policy.
+work while those decisions are open. The [strategy](../templates/STRATEGY.template.md) owns the outcomes and the
+[state file](../templates/STATE.template.md) owns operating thresholds and escalation policy.
 
 Every change, to the product or to the process, prefers deleting, folding and moving generic parts into a shared
 library. Stop where further simplification would lose user-felt quality, a check that catches real breakage, or
@@ -66,7 +66,7 @@ The product configures its judge with a rubric, its proof rules and a count of u
 1. **Judge.** The operator, or a separate agent if the owner wants one, uses the product as a user would on each
    device, runs the scenarios, and measures it against the rubric, the owner's open objectives and the reference set. A missing reference is a finding. It
    adds one row to the scoreboard, named `<date> run <n> at <commit>`, and keeps the
-   [feature map](../FEATURES.template.md) current.
+   [feature map](../templates/FEATURES.template.md) current.
 2. **Rank.** It first checks each finding landed since its last run where users run the product, and confirms or
    reopens it. Then it ranks the five weakest things it found, worst first, each with evidence paths.
 3. **Brief.** It writes one brief per finding, naming the problem, its evidence, what done looks like and the
@@ -89,7 +89,7 @@ day with the strongest of these that fits:
 
 ## State
 
-Keep the owner's direction and limits in one tracked file made from [the state template](../STATE.template.md), so
+Keep the owner's direction and limits in one tracked file made from [the state template](../templates/STATE.template.md), so
 a compacted, restarted or replaced operator continues from it. What is in flight, live or broken is not written
 there: the operator's command prints it from live state. The operator rereads the file when its context has been
 compacted or a session starts.
@@ -105,7 +105,7 @@ check running, and keep the count at the measured ceiling. A slow, swapping host
 runtime, because shared checks time out during integration.
 
 Read the usage allowance at each heartbeat and log it. An owner who must ration it sets a budget line: the share
-left over the hours until it resets, checked with [`budget`](api.md#operator-process). Without a line, usage is
+left over the hours until it resets, checked with [`budget`](api/operator.md#operator-process). Without a line, usage is
 logged and gates nothing.
 
 ## Helpers
@@ -115,7 +115,7 @@ independent jobs, or queue every change for helpers. With full delegation the op
 and evidence, lands and judges. Helpers make every product, tooling and documentation edit, including recording the
 operator's grades in tracked files. Give each helper its own worktree, a [brief](helper-brief.md) with the model named and a cap,
 and review its commits like any other change. A helper never drives the operator's workbench runtimes; it works
-headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api.md#lanes)
+headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api/lanes.md#lanes)
 start, cap, tick and clean up helper lanes; a command-line harness such as Codex takes queued lanes while it is
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
@@ -229,7 +229,7 @@ and runs its checks before other waiting work. For other entries, `land hold <la
 ## Landing
 
 - Enqueue each change with its user-facing release reason, if any. Re-enqueue a waiting lane to correct its reason.
-  With a [precheck policy](api.md#reviewed-landings-on-a-posix-host), each lane first runs its cheap checks alone
+  With a [precheck policy](api/landing.md#reviewed-landings-on-a-posix-host), each lane first runs its cheap checks alone
   on the fetched trunk in a shared headless slot. A failure returns that lane for review immediately.
   One batch landing rebases onto the combined trunk tip, runs the checks once, pushes once and runs one release
   with the reasons joined. A failing check is summarized before attribution. Suspect lanes are checked alone
@@ -251,8 +251,8 @@ and runs its checks before other waiting work. For other entries, `land hold <la
 - Leave no litter: land or explicitly discard idle work, stray worktrees and unattached branches in the same
   watch cycle.
 - After every release, verify the change where users run it. A passing
-  [release verdict](api.md#release-verdicts) bound to the released version can stand in for the manual check; a
+  [release verdict](api/release.md#release-verdicts) bound to the released version can stand in for the manual check; a
   missing, unbound or failing one cannot. Record the result as that release's
-  [outcome](api.md#release-outcomes), so unproven releases cannot pile up.
+  [outcome](api/release.md#release-outcomes), so unproven releases cannot pile up.
 
-Seat the operator and run each heartbeat from the [operator template](../OPERATOR.template.md).
+Seat the operator and run each heartbeat from the [operator template](../templates/OPERATOR.template.md).

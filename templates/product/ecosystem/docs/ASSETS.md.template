@@ -1,0 +1,18 @@
+# Asset rules
+
+Generate owns asset content end to end: briefs, generation, review, provenance, delivery and readback.
+A brief is a `*.generate.luau` file under [generate/briefs](../generate/briefs). The [example brief](../generate/briefs/example-crate.generate.luau) shows the required fields.
+The [brief spec](../generate/briefs/briefs.verify.luau) keeps every listed brief valid; add each new brief to its list.
+Generate's [guide](https://github.com/voidmeld/generate/blob/<generate>/README.md) covers adapters, review and delivery.
+
+## Rules
+
+Replace each bracket before the first generation.
+
+- Who may run generation and upload: [role].
+- Destination that receives delivered assets: [account or group, and the test destination].
+- Review bar an asset must pass before delivery: [rubric and reviewer].
+- Rights facts every brief must record: [facts].
+
+A design places content by semantic asset ID, and a brief makes the asset for that ID. A brief holds no layout.
+Commit the brief, its review and its delivery record together. Never commit a credential or a raw generation key.

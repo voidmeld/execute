@@ -6,7 +6,7 @@ This file owns contribution rules. The [README](README.md) maps the repository.
 
 First action: identify the contract for the assigned change in the README task table.
 Read only that contract and its consumers. For a first use, follow the [operating guide](docs/OPERATING.md).
-The [adopter template](AGENTS.template.md) governs an adopter only after its values and grants are filled.
+The [adopter template](templates/AGENTS.template.md) governs an adopter only after its values and grants are filled.
 
 ## Rules
 
@@ -30,6 +30,8 @@ Keep history append-only unless the repository owner authorizes a rewrite.
 | Task | Search from the root | Owner |
 | --- | --- | --- |
 | Change a workflow or its audit | `rg -n 'budget' tools/agentic.policy` | [Standard](docs/AGENTIC-STANDARD.md), [checker](tools/check-agentic.luau), [spec](tools/agentic.verify.luau) |
-| Change an extension or operator tool | `rg -n "^### " docs/api.md` | [API and examples](docs/api.md) |
+| Change an extension or operator tool | `rg -n '^## ' docs/api` | [API index](docs/api.md), [module reference](docs/api/modules.md), [surface list](tools/public-surfaces.luau) |
+| Change the product kit, the ecosystem scaffold or a pin | `rg -n 'rev = ' extensions/roblox/ecosystem/pins.luau` | [Product kit](docs/api/product-kit.md), [ecosystem](extensions/roblox/docs/ECOSYSTEM.md), [upgrading](docs/UPGRADING.md) |
+| Change release or publishing | `rg -n '^## ' docs/api/release.md docs/api/roblox.md` | [Release](docs/api/release.md), [Roblox](docs/api/roblox.md) |
 | Change a dispatch mode | `rg -n 'dispatch-mode' tools/lib` | [Modes](docs/quality-loop.md#dispatch-modes), [tool](tools/lib/lane-operations.luau), [spec](tools/lane-operations.verify.luau) |
 | Validate a contribution | `rg -n 'producers' tools/gate.luau` | [Gate commands](docs/VALIDATE.md) |

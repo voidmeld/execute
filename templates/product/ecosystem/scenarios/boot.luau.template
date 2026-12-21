@@ -1,0 +1,14 @@
+--!strict
+
+local Scenario = require("@verify/src/scenario")
+
+local route = Scenario.route.define({
+	{ name = "spawn", point = 0, checkpoint = "spawned" },
+	{ name = "interface", point = 1, checkpoint = "interface_mounted" },
+})
+
+return table.freeze({
+	id = "boot",
+	profiles = table.freeze({ "phone_portrait", "phone_landscape", "desktop", "console" }),
+	route = route,
+})

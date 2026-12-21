@@ -1,0 +1,19 @@
+--!strict
+
+local Bdd = require("@verify/src/bdd")
+local Crate = require("./example-crate.generate")
+local Generate = require("@generate/src/core")
+local Verify = require("@verify/src/core")
+
+return function(suite: Verify.Harness)
+	local test = Bdd.create(suite)
+	local expect = test.expect
+
+	test.it("keeps each brief valid and its plan bound to it", function()
+		for _, entry in { Crate } do
+			expect(Generate.briefFingerprint(entry.brief) ~= ""):toBe(true)
+			expect(entry.plan.fingerprint ~= ""):toBe(true)
+			expect(entry.brief.delivery.semanticId):toBe(entry.id)
+		end
+	end)
+end

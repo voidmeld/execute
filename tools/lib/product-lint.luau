@@ -9,6 +9,13 @@ type Names = { [string]: boolean }
 type Map = { [string]: string }
 type Counts = { [string]: number }
 export type Entry = { read name: string, read type: string }
+export type DefinitionsLock = { read url: string, read sha256: string, read path: string }
+export type DefinitionsHost = {
+	read exists: (string) -> boolean,
+	read read: (string) -> string,
+	read sha256: (string) -> string,
+	read fetch: (url: string, path: string) -> boolean,
+}
 export type Disk = {
 	read exists: (string) -> boolean,
 	read listDirectory: (string) -> { read [number]: Entry },
@@ -231,6 +238,67 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 	return failures
 end
 
+local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
+	local runtime: { string }, other: { string } = {}, {}
+	for _, rawPath in files do
+		local file = normalizePath(rawPath)
+		local mapped = false
+		if not file:match("%.verify%.luau$") and not isVendorPath(file) then
+			for _, root in roots do
+				mapped = mapped or underRoot(file, normalizePath(root))
+			end
+		end
+		if mapped then
+			table.insert(runtime, rawPath)
+		else
+			table.insert(other, rawPath)
+		end
+	end
+	return runtime, other
+end
+
+local function duplicates(lock: string): { string }
+	local revisions: { [string]: { string } } = {}
+	for key in lock:gmatch('%["([^"@]+@[^"]+)"%]%s*=') do
+		local name, rev = assert(key:match("^[^@]+")), assert(key:match("@(.+)$"))
+		local known = revisions[name] or {}
+		if not table.find(known, rev) then
+			table.insert(known, rev)
+		end
+		revisions[name] = known
+	end
+	local failures: { string } = {}
+	for name, known in revisions do
+		if #known > 1 then
+			table.sort(known)
+			table.insert(
+				failures,
+				("pkg.lock.luau: %s resolves at %s; pin %s to the revision its dependent declares"):format(
+					name,
+					table.concat(known, " and "),
+					name
+				)
+			)
+		end
+	end
+	table.sort(failures)
+	return failures
+end
+
+local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
+	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
+		return lock.path, nil
+	end
+	if not host.fetch(lock.url, lock.path) or not host.exists(lock.path) then
+		return nil, "could not fetch " .. lock.url .. " to " .. lock.path
+	end
+	local digest = host.sha256(host.read(lock.path))
+	if digest ~= lock.sha256 then
+		return nil, lock.path .. " has sha256 " .. digest .. " and the lock expects " .. lock.sha256
+	end
+	return lock.path, nil
+end
+
 return table.freeze({
 	aliases = aliases,
 	imports = imports,
@@ -238,6 +306,9 @@ return table.freeze({
 	compare = compare,
 	installedMount = installedMount,
 	installedRules = installedRules,
+	definitions = definitions,
+	duplicates = duplicates,
 	rojoRuntimePaths = rojoRuntimePaths,
+	runtimeFiles = runtimeFiles,
 	runtimeAliasAudit = runtimeAliasAudit,
 })

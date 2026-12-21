@@ -13,9 +13,9 @@ results, briefly.
 
 Use the live product as an established user, fix the worst thing a user meets, prove it beside a reference,
 release, and delete what the fix made unnecessary. The owner's reports come first, then broken basics, then the
-judge's ranking, graded from scenario numbers and references. The operator does the work on a workbench, with optional helpers for independent parts that stays open, and a fix starts from a measured number. The
-[six points](docs/quality-loop.md#process) are the whole process, and [state file path] holds this project's values
-for them. Run `<operator command>` first and do what it prints.
+judge's ranking, graded from scenario numbers and references. The operator works on a workbench that stays open, with optional helpers for independent parts, and a fix starts from a measured number. The
+[six points](../docs/quality-loop.md#process) are the whole process, and [state file path] holds this project's values
+for them and its domain expertise sources. Run `<operator command>` first and do what it prints.
 
 ## Work
 
@@ -23,13 +23,6 @@ Pick the first ready item in `BACKLOG.md`. Keep the owner's wording and priority
 Set a time to check progress while the work is underway. Try the change as a user would,
 and mark the item done when you can see the result it calls for. If you're blocked, record
 what you need to continue and move on to the next ready item.
-
-## Domain expertise
-
-If the project keeps a reference shelf, read the relevant entry in [shelf path]
-before choosing an approach. Every review and QA lane reads its section of
-[reviewer's-eye checklist path] by default. The owner's recorded taste and feedback
-in [location] take precedence over the shelf and checklist.
 
 ## Hard rules
 

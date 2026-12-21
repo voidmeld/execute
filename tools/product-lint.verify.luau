@@ -67,4 +67,70 @@ return function(suite: Verify.Harness)
 			expect(failures[1]):toContain("@compose")
 		end
 	)
+	test.it("splits Rojo runtime files from host files and fetches pinned definitions once", function()
+		local runtime, other = Policy.runtimeFiles({
+			"src/shared/util.luau",
+			"src/shared/util.verify.luau",
+			"src/sharedness.luau",
+			"tools/check.luau",
+			"./src/client/main.client.luau",
+			"packages/src/shared/x.luau",
+		}, { "src/shared", "./src/client/" })
+		expect(runtime):toEqual({ "src/shared/util.luau", "./src/client/main.client.luau" })
+		expect(other):toEqual({
+			"src/shared/util.verify.luau",
+			"src/sharedness.luau",
+			"tools/check.luau",
+			"packages/src/shared/x.luau",
+		})
+
+		local lock = { url = "https://example.test/types.d.luau", sha256 = "digest:good", path = "types.d.luau" }
+		local disk: { [string]: string } = {}
+		local fetched = 0
+		local served: string? = "good"
+		local host = {
+			exists = function(path: string): boolean
+				return disk[path] ~= nil
+			end,
+			read = function(path: string): string
+				return disk[path]
+			end,
+			sha256 = function(bytes: string): string
+				return "digest:" .. bytes
+			end,
+			fetch = function(_: string, path: string): boolean
+				fetched += 1
+				if served then
+					disk[path] = served
+				end
+				return served ~= nil
+			end,
+		}
+		expect(Policy.definitions(lock, host)):toBe("types.d.luau")
+		expect(Policy.definitions(lock, host)):toBe("types.d.luau")
+		expect(fetched):toBe(1)
+		disk["types.d.luau"] = "stale"
+		served = "tampered"
+		local path, tampered = Policy.definitions(lock, host)
+		expect(path):toBe(nil)
+		expect(tampered):toBe("types.d.luau has sha256 digest:tampered and the lock expects digest:good")
+		disk["types.d.luau"] = nil
+		served = nil
+		local _, offline = Policy.definitions(lock, host)
+		expect(offline):toBe("could not fetch https://example.test/types.d.luau to types.d.luau")
+	end)
+	test.it("reports a package the lock resolves at two revisions", function()
+		local lock = [[
+return { packages = {
+	["compose@v0.8.12"] = { name = "compose" },
+	["facet@v0.22.23"] = { name = "facet", dependencies = { compose = "compose@v0.8.11" } },
+	["compose@v0.8.11"] = { name = "compose" },
+	["play@v1.0.0"] = { name = "play" },
+} }
+]]
+		expect(Policy.duplicates(lock)):toEqual({
+			"pkg.lock.luau: compose resolves at v0.8.11 and v0.8.12; pin compose to the revision its dependent declares",
+		})
+		expect(Policy.duplicates((lock:gsub('%["compose@v0%.8%.11"%][^\n]+\n', "")))):toEqual({})
+	end)
 end

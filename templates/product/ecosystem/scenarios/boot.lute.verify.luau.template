@@ -1,0 +1,30 @@
+--!strict
+
+local Bdd = require("@verify/src/bdd")
+local Boot = require("./boot")
+local Lute = require("@verify/src/lute")
+local Verify = require("@verify/src/core")
+
+return function(suite: Verify.Harness)
+	local test = Bdd.create(suite)
+	local expect = test.expect
+
+	test.it("declares its checkpoints in route order", function()
+		local checkpoints: { string } = {}
+		for _, waypoint in Boot.route.waypoints do
+			if waypoint.checkpoint ~= nil then
+				table.insert(checkpoints, waypoint.checkpoint)
+			end
+		end
+		expect(checkpoints):toEqual({ "spawned", "interface_mounted" })
+	end)
+
+	test.it("names only device profiles the host can open", function()
+		expect(#Boot.profiles):toBe(4)
+		for _, name in Boot.profiles do
+			local viewport = Lute.scenario.viewport.profile(name)
+			expect(viewport.name):toBe(name)
+			expect(viewport.width > 0 and viewport.height > 0):toBe(true)
+		end
+	end)
+end

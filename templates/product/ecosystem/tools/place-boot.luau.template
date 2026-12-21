@@ -1,0 +1,90 @@
+--!strict
+
+local ComposeMount = require("@facet/compose_mount")
+local Lute = require("@verify/src/lute")
+local Policy = require("@execute/tools/lib/product-lint")
+local Roblox = require("@verify/src/roblox")
+local Starter = require("../src/shared/Starter")
+local fs = require("@std/fs")
+local process = require("@std/process")
+
+local PROJECT = "default.project.json"
+local OUTPUT = ".lute/place-boot.rbxl"
+
+local function mount(aliases: { [string]: string }, name: string): string
+	local path = assert(aliases[name], ".config.luau: bind @" .. name .. " to the installed package")
+	return (path:gsub("^%./", ""))
+end
+
+local function singleCompose()
+	local aliases = Policy.aliases(fs.readFileToString(".config.luau"))
+	local tree = ComposeMount.rojoTree(mount(aliases, "facet"), mount(aliases, "compose"))
+	local project = fs.readFileToString(PROJECT):gsub("%s+", "")
+	for _, path in { tree["$path"], tree.vendor.compose.src["$path"] } do
+		local wanted = '"$path":"' .. path .. '"'
+		assert(project:find(wanted, 1, true), PROJECT .. ": mount " .. path .. " so Facet holds the one Compose")
+	end
+	local _, mounts = project:gsub("compose@", "")
+	assert(mounts == 1, PROJECT .. ": mount Compose once, under Facet's vendor folder")
+end
+
+local function boot()
+	local bridge = Lute.fixture.bridge()
+	local host = Lute.fixture.host
+	local ok, failure = pcall(function()
+		local place = Roblox.bootPlace({
+			projectPath = PROJECT,
+			identity = { universeId = 0, placeId = 0, placeVersion = 0 },
+			subject = { name = "Visitor", userId = 7, jobId = "place-boot" },
+			aliases = {},
+			firstViewport = { x = 1280, y = 720 },
+			finalViewport = { x = 1280, y = 720 },
+			frames = 4,
+			engineProvidedInput = true,
+		}, {
+			newEngine = bridge.placeEngine,
+			host = host,
+			cache = Roblox.createPlaceCache(host),
+			files = Lute.fixture.files,
+		})
+		local problem: string? = nil
+		if #place.lines > 0 then
+			problem = "boot diagnostics:\n" .. table.concat(place.lines, "\n")
+		elseif #place.serverScripts == 0 or #place.clientScripts == 0 then
+			problem = "the server and client entries did not both run"
+		elseif not table.find(place.roots, "Starter") then
+			problem = "the client did not mount the Starter interface"
+		else
+			local wanted, shown = Starter.status(1), false
+			for _ = 1, 8 do
+				place.step()
+				for _, node in place.playerGui:GetDescendants() do
+					shown = shown or (node:IsA("TextLabel") and node.Text == wanted)
+				end
+			end
+			if not shown then
+				problem = 'the interface never showed "' .. wanted .. '": the remote round trip did not complete'
+			end
+		end
+		for index = #place.runtime.closeHandlers, 1, -1 do
+			place.runtime.closeHandlers[index]()
+		end
+		assert(problem == nil, problem)
+	end)
+	bridge.close()
+	assert(ok, tostring(failure))
+end
+
+local function check()
+	singleCompose()
+	fs.createDirectory(".lute", { makeParents = true })
+	local built = process.run({ "rojo", "build", PROJECT, "--output", OUTPUT })
+	assert(built.ok, "rojo build failed:\n" .. built.stdout .. built.stderr)
+	boot()
+end
+
+local ok, failure = pcall(check)
+if not ok then
+	error("place boot: " .. tostring(failure) .. "\nFix the failure and rerun lute run tools/place-boot.luau", 0)
+end
+print("place boot: built " .. OUTPUT .. " and completed the remote round trip in the simulator")
