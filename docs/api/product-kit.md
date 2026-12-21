@@ -68,7 +68,7 @@ Add a `target` and a table row for each new owner. When the filled root exceeds 
 
 The generated [landing command](../../templates/product/tools/land.luau) leaves `requireEvidence` off so a solo project can start without lane reports.
 To enable it, set the paths, device labels and review fields in `evidence`, then set `requireEvidence = true`.
-For an existing host, set `Landing.Policy.report` to `Evidence.report(policy, run, fs)` from [land-evidence](../../tools/lib/land-evidence.luau).
+For an existing host, set the `report` field of `Landing.Policy` to `Evidence.report(policy, run, fs)` from [land-evidence](../../tools/lib/land-evidence.luau).
 Supply a runner that returns stdout for `run(argv, cwd)` and raises on failure, and a disk.
 The standard filesystem module is one. An adapter can supply any table of the type `Evidence.Disk`, which names the five
 functions the check calls: `exists`, `type`, `readFileToString`, `listDirectory` and `metadata`.
