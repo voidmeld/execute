@@ -7,6 +7,9 @@ to the report files and processes can check their progress. To land a lane, take
 worktree after review. Use the landing procedure in projects that authorize direct pushes to their
 main branch. The project decides who may push, control peer processes, and release.
 
+This section covers the host-free decision core. A product normally adopts the packaged host commands instead: the
+[module reference](modules.md#lanes) says which of the two lane modules to use.
+
 ### `Lanes.classify`
 
 `classify(lane: Observation, now: number, capSeconds: number) -> Status`

@@ -395,6 +395,31 @@ This module exports the types `SourceScan.Host` and `SourceScan.Reconciled`.
 
 `reconcile` returns the findings that no entry covers, in input order, and the entries that didn't match any findings.
 
+## Repository checks
+
+These commands check a whole repository and take the consumer's values as flags. Run each from the repository root.
+Every one prints its findings as file and line, and exits nonzero on a finding.
+
+| Command | What it checks | Flags |
+| --- | --- | --- |
+| `tools/check-license.luau` | The license file is the exact MIT text under your copyright line. | `--holder=<copyright line>`, `--file=<path>` |
+| `tools/check-comments.luau` | Luau sources hold no comment except compiler directives, lint directives and license notices. | `--allow=<Luau pattern>`, `--license=<fragment>`, `--suffix=<.ext>`, each repeatable |
+| `tools/check-leakage.luau` | Tracked text holds no product asset, place or universe identifier. | `--deny=<Luau pattern>=<why>`, `--exclude=<path>`, `--allow=<path>=<literal>`, each repeatable |
+| `tools/check-links.luau` | Relative Markdown links and heading anchors resolve. | `--packed` checks the files `lute pkg publish --list` names |
+| `tools/check-no-any.luau` | Luau sources use no explicit `any` and no type assertion. | None |
+
+`--holder` defaults to Execute's own line, so a consumer always passes it. A `--license` flag replaces the default notice fragments.
+The leakage rules ship in `tools/checks-policy.luau`, which also exports the `boundary` rules that keep a portable core free of engine globals.
+To hold one of your own folders to those rules, register a lint rule file with these three lines:
+
+```luau
+local create = require("@verify/src/checks/boundary-lint")
+local Policy = require("@execute/tools/checks-policy")
+return create({ { root = "src/core", exclude = "%.verify%.luau$", rules = Policy.boundary } })
+```
+
+The product kit's `tools/check.luau` runs the comment, type, link, agentic and feature checks; add the license and leakage commands there when the product needs them.
+
 ## Agent instruction audit
 
 `CheckAgentic` runs the [policy checker](../../tools/check-agentic.luau) against the current

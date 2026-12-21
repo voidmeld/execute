@@ -16,9 +16,11 @@ lute run tools/gate.luau --tier fast
 ```
 
 If you add or remove a specification, run `lute run tools/check-test-manifest.luau --write`.
-If you change a public export, update the [API reference](api.md).
+If you change a public export, update the [API reference](api.md) page that owns it and, for a new module, the [surface list](../tools/public-surfaces.luau).
 
 Commit your changes, then run `lute run tools/gate.luau` with a clean worktree. The full gate also tests a fresh clone.
+Its `ecosystem-pins` and `ecosystem-scaffold` checks need network access: they read release tags and install the pinned libraries into a scratch project.
+When `ecosystem-pins` fails, run `lute run tools/check-ecosystem-pins.luau --write` and commit the bump on its own.
 If a check fails, read its output under `.lute/tmp/execute-gate/`. Use `--only <producer>`, `--file <spec>`,
 or `--name <text>` to rerun the relevant check while fixing the problem. Commit the fix and run the full gate on the new commit.
 
@@ -49,6 +51,8 @@ pull request. A changed specification must run through Verify.
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
 | Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
 | Landing evidence | [policy](../tools/lib/land-evidence.luau), [summary](../tools/lib/lane-reports.luau) | [evidence spec](../tools/land-evidence.verify.luau), [packaged commands](../tools/product-scaffold.verify.luau) |
+| Ecosystem scaffold | [pins](../extensions/roblox/ecosystem/pins.luau), [starter files](../templates/product/ecosystem/default.project.json), [workflow](../templates/product/ci.yml) | [pin check](../tools/check-ecosystem-pins.luau), [scaffold check](../tools/check-ecosystem-scaffold.luau), [scaffold spec](../tools/product-scaffold.verify.luau) |
+| Repin | [command](../tools/repin.luau), [planner](../tools/lib/repin.luau) | [repin spec](../tools/repin.verify.luau) |
 | Optional ecosystem lint | [selector](../extensions/roblox/ecosystem/rules.luau), [lint config](../extensions/roblox/ecosystem/lint.config.luau) | [scaffold spec](../tools/product-scaffold.verify.luau) |
 | Lane operations | [operations](../tools/lib/lane-operations.luau) | [operations spec](../tools/lane-operations.verify.luau) |
 | Antigravity harness | [harness](../tools/lib/antigravity-harness.luau), [helper](../tools/antigravity-helper.luau) | [harness spec](../tools/antigravity-harness.verify.luau) |
@@ -56,5 +60,7 @@ pull request. A changed specification must run through Verify.
 | Storage | [slots](../tools/lib/ops-slots.luau), [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau), [slot range spec](../tools/ops-slots.lute.verify.luau) |
 | Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
 | Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |
+| Release plan and timing | [plan](../tools/lib/release-plan.luau), [phase timing](../tools/lib/phase-timing.luau), [ship example](../examples/ship.luau), [single-place example](../examples/release-single-place.luau) | [plan spec](../tools/release-plan.verify.luau), [timing spec](../tools/phase-timing.verify.luau) |
+| Publishing to places | [targets](../extensions/roblox/publish-targets.luau), [smoke](../extensions/roblox/publish-smoke.luau) | [targets spec](../extensions/roblox/publish-targets.verify.luau), [smoke spec](../extensions/roblox/publish-smoke.verify.luau) |
 | Scheduling | [tick](../tools/tick-lanes.luau), [supervisor](../tools/supervise-lanes.luau) | [tick spec](../tools/tick-lanes.verify.luau) |
-| Repository checks | [configuration](../tools/checks-config.luau), [syntax policy](../tools/check-no-any.luau) | [gate](../tools/gate.luau), [syntax probes](../tools/type-policy.verify.luau) |
+| Repository checks | [configuration](../tools/checks-config.luau), [syntax policy](../tools/check-no-any.luau), [license](../tools/check-license.luau), [leakage](../tools/check-leakage.luau), [surface list](../tools/public-surfaces.luau) | [gate](../tools/gate.luau), [syntax probes](../tools/type-policy.verify.luau), [flag spec](../tools/repository-checks.verify.luau) |

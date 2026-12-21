@@ -6,6 +6,16 @@ Once the checks pass, the authorized landing process integrates the reviewed cha
 
 Each project supplies two commands. One runs a fast check before a push. The other releases a specific revision.
 
+## Choose your path
+
+| You have | Start with | You get |
+| --- | --- | --- |
+| Any software project | [Start in your project](#start-in-your-project) | Two Markdown files and the operating guide. No install. |
+| A Roblox product repository, new or existing | The [product kit](docs/api/product-kit.md#product-kit) scaffold | The operating documents, pinned Verify and Execute, and working check, lane, landing, seat and burn-down commands |
+| A new Roblox project that should use the optional [ecosystem libraries](extensions/roblox/docs/ECOSYSTEM.md) | The same scaffold with [`--roblox-ecosystem`](extensions/roblox/docs/ECOSYSTEM.md#start-a-project) | The product kit plus library pins, a Rojo project, a runtime starter, proof and asset starters, all passing the product check |
+
+Each path builds on the one above it, so a plain project can move to the product kit later.
+
 ## Start in your project
 
 1. In your project root, copy [templates/AGENTS.template.md](templates/AGENTS.template.md) to `AGENTS.md` and [templates/BACKLOG.template.md](templates/BACKLOG.template.md) to `BACKLOG.md`.
@@ -31,9 +41,13 @@ only the specified revision to the specified destination.
 | Give an independent part of a change to a helper | [Helper brief](docs/helper-brief.md) and [agent adapters](adapters/README.md) |
 | Print whether the release was used, the gate exists, the judge is due and simplification is running | [Operator process](docs/api/operator.md#operator-process) |
 | Check on a session that seems to have stalled | [Stall check](docs/OPERATING.md#stall-check) |
-| Use an optional tool or follow instructions for a particular platform | [Extensions](extensions/README.md) and [Luau API](docs/api.md) |
+| Use an optional tool or follow instructions for a particular platform | [Extensions](extensions/README.md) and the [API reference](docs/api.md) |
 | Dispatch workers, land reviewed batches and limit concurrent checks | [Lane operations and host configuration](docs/api/landing.md#reviewed-landings-on-a-posix-host) |
 | Promote one commit through ordered release channels with stall supervision | [Channel promotion](docs/api/release.md#channel-promotion) |
+| Judge a change the way an outside reviewer would | [Reviewer's eye template](templates/REVIEWERS-EYE.template.md) |
+| Keep the references a product is compared against | [Reference shelf template](templates/REFERENCE-SHELF.template.md) |
+| Plan a release, publish to one or many places and smoke-test the result | [Release plan](docs/api/release.md#release-plan), [ship example](docs/api/release.md#ship-example) and [publish targets](docs/api/roblox.md#publish-targets) |
+| Move a project to a new Execute or library pin | [Upgrading](docs/UPGRADING.md) |
 | Change Execute itself | Read `AGENTS.md` in the source checkout. |
 
 ## Optional package install
@@ -55,7 +69,7 @@ See [package skills](docs/api/packages.md#package-skills) for discovery and clea
 
 Run the optional [package notices](docs/api/packages.md#package-notices) step to carry full dependency notices into a redistributed build.
 
-The package includes a [Markdown link checker](tools/check-links.luau).
+The package includes [repository checks](docs/api/checks.md#repository-checks) for links, comments, license text and leaked identifiers.
 To check your project's links, run `lute run .lpm/execute@<commit>/tools/check-links.luau` from your project root.
 
 Execute uses the [MIT license](LICENSE).

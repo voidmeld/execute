@@ -1,10 +1,25 @@
 --!strict
 
 local fs = require("@std/fs")
+local process = require("@std/process")
 
-local MIT_LICENSE = [[MIT License
+local USAGE = "usage: lute run <execute>/tools/check-license.luau [--holder=<copyright line>] [--file=<path>]"
+local holder, path = "Copyright (c) 2026 voidmeld", "LICENSE"
+for index = 2, #process.args do
+	local key, value = process.args[index]:match("^%-%-(%l+)=(.+)$")
+	if key == "holder" and value then
+		holder = value
+	elseif key == "file" and value then
+		path = value
+	else
+		error(USAGE, 0)
+	end
+end
 
-Copyright (c) 2026 voidmeld
+local MIT_LICENSE = "MIT License\n\n"
+	.. holder
+	.. [[
+
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25,18 +40,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ]]
 
-local function fail(message: string): never
-	error("execute license: " .. message, 0)
+if not fs.exists(path) then
+	error("license: " .. path .. " is missing; run from the repository root or pass --file=<path>", 0)
 end
-
-local function main()
-	if not fs.exists("AGENTS.md") or not fs.exists("README.md") then
-		fail("run from the Execute repository root")
-	end
-	if not fs.exists("LICENSE") or fs.readFileToString("LICENSE") ~= MIT_LICENSE then
-		fail("LICENSE must preserve the exact MIT license and copyright notice")
-	end
+if fs.readFileToString(path) ~= MIT_LICENSE then
+	error("license: " .. path .. ' must be the exact MIT license text under the line "' .. holder .. '"', 0)
 end
-
-main()
 print("license: MIT license checked")

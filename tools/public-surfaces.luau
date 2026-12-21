@@ -63,6 +63,7 @@ local tables: { { string } } = {
 	{ "ReleaseJournal", "tools/lib/release-journal" },
 	{ "ReleaseOutcome", "tools/lib/release-outcome" },
 	{ "ReleasePlan", "tools/lib/release-plan" },
+	{ "Repin", "tools/lib/repin" },
 	{ "RevisionFiles", "tools/lib/revision-files" },
 	{ "RowMerge", "tools/lib/row-merge" },
 	{ "StallState", "tools/lib/stall-state" },

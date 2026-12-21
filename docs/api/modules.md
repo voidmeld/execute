@@ -48,8 +48,10 @@ Audits a product's package pins, aliases and lint rules. Referred to as `Product
 | `ProductLint.compare(current, limits) -> ({ string }, { string })` | Returns the keys whose count exceeds its limit, as messages, and the keys whose count fell below it. |
 | `ProductLint.rojoRuntimePaths(projectSource) -> { string }` | Returns the sorted `$path` values of a Rojo project tree, without vendored paths. Invalid JSON gives an empty list. |
 | `ProductLint.runtimeAliasAudit(files, read, roots) -> { string }` | Returns one failure per file and alias for an alias `require` in a file under a runtime root. `@self` and `@game` are allowed, and specifications and vendored files are skipped. |
+| `ProductLint.runtimeFiles(files, roots) -> ({ string }, { string })` | Splits files into those under a Rojo runtime root and the rest, in input order. Specifications and vendored files always fall in the second list. |
+| `ProductLint.definitions(lock, host) -> (string?, string?)` | Returns the lock's path once the file there has the locked SHA-256, fetching it through `host.fetch` when absent or different. Otherwise it returns nil with `could not fetch <url> to <path>` or the digest mismatch. |
 
-Types: `ProductLint.Entry` is `{ name, type }`. `ProductLint.Disk` is `{ exists, listDirectory }`.
+Types: `ProductLint.Entry` is `{ name, type }`. `ProductLint.Disk` is `{ exists, listDirectory }`. `ProductLint.DefinitionsLock` is `{ url, sha256, path }`. `ProductLint.DefinitionsHost` is `{ exists, read, sha256, fetch }`.
 
 ### `tools/lib/product-seat.luau`
 
@@ -281,6 +283,20 @@ The functions of these modules have their own entries in the [source check refer
 | `AttributeAccess.Hit` | `{ path, line, rule, snippet }`, one finding. |
 | `AttributeAccess.Entry` | `{ path, snippet, reason }`, one exemption. |
 | `AttributeAccess.Carried` | `{ names, constants }`, the constants resolved across files. |
+
+### `tools/lib/repin.luau`
+
+Plans and applies a pin change as text edits. Referred to as `Repin`. The [repin command](../UPGRADING.md#repin) is its caller.
+
+| Export | What it does |
+| --- | --- |
+| `Repin.pins(manifest) -> Pins` | Reads each `name = { source = ..., rev = ... }` entry of a manifest, on one line or several, into `{ source, rev }` by name. |
+| `Repin.plan(manifest, requested) -> ({ Change }?, string?)` | Returns the changes that move each requested name to its revision, sorted by name, without those already current. It refuses `pkg.luau pins no <name>: add the dependency first` and `<name>=<rev> is not a release tag or a full commit`. |
+| `Repin.rewrite(text, change, source?) -> (string, number)` | Rewrites the named entry's `rev`, every `<name>@<from>` mount and, given the source, its `/blob/<from>/` and `/tree/<from>/` links. It returns the text and the number of edits, and leaves a longer revision that only starts with `<from>` alone. |
+| `Repin.latest(listing) -> string?` | Returns the highest `v<major>.<minor>.<patch>` tag in `git ls-remote --tags` output, or nil when it lists none. |
+| `Repin.valid(rev) -> boolean` | Says whether a revision is a release tag or a 40-character commit. |
+
+Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to }`.
 
 ## Lanes
 

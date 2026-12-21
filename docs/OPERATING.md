@@ -1,5 +1,7 @@
 # Operating guide
 
+This guide is the manual loop for any project. A repository scaffolded with the [product kit](api/product-kit.md#product-kit) runs the same loop through its generated commands: follow [solo mode in a product](api/product-kit.md#solo-mode-in-a-product) there.
+
 <a name="work-one-backlog-item"></a>
 
 ## Work on one backlog item

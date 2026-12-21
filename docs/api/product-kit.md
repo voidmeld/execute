@@ -18,10 +18,11 @@ lute run tools/burndown.luau
 lute run tools/lanes.luau mode
 ```
 
-The [planner](../../tools/lib/product-scaffold.luau) combines the root templates and [product files](../../templates/product).
+The [planner](../../tools/lib/product-scaffold.luau) combines the [adopter templates](../../templates) and [product files](../../templates/product).
 It creates missing files and reports every existing path it leaves alone. For an existing product repo, generate into a scratch directory first.
 Merge the documents, commands, tool pins, aliases, ignore rules and pull request template by hand.
-Commit the lock, `CLAUDE.md` and the skill pointers with the kit. After a pin change, repeat the install and check the pinned guide links.
+Commit the lock, `CLAUDE.md` and the skill pointers with the kit. Move a pin with the [repin command](../UPGRADING.md#repin), which also rewrites the pinned guide links.
+The scaffold also writes `.github/workflows/ci.yml`, which installs the pinned tools and packages and runs `lute run tools/check.luau` on each pull request.
 Once the checkout has a fetched trunk, run `lute run tools/seat.luau`. The last command prints `solo`: see [solo mode in a product](#solo-mode-in-a-product).
 
 Fill in AGENTS.md, STRATEGY.md, STATE.md, OPERATOR.md, BACKLOG.md and FEATURES.md.
@@ -46,9 +47,15 @@ The disk can be the standard filesystem module or any table with its `exists` an
 Review the rules when changing a pin. Configure scope and adapter exclusions in the product.
 Products with dynamic imports or command-only pins supply their own usage evidence to `product-lint.audit`. `product-lint.rojoRuntimePaths(projectJson)` extracts Rojo-mapped Roblox runtime roots (excluding vendor/package directories) and `product-lint.runtimeAliasAudit(files, read, roots)` flags Lute-only `@alias` requires (outside `@self` and `@game`) in those runtime files.
 
-Roblox products can pass `--roblox-ecosystem` to the scaffold for [automatic registration](../../extensions/roblox/docs/ECOSYSTEM.md#lint-rules).
-The optional [lint template](../../extensions/roblox/ecosystem/lint.config.luau) uses the [ecosystem rule selector](../../extensions/roblox/ecosystem/rules.luau).
-The switch adds no dependencies. Without it, keep registering reviewed rules explicitly.
+Roblox products can pass `--roblox-ecosystem` to the scaffold for a [project wired into the ecosystem libraries](../../extensions/roblox/docs/ECOSYSTEM.md#start-a-project).
+Its [lint template](../../extensions/roblox/ecosystem/lint.config.luau) uses the [ecosystem rule selector](../../extensions/roblox/ecosystem/rules.luau) for [automatic registration](../../extensions/roblox/docs/ECOSYSTEM.md#lint-rules).
+Without the switch the scaffold adds only Verify and Execute, and the product keeps registering reviewed rules explicitly.
+
+The check finds the Execute tools through the `execute` alias in `.config.luau`, so the pin lives only in `pkg.luau`, the aliases and the lint paths.
+It runs [check-links](../../tools/check-links.luau) after the feature check, so a broken relative link in any tracked Markdown file fails it.
+When `tools/roblox-types.lock.luau` exists, files under the Rojo project's runtime paths are type-checked for Roblox instead of plain Luau.
+`ProductLint.runtimeFiles(files, roots)` makes that split, and `ProductLint.definitions(lock, host)` fetches the locked definitions file once and refuses a digest that differs.
+When `tools/place-boot.luau` exists the check runs it last.
 
 For an existing corpus, use [product-lint](../../tools/lib/product-lint.luau) to compare count maps keyed by relative path and category. `compare(current, committed)` returns increases and reductions, including removed paths. Reject any increase before writing. Record reductions in the same change and compare the candidate limits with the merge base so a raised allowance cannot hide a regression.
 The [Luau configuration](../../templates/product/config.luau) enables strict mode, type errors and lint errors.

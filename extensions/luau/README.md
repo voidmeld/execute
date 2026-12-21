@@ -3,7 +3,7 @@
 | Module | When to use it |
 | --- | --- |
 | [call-scanner](call-scanner.luau) | Find calls, arguments, and member references in source files. |
-| [lanes](lanes.luau) | Start queued lanes, watch for reports and land a checked commit on the main branch. |
+| [lanes](lanes.luau) | Decide lane starts, status and landing with your own queue and host. Products use the [packaged lane commands](../../docs/api/modules.md#lanes) instead. |
 | [impacted-groups](impacted-groups.luau) | Choose the check groups whose specifications can reach the files that changed. |
 | [config-source](config-source.luau) | Read files and require aliases from a `.config.luau` project for impacted groups. |
 | [pass-records](pass-records.luau) | Skip a check group that already passed on the same clean tree. |

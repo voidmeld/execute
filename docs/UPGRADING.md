@@ -5,7 +5,29 @@ The [release history](../CHANGELOG.md) lists what each release changed and marks
 
 ## Repin
 
-REPIN
+Run the repin command from the product root. It names each pin once and rewrites every place that pin appears.
+
+```sh
+lute run .lpm/execute@<old rev>/tools/repin.luau execute=<new rev> verify=<new rev>
+lute pkg install --vendor
+lute run .lpm/execute@<new rev>/tools/package-skills.luau
+lute run tools/check.luau
+```
+
+It rewrites the `rev` in `pkg.luau`, each `<name>@<old rev>` mount in aliases, lint rule paths and Rojo projects, and pinned `/blob/<old rev>/` links to that library.
+It reads every tracked text file except the lock, prints each file it changed, and changes nothing when a name is not pinned or a revision is not a release tag or full commit.
+Pass `--latest` to move every GitHub pin to its newest release tag. Review the release history of each library before you commit.
+Commit `pkg.luau`, `pkg.lock.luau`, the skill pointers and the rewritten files together.
+
+## 0.56.0
+
+- Repin Verify to `v0.19.0` with the command above. Its `Scenario.walkTraversal` is now a table with a `run` function; no other consumer API changed.
+- Replace `tools/check.luau` with the scratch scaffold's file, keeping your own checks. It reads the Execute tools path from the `execute` alias, so a later repin no longer edits it. It also runs `check-links.luau`.
+- Copy `.github/workflows/ci.yml` from a scratch scaffold if the product has no workflow that runs `lute run tools/check.luau`.
+- Links to `docs/api.md#<section>` at this release resolve under `docs/api/`. The [API index](api.md) names the page for each task. Links pinned to an older tag still resolve.
+- The adopter templates moved to `templates/`. Copy from `templates/AGENTS.template.md` and its siblings.
+- `tools/check-license.luau` no longer requires an `AGENTS.md` and `README.md` beside the license. Pass `--holder` for your own copyright line.
+- To adopt the ecosystem starter in an existing Roblox product, scaffold with `--roblox-ecosystem` into a scratch directory and merge the parts the [ecosystem guide](../extensions/roblox/docs/ECOSYSTEM.md#start-a-project) lists.
 
 ## 0.50.0
 

@@ -10,7 +10,6 @@ local Surfaces = require("./public-surfaces")
 
 local config: {
 	boundary: Repository.Boundary,
-	leakage: Repository.Scan,
 	provenance: Provenance.Config,
 	manifest: Manifest.Config,
 	publicSurface: Surface.Config,
@@ -23,12 +22,6 @@ local config: {
 			allowMissing = true,
 			exclude = "%.verify%.luau$",
 			rules = Policy.boundary,
-		},
-		leakage = {
-			suffixes = { ".luau", ".lua", ".md", ".json", ".toml", ".txt", ".yml", ".yaml" },
-			exclude = { [Policy.selfPath] = true, LICENSE = true },
-			rules = Policy.leakage,
-			allowedLiterals = {},
 		},
 		provenance = {
 			forbiddenPaths = {

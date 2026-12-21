@@ -1,7 +1,7 @@
 # API reference
 
 Each page describes the public API of a group of Luau modules: what each call accepts, what it returns and how it can fail.
-The public-surface check requires an entry in these pages for every exported member and type of a [listed module](../tools/public-surfaces.luau).
+The public-surface check requires an entry in these pages for every exported member and type of a module listed in `tools/public-surfaces.luau`.
 The [module reference](api/modules.md) lists every export of the host modules by module name.
 
 | Task | Reference |
