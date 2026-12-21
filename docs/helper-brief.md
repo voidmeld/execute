@@ -45,7 +45,7 @@ Next: <the one move for the operator>
 
 Use one exact verdict line with a single space after the colon and no trailing text. Each summary field appears once and has a value.
 The [report reader](../tools/lib/lane-reports.luau) exposes these eight lines through `Reports.summary(report)`.
-Projects using [landing evidence](api.md#landing-evidence) reserve the remaining two lines for applicable review results or a clip exception.
+Projects using [landing evidence](api/product-kit.md#landing-evidence) reserve the remaining two lines for applicable review results or a clip exception.
 
 Detail follows after a blank line. The landing refuses to enqueue a lane whose report lacks the block, and the
 helper's final message repeats it.

@@ -6,6 +6,7 @@ local Clone = require("@verify/src/checks/clean-clone")
 local Manifest = require("@verify/src/checks/manifest")
 local Provenance = require("@verify/src/checks/provenance")
 local Surface = require("@verify/src/checks/surface")
+local Surfaces = require("./public-surfaces")
 
 local config: {
 	boundary: Repository.Boundary,
@@ -76,64 +77,7 @@ local config: {
 			docs = "docs/api.md",
 			codeReferences = true,
 			includeTypes = true,
-			packages = {
-				{
-					prefix = "CallScanner",
-					entry = "extensions/luau/call-scanner.luau",
-					load = function(): unknown
-						return require("../extensions/luau/call-scanner")
-					end,
-				},
-				{
-					prefix = "Lanes",
-					entry = "extensions/luau/lanes.luau",
-					load = function(): unknown
-						return require("../extensions/luau/lanes")
-					end,
-				},
-				{
-					prefix = "OpenCloud",
-					entry = "extensions/roblox/open-cloud.luau",
-					load = function(): unknown
-						return require("../extensions/roblox/open-cloud")
-					end,
-				},
-				{
-					prefix = "RegisterLimit",
-					entry = "extensions/luau/register-limit.luau",
-					load = function(): unknown
-						return require("../extensions/luau/register-limit")
-					end,
-				},
-				{
-					prefix = "ScopedChecks",
-					entry = "extensions/luau/scoped-checks.luau",
-					load = function(): unknown
-						return require("../extensions/luau/scoped-checks")
-					end,
-				},
-				{
-					prefix = "SilentFallbacks",
-					entry = "extensions/luau/silent-fallbacks.luau",
-					load = function(): unknown
-						return require("../extensions/luau/silent-fallbacks")
-					end,
-				},
-				{
-					prefix = "SourceScan",
-					entry = "extensions/luau/source-scan.luau",
-					load = function(): unknown
-						return require("../extensions/luau/source-scan")
-					end,
-				},
-				{
-					prefix = "WorkerSetup",
-					entry = "extensions/luau/worker-setup.luau",
-					load = function(): unknown
-						return require("../extensions/luau/worker-setup")
-					end,
-				},
-			},
+			packages = Surfaces.packages,
 		},
 		cleanClone = {
 			prefix = "execute-clean-clone",

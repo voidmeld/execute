@@ -26,7 +26,7 @@ every route they already authorized has failed, once, and keep other work moving
 ## Heartbeat
 
 Run this every [interval]. It grants no permission beyond the owner's messages and the project's rules. Build the
-command with the [operator brief](docs/api.md#operator-brief). Include the sources of the
+command with the [operator brief](docs/api/operator.md#operator-brief). Include the sources of the
 [process](docs/quality-loop.md#process) first: entered as an established user, the gate, the judge and the simplification lane.
 Check finish-before-start at dispatch, mission allocation, daily release share and outstanding owner decisions. Then show the latest release where users run it, grants, lanes, landings and user reports.
 

@@ -43,7 +43,7 @@ theirs and the place they left it. When a wait passes an hour with nothing live,
 saying what blocks.
 
 The operator's one command prints what the process depends on, each from live state with
-[`operator-process`](api.md#operator-process). It shows whether the live release was entered as an established user,
+[`operator-process`](api/operator.md#operator-process). It shows whether the live release was entered as an established user,
 a missing gate, a due judge, and whether the product is over its size target with no simplification under way. Every
 broken line names work the operator can resolve.
 
@@ -105,7 +105,7 @@ check running, and keep the count at the measured ceiling. A slow, swapping host
 runtime, because shared checks time out during integration.
 
 Read the usage allowance at each heartbeat and log it. An owner who must ration it sets a budget line: the share
-left over the hours until it resets, checked with [`budget`](api.md#operator-process). Without a line, usage is
+left over the hours until it resets, checked with [`budget`](api/operator.md#operator-process). Without a line, usage is
 logged and gates nothing.
 
 ## Helpers
@@ -115,7 +115,7 @@ independent jobs, or queue every change for helpers. With full delegation the op
 and evidence, lands and judges. Helpers make every product, tooling and documentation edit, including recording the
 operator's grades in tracked files. Give each helper its own worktree, a [brief](helper-brief.md) with the model named and a cap,
 and review its commits like any other change. A helper never drives the operator's workbench runtimes; it works
-headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api.md#lanes)
+headless or in a runtime of its own, so two drivers never compete for one window. The [lane tools](api/lanes.md#lanes)
 start, cap, tick and clean up helper lanes; a command-line harness such as Codex takes queued lanes while it is
 installed and has quota, and `lightSlots` limits light lanes. A helper that hits its cap stops and hands off its
 committed work.
@@ -229,7 +229,7 @@ and runs its checks before other waiting work. For other entries, `land hold <la
 ## Landing
 
 - Enqueue each change with its user-facing release reason, if any. Re-enqueue a waiting lane to correct its reason.
-  With a [precheck policy](api.md#reviewed-landings-on-a-posix-host), each lane first runs its cheap checks alone
+  With a [precheck policy](api/landing.md#reviewed-landings-on-a-posix-host), each lane first runs its cheap checks alone
   on the fetched trunk in a shared headless slot. A failure returns that lane for review immediately.
   One batch landing rebases onto the combined trunk tip, runs the checks once, pushes once and runs one release
   with the reasons joined. A failing check is summarized before attribution. Suspect lanes are checked alone
@@ -251,8 +251,8 @@ and runs its checks before other waiting work. For other entries, `land hold <la
 - Leave no litter: land or explicitly discard idle work, stray worktrees and unattached branches in the same
   watch cycle.
 - After every release, verify the change where users run it. A passing
-  [release verdict](api.md#release-verdicts) bound to the released version can stand in for the manual check; a
+  [release verdict](api/release.md#release-verdicts) bound to the released version can stand in for the manual check; a
   missing, unbound or failing one cannot. Record the result as that release's
-  [outcome](api.md#release-outcomes), so unproven releases cannot pile up.
+  [outcome](api/release.md#release-outcomes), so unproven releases cannot pile up.
 
 Seat the operator and run each heartbeat from the [operator template](../OPERATOR.template.md).

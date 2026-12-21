@@ -32,4 +32,4 @@ Review the shipped rules at every pin change. Unpinned libraries, unrelated depe
 With `Ecosystem.rulepaths(manifest, fs, localRules)`, pass the manifest's `package` table and the standard filesystem module.
 The result preserves local rules first and appends the remaining installed paths in sorted order.
 Run `lute run tools/check.luau` to check registration, imports and the product source.
-For [landing evidence](../../../docs/api.md#landing-evidence), select interface designs with `interface` and configure review keys such as `Facet review` and `Gamepad`.
+For [landing evidence](../../../docs/api/product-kit.md#landing-evidence), select interface designs with `interface` and configure review keys such as `Facet review` and `Gamepad`.

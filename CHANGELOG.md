@@ -40,7 +40,7 @@ To inspect changes between two tags, run `git log --first-parent --oneline <olde
 
 - The agentic standard counts skill descriptions per skills folder and charges the budget the largest folder only. No harness loads both `.agents/skills` and `.claude/skills`, so a skill and its pointer were charged twice before. `check-agentic.luau` prints the folder it charged.
 - Execute depends on Verify `v0.15.0`, which implements that rule. The product kit pins the same release in `pkg.luau`, `.config.luau` and `lint.config.luau`; both pinned `v0.11.0` before.
-- A scaffolded product gets `CLAUDE.md` holding the one line `@AGENTS.md`, listed as `cold`, and `.gitignore` lines that commit `.claude/skills/` where a global ignore file lists `.claude/`. The [agent harness layout](docs/api.md#agent-harness-layout) gives the steps from `v0.49.0`.
+- A scaffolded product gets `CLAUDE.md` holding the one line `@AGENTS.md`, listed as `cold`, and `.gitignore` lines that commit `.claude/skills/` where a global ignore file lists `.claude/`. The [agent harness layout](docs/api/product-kit.md#agent-harness-layout) gives the steps from `v0.49.0`.
 - ACCEPTANCE.md names the evidence directory: each live run is kept under `.ops/evidence/<run>/` with `checkpoints/` and `motion/`, and the `pass:` citation uses that run name.
 - The API reference states that no command clears landed briefs from `.ops/lanes/landing` and when to delete one by hand.
 - Execute's own `CLAUDE.md` is the `@AGENTS.md` import, and its `.gitignore` re-includes `.claude/` before ignoring its contents.

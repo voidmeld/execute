@@ -19,7 +19,7 @@ local routes = table.concat({
 	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [operator handoff](OPERATOR.md), [seat](tools/seat.luau), [lanes](tools/lanes.luau), [landing](tools/land.luau) |",
 	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner decisions](OWNER.md), [feature map](FEATURES.md) |",
 	"| Prove a user promise | `rg -n 'P-' ACCEPTANCE.md` | [Acceptance ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
-	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](docs/api.md#product-kit) |",
+	"| Check a change or a workflow | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [agentic policy](tools/agentic.policy), [product kit](docs/api/product-kit.md#product-kit) |",
 	"",
 }, "\n")
 

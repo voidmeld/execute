@@ -62,7 +62,7 @@ return function(suite: Verify.Harness)
 			end
 		end
 		expect(files["STATE.md"]:find("](STRATEGY.md)", 1, true) ~= nil):toBe(true)
-		expect(files["OPERATOR.md"]:find("/blob/v9.9.9/docs/api.md#operator-brief", 1, true) ~= nil):toBe(true)
+		expect(files["OPERATOR.md"]:find("/blob/v9.9.9/docs/api/operator.md#operator-brief", 1, true) ~= nil):toBe(true)
 		for _, name in { "OPERATOR", "STATE" } do
 			expect(files[name .. ".md"]:find("/blob/v9.9.9/docs/quality-loop.md#solo-mode)", 1, true) ~= nil):toBe(true)
 		end
@@ -75,7 +75,7 @@ return function(suite: Verify.Harness)
 		expect(features:find("| Main source | Acceptance rows | Covering check |", 1, true) ~= nil):toBe(true)
 		expect(features:find("| P-01 |", 1, true) ~= nil):toBe(true)
 		expect(features:find("](ACCEPTANCE.md)", 1, true) ~= nil):toBe(true)
-		expect(features:find("/blob/v9.9.9/docs/api.md#feature-map)", 1, true) ~= nil):toBe(true)
+		expect(features:find("/blob/v9.9.9/docs/api/product-kit.md#feature-map)", 1, true) ~= nil):toBe(true)
 		expect(files["ACCEPTANCE.md"]:find("Priority then runs in link order", 1, true) ~= nil):toBe(true)
 		expect(files["tools/lanes.luau"]:find('defaultMode = "solo"', 1, true) ~= nil):toBe(true)
 		expect(files["pkg.luau"]:find('rev = "v9.9.9"', 1, true) ~= nil):toBe(true)

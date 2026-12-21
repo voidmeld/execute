@@ -7,7 +7,7 @@ Keep one row per feature under its pillar. When this page grows long, move a pil
 Name each main source path from the repository root, separated by commas.
 Cite the ID of every [acceptance row](ACCEPTANCE.template.md) the feature serves, so each acceptance row appears in at least one feature row.
 Name the covering scenario or check, or `none`, and link known issues to the backlog, or write `none`.
-The [feature check](docs/api.md#feature-map) reads these tables by their header names and reports each gap as file and line.
+The [feature check](docs/api/product-kit.md#feature-map) reads these tables by their header names and reports each gap as file and line.
 
 ## [Pillar]
 
