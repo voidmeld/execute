@@ -5,6 +5,7 @@ local task = require("@std/task")
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
+local LaneProcess = require("./lib/lane-process")
 local Promotion = require("./lib/promotion")
 
 local SOURCE = string.rep("a", 40)
@@ -186,6 +187,140 @@ return function(suite: Verify.Harness)
 				expect(fs.exists(beatPath)):toBe(false)
 				return true
 			end)
+		end)
+
+		local function supervision(root: string): Promotion.Supervision
+			return {
+				stopPath = root .. "/stop",
+				beatPath = root .. "/beats/beat",
+				pidPath = root .. "/stage.pid",
+				budget = 60,
+				env = process.env,
+				terminate = false,
+				capture = true,
+				run = function(command: { string }, options: process.ProcessRunOptions): Promotion.Result
+					options.timeout = 30
+					return process.run(command, options)
+				end,
+				killTree = LaneProcess.killTree,
+				interrupted = function() end,
+			}
+		end
+
+		it("ends a silent stage that never wrote a heartbeat, after sampling it, and keeps its output", function()
+			Temporary.run(Temporary.root(), "promotion-silent", function(root)
+				local stage = supervision(root)
+				local seen: { string } = {}
+				stage.budget = 0
+				stage.onStall = function(pid: number): ()
+					for _, entry in LaneProcess.processes(pid) do
+						table.insert(seen, entry.command)
+					end
+					error("sampling failed")
+				end
+				local script = [[sleep 41 & echo "child $!"; echo "warn" >&2; wait]]
+				local result, stalled = Promotion.supervise({ "/bin/sh", "-c", script }, stage)
+				expect(stalled and stalled:match('^phase="stage start" silent for')):toBeTruthy()
+				expect(result.exitcode):toBe(137)
+				expect(result.stderr):toBe("warn\n")
+				expect(#seen):toBe(2)
+				expect(seen[2]):toContain("sleep 41")
+				local child = assert(tonumber(result.stdout:match("^child (%d+)")))
+				expect(#LaneProcess.processes(child)):toBe(0)
+				expect(fs.exists(root .. "/stage.pid")):toBe(false)
+				return true
+			end)
+		end)
+
+		it("ends the stage when its parent is gone and keeps it while the parent's state is unknown", function()
+			Temporary.run(Temporary.root(), "promotion-parent", function(root)
+				local stage = supervision(root)
+				local asked, stalls = 0, 0
+				stage.onStall = function()
+					stalls += 1
+				end
+				stage.parentAlive = function(): boolean?
+					asked += 1
+					if asked == 1 then
+						error("ps failed")
+					end
+					return if asked == 2 then nil else false
+				end
+				local result, reason = Promotion.supervise({ "sleep", "42" }, stage)
+				expect(asked):toBe(3)
+				expect(reason):toBe("parent_lost")
+				expect(result.exitcode):toBe(137)
+				expect(stalls):toBe(0)
+				return true
+			end)
+		end)
+
+		it("tries again after a failed kill and ends a later phase that goes silent too", function()
+			Temporary.run(Temporary.root(), "promotion-retry", function(root)
+				local stage = supervision(root)
+				stage.pidPath = nil
+				local attempts: { number } = {}
+				local samples: { number } = {}
+				local function beat(pid: number)
+					fs.writeStringToFile(
+						stage.beatPath,
+						Promotion.encodeBeat({ pid = pid, at = os.time() - 100, phase = "upload", budget = 10 })
+					)
+				end
+				stage.onStall = function(pid: number)
+					table.insert(samples, pid)
+				end
+				stage.killTree = function(pid: number)
+					table.insert(attempts, pid)
+					assert(#attempts > 1, "kill refused")
+					if pid == 71 then
+						beat(72)
+					end
+				end
+				stage.run = function(command: { string }): Promotion.Result
+					expect(command):toEqual({ "stage" })
+					beat(71)
+					local waited = os.clock()
+					while #attempts < 3 and os.clock() - waited < 20 do
+						task.wait(0.05)
+					end
+					return { exitcode = 0, stdout = "", stderr = "" }
+				end
+				local _, stalled = Promotion.supervise({ "stage" }, stage)
+				expect(attempts):toEqual({ 71, 71, 72 })
+				expect(samples):toEqual({ 71, 72 })
+				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
+				return true
+			end)
+		end)
+
+		it("bounds a call that never returns, reports progress and stops its later steps", function()
+			local value, problem = Promotion.bounded(function(): number
+				return 7
+			end, 5)
+			expect(value):toBe(7)
+			expect(problem):toBeNil()
+			local none, thrown = Promotion.bounded(function(): number
+				error("refused", 0)
+			end, 5)
+			expect(none):toBeNil()
+			expect(thrown):toBe("refused")
+			local released, later = false, false
+			local missing, late = Promotion.bounded(function(): number
+				while not released do
+					task.wait(0.01)
+				end
+				later = true
+				return 1
+			end, 0.1)
+			expect(missing):toBeNil()
+			expect(late):toBe("bounded_timed_out:0.1s")
+			released = true
+			task.wait(0.1)
+			expect(later):toBe(false)
+			expect(pcall(Promotion.bounded, function(): number
+				return 1
+			end, 0)):toBe(false)
 		end)
 
 		it("retries a read that returns nothing and names the stall after the last attempt", function()

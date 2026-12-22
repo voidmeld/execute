@@ -1,5 +1,7 @@
 --!strict
 
+local exitCode = require("../../tools/lib/exit-code")
+
 export type StepStatus = "PASS" | "SKIP" | "WARN" | "FAIL"
 
 export type StepOutcome = {
@@ -17,6 +19,8 @@ export type CommandResult = {
 	exitcode: number,
 	stdout: string,
 	stderr: string,
+	read signal: string?,
+	read timedOut: boolean?,
 }
 
 export type Host = {
@@ -82,8 +86,12 @@ local function commandStep(name: string, command: { string }, run: ({ string }) 
 		return { name = name, status = "FAIL", detail = tostring(result) }
 	end
 	local completed = result
-	if completed.exitcode ~= 0 then
-		return { name = name, status = "FAIL", detail = ("exit %d: %s"):format(completed.exitcode, detailOf(completed)) }
+	if exitCode(completed) ~= 0 then
+		return {
+			name = name,
+			status = "FAIL",
+			detail = ("exit %d: %s"):format(exitCode(completed), detailOf(completed)),
+		}
 	end
 	return { name = name, status = "PASS", detail = firstLine(completed.stdout) }
 end
@@ -114,7 +122,7 @@ local function dirtyPaths(statusOutput: string): { string }
 end
 
 local function cleanTreeStep(name: string, result: CommandResult, warning: (string) -> string): StepOutcome
-	if result.exitcode ~= 0 then
+	if exitCode(result) ~= 0 then
 		return {
 			name = name,
 			status = "WARN",
@@ -181,7 +189,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	if host.exists(spec.path .. "/.git") then
 		local head = git(host, { "rev-parse", "--abbrev-ref", "HEAD" }, spec.path)
 		local current = trimmed(head.stdout)
-		if head.exitcode == 0 and current == spec.branch then
+		if exitCode(head) == 0 and current == spec.branch then
 			return { name = name, status = "SKIP", detail = ("reused on branch %s"):format(spec.branch) }
 		end
 		return {
@@ -197,11 +205,11 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 		}
 	end
 	local exists = git(host, { "rev-parse", "--verify", "--quiet", "refs/heads/" .. spec.branch }, spec.repo)
-	local command = if exists.exitcode == 0
+	local command = if exitCode(exists) == 0
 		then { "worktree", "add", spec.path, spec.branch }
 		else { "worktree", "add", "-b", spec.branch, spec.path, spec.base }
 	local added = git(host, command, spec.repo)
-	if added.exitcode ~= 0 then
+	if exitCode(added) ~= 0 then
 		return {
 			name = name,
 			status = "FAIL",
@@ -211,7 +219,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	return {
 		name = name,
 		status = "PASS",
-		detail = if exists.exitcode == 0
+		detail = if exitCode(exists) == 0
 			then ("created for existing branch %s"):format(spec.branch)
 			else ("created on new branch %s from %s"):format(spec.branch, spec.base),
 	}
@@ -219,7 +227,7 @@ end
 
 local function lfsPointers(host: Host): ({ string }?, string?)
 	local listed = git(host, { "lfs", "ls-files" })
-	if listed.exitcode ~= 0 then
+	if exitCode(listed) ~= 0 then
 		return nil, detailOf(listed)
 	end
 	local pointers: { string } = {}
@@ -241,7 +249,7 @@ local function lfsStep(name: string, host: Host): StepOutcome
 		return { name = name, status = "SKIP", detail = "no LFS pointer files" }
 	end
 	local pulled = git(host, { "lfs", "pull" })
-	if pulled.exitcode ~= 0 then
+	if exitCode(pulled) ~= 0 then
 		return { name = name, status = "FAIL", detail = "git lfs pull: " .. detailOf(pulled) }
 	end
 	local remaining = lfsPointers(host)
@@ -259,7 +267,7 @@ end
 
 local function lockHash(lock: Lock, host: Host): string?
 	local hashed = git(host, { "hash-object", lock.path })
-	return if hashed.exitcode == 0 then trimmed(hashed.stdout) else nil
+	return if exitCode(hashed) == 0 then trimmed(hashed.stdout) else nil
 end
 
 local function lockStale(lock: Lock, host: Host): string?
@@ -414,7 +422,7 @@ end
 local function freshness(config: Config, host: Host): { Finding }
 	local findings: { Finding } = {}
 	local behind = git(host, { "rev-list", "--count", "HEAD.." .. config.base })
-	local count = if behind.exitcode == 0 then tonumber(trimmed(behind.stdout)) else nil
+	local count = if exitCode(behind) == 0 then tonumber(trimmed(behind.stdout)) else nil
 	if count == nil then
 		local finding: Finding = {
 			kind = "base_moved",

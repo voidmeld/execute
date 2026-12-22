@@ -4,6 +4,7 @@ local Verify = require("@verify/src/core")
 local ReleaseOutcome = require("../../tools/lib/release-outcome")
 local PublishSmoke = require("./publish-smoke")
 local PublishTargets = require("./publish-targets")
+local task = require("@std/task")
 
 local STAGING: PublishTargets.Target =
 	{ name = "staging", universeId = "10", placeId = "11", project = "default.project.json", output = "a.rbxl" }
@@ -87,6 +88,25 @@ return function(suite: Verify.Harness)
 			expect(PublishSmoke.run(STAGING, "7", reading(true, math.huge), host(1, 30)).result):toBe("unproven")
 			expect(pcall(PublishSmoke.run, STAGING, "7 8", reading(true, 1), host(1))):toBe(false)
 			expect(pcall(PublishSmoke.release, "stag@ing", "7")):toBe(false)
+		end)
+
+		it("leaves a stuck probe unproven when its limit passes and goes on to the next target", function()
+			local limited = host(1, 30, 0.2)
+			local outcomes = PublishSmoke.all(
+				{ STAGING, PRODUCTION },
+				{ staging = "7", production = "3" },
+				function(target: PublishTargets.Target): PublishSmoke.Reading
+					while target.name == "staging" do
+						task.wait(0.05)
+					end
+					error("join rejected", 0)
+				end,
+				limited
+			)
+			expect(outcomes[1].result):toBe("unproven")
+			expect(outcomes[1].detail):toBe("publish_smoke_timed_out:0.2s")
+			expect(outcomes[2].result):toBe("refused")
+			expect(outcomes[2].detail):toBe("publish_smoke_probe_threw:join rejected")
 		end)
 
 		it("probes each target at its own version", function()

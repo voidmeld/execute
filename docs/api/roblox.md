@@ -229,7 +229,7 @@ local unsettled = PublishTargets.settled(rows)
 `publish_target_unknown:<name>`, or `publish_targets_empty` when no name is given.
 `PublishTargets.buildCommand(target)` returns `rojo build <project> --output <output>` as an argument list.
 `PublishTargets.build(targets, run)` passes each command to your `run`, which returns a
-`PublishTargets.CommandResult` with `exitcode`, `stdout` and `stderr`. It builds every target and returns one
+`PublishTargets.CommandResult` with `exitcode`, `stdout`, `stderr` and the optional `signal` and `timedOut`. It builds every target and returns one
 `PublishTargets.Build` each, with `ok` and a `detail`: `built <output>`, `build_exit_<code>:<last output line>`
 or `build_threw:<error>`.
 
@@ -267,7 +267,7 @@ It returns a `PublishSmoke.Outcome` with the `target` name, `version`, `release`
   threshold it is `pass`, and with no value the elapsed seconds are the value
 - `refused` when the reading is not `ok`, with its detail or `publish_smoke_refused`, and when the probe raises,
   with `publish_smoke_probe_threw:<error>`
-- `unproven` with `publish_smoke_timed_out:<seconds>s` when an `ok` probe ran longer than `timeoutSeconds`, or
+- `unproven` with `publish_smoke_timed_out:<seconds>s` when `timeoutSeconds` passed before the probe returned `ok`, or
   with `publish_smoke_value_invalid` for a negative or non-finite value
 
 `timeoutSeconds` is judged after the probe returns. The helper cannot interrupt a probe, so the probe must enforce its own deadline.

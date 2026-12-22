@@ -2,6 +2,7 @@
 local fs = require("@std/fs")
 local system = require("@std/system")
 local Files = require("./ops-files")
+local exitCode = require("./exit-code")
 local process = require("@std/process")
 
 local Conflicts = {}
@@ -31,7 +32,7 @@ local function unionHunks(path: string, merged: process.ProcessResult, width: nu
 			end
 		end
 	end
-	assert(not seen and merged.exitcode == math.min(conflicts, 127), "merge " .. path .. ": " .. merged.stderr)
+	assert(not seen and exitCode(merged) == math.min(conflicts, 127), "merge " .. path .. ": " .. merged.stderr)
 	return table.concat(lines, "\n")
 end
 

@@ -4,6 +4,7 @@ local process = require("@std/process")
 local Files = require("./ops-files")
 local Failure = require("./land-failure")
 local Load = require("./host-load")
+local exitCode = require("./exit-code")
 local Pass = require("../../extensions/luau/pass-records")
 local Runner = {}
 
@@ -17,7 +18,8 @@ export type Result = {
 	exitcode: number,
 	stdout: string,
 	stderr: string,
-	timedOut: boolean?,
+	read timedOut: boolean?,
+	read signal: string?,
 }
 export type Alone = (work: () -> Result) -> Result
 export type Options = {
@@ -121,7 +123,10 @@ function Runner.detail(result: Result): string
 		then result.stdout
 		elseif result.stdout == "" then result.stderr
 		else result.stdout .. "\n" .. result.stderr
-	return if result.timedOut then "timed out\n" .. out else out
+	return if result.timedOut
+		then "timed out\n" .. out
+		elseif result.signal then ("ended by signal %s\n"):format(result.signal) .. out
+		else out
 end
 
 function Runner.retryable(result: Result): boolean
@@ -182,15 +187,17 @@ function Runner.run(options: Options): Result
 		end
 		sample("start")
 		local ok, result = pcall(work)
-		if ok and result.exitcode == 0 and not result.timedOut then
+		if ok and exitCode(result) == 0 then
 			return result, false
 		end
 		local high = sample("failure")
 		if not ok then
 			error(result, 0)
 		end
-		if result.timedOut and result.exitcode == 0 then
-			return { stdout = result.stdout, stderr = result.stderr, exitcode = 1, timedOut = true }, high
+		if result.exitcode == 0 then
+			local truthful = table.clone(result)
+			truthful.exitcode = exitCode(result)
+			return truthful, high
 		end
 		return result, high
 	end
