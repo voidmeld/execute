@@ -31,6 +31,7 @@ Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
 - **Breaking:** `tools/lib/lane-operations.luau` is the one lane module. `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are removed, and the package's `Lanes` export names `lane-operations`. `classify`, `Status` and `Observation` moved there, and `Landing.Config` replaces `Lanes.Landing` without the unused `otherPids` and `pausePatterns`.
 - **Breaking:** `lane-operations.host` returns `tree` instead of `cpuTime`. A `cpuTime` that a host sets itself still takes precedence.
 - **Breaking:** `Repin.rewrite` throws instead of leaving a recorded commit that no longer matches its tag.
+- **Breaking:** Execute depends on Verify `v0.21.0`, and the product kit pins the same release, so an adopter repins Verify with Execute. Its gate also counted a killed command as passed before, and its release history lists the migration steps.
 - The kit and this repository pin Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1, and the workflows use the current `actions/checkout` and `actions/upload-artifact`. The oldest supported Lute stays `1.0.1-nightly.20261120`.
 - The scheduled pin check reports an unreachable remote in its run summary, and no longer needs SDK types.
 - `examples/ship.luau` runs each stage as a real child process under `Promotion.supervise`, and `examples/lanes.luau` runs the lane queue. The lane reference no longer names model versions.
