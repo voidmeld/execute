@@ -11,6 +11,9 @@ OpenCloud.PROOF_SOURCE = "api_key_introspection"
 local PUBLISH_ATTEMPTS = 3
 local PUBLISH_BACKOFF_SECONDS = { 5, 15 }
 local FAILURE_BODY_BYTES = 500
+local GLOBAL_SCOPE = "global"
+local ENTRY_PAGE_SIZE = 256
+local MAX_LISTED_ENTRIES = 10000
 local MAX_SCOPES = 64
 local MAX_SCOPE_UNIVERSES = 16
 local MAX_SCOPE_OPERATIONS = 8
@@ -55,6 +58,7 @@ export type Destination = {
 	visibility: string,
 	scope: string,
 }
+export type EntryContent = { value: json.Value, users: { json.Value }?, attributes: json.Object? }
 export type PublishResponse = { status: number, versionNumber: number }
 export type CredentialReceipt = {
 	schemaVersion: number,
@@ -745,24 +749,18 @@ local function escape(value: string): string
 	)
 end
 
-function OpenCloud.entryUrl(universeId: string, store: string, entry: string): string
-	return ("%s/cloud/v2/universes/%s/data-stores/%s/entries/%s"):format(
-		OpenCloud.API_BASE,
-		escape(universeId),
-		escape(store),
-		escape(entry)
-	)
-end
-
-function OpenCloud.readEntry(
-	apiKey: string,
+local function exchange(
 	request: Request,
-	universeId: string,
-	store: string,
-	entry: string
-): (unknown, string?)
+	url: string,
+	method: string,
+	apiKey: string,
+	body: string?
+): ({ [string]: unknown }?, string?)
 	local headers = { ["x-api-key"] = apiKey, Accept = "application/json" }
-	local called, response = pcall(send, request, OpenCloud.entryUrl(universeId, store, entry), "GET", headers, nil)
+	if body then
+		headers["Content-Type"] = "application/json"
+	end
+	local called, response = pcall(send, request, url, method, headers, body)
 	if not called then
 		return nil, "request_failed"
 	elseif response.status == 404 then
@@ -773,16 +771,144 @@ function OpenCloud.readEntry(
 		return nil, ("http_%d"):format(response.status)
 	end
 	local decoded, parsed = pcall(json.deserialize, response.body)
-	local body = if decoded then view(parsed) else nil
-	if body == nil then
+	local document = if decoded then view(parsed) else nil
+	if document == nil then
 		return nil, "malformed"
 	end
-	local value = body.fields.value
+	return document.fields, nil
+end
+
+function OpenCloud.liveVersion(apiKey: string, request: Request, placeId: string): (number?, string?)
+	local url = ("%s/assets/v1/assets/%s/versions?maxPageSize=50&filter=%s"):format(
+		OpenCloud.API_BASE,
+		escape(placeId),
+		escape("published == true")
+	)
+	local fields, problem = exchange(request, url, "GET", apiKey, nil)
+	if not fields then
+		return nil, problem
+	end
+	local rows = if fields.assetVersions == nil then {} else sequence(fields.assetVersions)
+	if rows == nil then
+		return nil, "malformed"
+	end
+	local newest = 0
+	local previous = math.huge
+	for _, row in rows do
+		local version = view(row)
+		local path = if version then version.fields.path else nil
+		local asset, number = (if type(path) == "string" then path else ""):match("^assets/(%d+)/versions/(%d+)$")
+		local value = tonumber(number)
+		if not version or asset ~= placeId or not value then
+			return nil, "malformed"
+		elseif value >= previous then
+			return nil, "order_unknown"
+		end
+		previous = value
+		if version.fields.published == true and newest == 0 then
+			newest = value
+		end
+	end
+	return newest, nil
+end
+
+local function entriesUrl(universeId: string, store: string, scope: string?): string
+	return ("%s/cloud/v2/universes/%s/data-stores/%s%s/entries"):format(
+		OpenCloud.API_BASE,
+		escape(universeId),
+		escape(store),
+		if scope then "/scopes/" .. escape(scope) else ""
+	)
+end
+
+function OpenCloud.entryUrl(universeId: string, store: string, entry: string, scope: string?): string
+	return entriesUrl(universeId, store, scope) .. "/" .. escape(entry)
+end
+
+function OpenCloud.readEntry(
+	apiKey: string,
+	request: Request,
+	universeId: string,
+	store: string,
+	entry: string,
+	scope: string?
+): (unknown, string?)
+	local fields, problem = exchange(request, OpenCloud.entryUrl(universeId, store, entry, scope), "GET", apiKey, nil)
+	if not fields then
+		return nil, problem
+	end
+	local value = fields.value
 	if type(value) == "string" then
 		local inner, nested = pcall(json.deserialize, value)
 		return if inner then nested else nil, nil
 	end
 	return value, nil
+end
+
+function OpenCloud.listEntries(
+	apiKey: string,
+	request: Request,
+	universeId: string,
+	store: string,
+	prefix: string,
+	scope: string?,
+	limit: number?
+): ({ string }?, string?)
+	local within = scope or GLOBAL_SCOPE
+	local filter = if prefix == ""
+		then ""
+		else "&filter=" .. escape(("id.startsWith(%s)"):format(json.serialize(prefix)))
+	local base = ("%s?maxPageSize=%d%s"):format(entriesUrl(universeId, store, within), ENTRY_PAGE_SIZE, filter)
+	local ids: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local token = ""
+	repeat
+		local url = if token == "" then base else base .. "&pageToken=" .. escape(token)
+		local fields, problem = exchange(request, url, "GET", apiKey, nil)
+		if not fields then
+			return nil, problem
+		end
+		local rows = if fields.dataStoreEntries == nil then {} else sequence(fields.dataStoreEntries)
+		if rows == nil then
+			return nil, "malformed"
+		end
+		for _, row in rows do
+			local entry = view(row)
+			local id = if entry then entry.fields.id else nil
+			if type(id) ~= "string" then
+				return nil, "malformed"
+			end
+			local name = if id:sub(1, #within + 1) == within .. "/" then id:sub(#within + 2) else id
+			if name:sub(1, #prefix) == prefix then
+				table.insert(ids, name)
+			end
+		end
+		if #ids > (limit or MAX_LISTED_ENTRIES) then
+			return nil, "too_many"
+		end
+		local following = fields.nextPageToken
+		token = if type(following) == "string" then following else ""
+		if seen[token] then
+			return nil, "malformed"
+		end
+		seen[token] = token ~= ""
+	until token == ""
+	return ids, nil
+end
+
+function OpenCloud.writeEntry(
+	apiKey: string,
+	request: Request,
+	universeId: string,
+	store: string,
+	entry: string,
+	content: EntryContent,
+	scope: string?
+): string?
+	local document: json.Object = { value = content.value, users = content.users, attributes = content.attributes }
+	local url = OpenCloud.entryUrl(universeId, store, entry, scope) .. "?allowMissing=true"
+	local _, problem = exchange(request, url, "PATCH", apiKey, json.serialize(document))
+	return problem
 end
 
 return OpenCloud

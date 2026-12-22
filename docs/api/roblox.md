@@ -35,7 +35,7 @@ access. It decodes an entry whose value is a JSON string. It returns `nil` and `
 
 In the Execute source checkout, see `extensions/roblox/open-cloud.verify.luau` for the executable specification.
 
-This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.CreatorType`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, and `OpenCloud.CredentialReceipt`.
+This module exports the types `OpenCloud.Metadata`, `OpenCloud.Response`, `OpenCloud.Request`, `OpenCloud.Visibility`, `OpenCloud.CreatorType`, `OpenCloud.Policy`, `OpenCloud.Deps`, `OpenCloud.Destination`, `OpenCloud.PublishResponse`, `OpenCloud.EntryContent`, and `OpenCloud.CredentialReceipt`.
 
 ### `OpenCloud.API_BASE`
 
@@ -100,15 +100,33 @@ or `destination_preflight_failed`.
 
 ### `OpenCloud.entryUrl`
 
-`entryUrl(universeId: string, store: string, entry: string) -> string`
+`entryUrl(universeId: string, store: string, entry: string, scope: string?) -> string`
 
-`entryUrl` returns the standard data store entry URL with each segment percent-encoded.
+`entryUrl` returns the standard data store entry URL with each segment percent-encoded. Without a `scope`, the URL means the `global` scope.
 
 ### `OpenCloud.readEntry`
 
-`readEntry(apiKey: string, request: Request, universeId: string, store: string, entry: string) -> (unknown, string?)`
+`readEntry(apiKey: string, request: Request, universeId: string, store: string, entry: string, scope: string?) -> (unknown, string?)`
 
-`readEntry` returns the entry's value, or `nil` and the reason the read failed.
+`readEntry` returns the entry's value, or `nil` and one of `missing`, `unauthorized`, `request_failed`, `http_<status>` and `malformed`. The two functions below use the same reasons.
+
+### `OpenCloud.listEntries`
+
+`listEntries(apiKey: string, request: Request, universeId: string, store: string, prefix: string, scope: string?, limit: number?) -> ({ string }?, string?)`
+
+`listEntries` returns the id of every entry that starts with `prefix`, across all pages. It never returns part of a list: a page that fails gives its reason, and more than `limit` entries, 10,000 by default, give `too_many`.
+
+### `OpenCloud.writeEntry`
+
+`writeEntry(apiKey: string, request: Request, universeId: string, store: string, entry: string, content: EntryContent, scope: string?) -> string?`
+
+`writeEntry` creates or replaces an entry and returns nil, or the reason. The write replaces the whole entry, so `content` holds `value` and the optional `users` and `attributes`, and the platform clears the ones you leave out. After `request_failed` the write may still have arrived. Writing the same content again is safe.
+
+### `OpenCloud.liveVersion`
+
+`liveVersion(apiKey: string, request: Request, placeId: string) -> (number?, string?)`
+
+`liveVersion` returns the newest published version of a place, or 0 when none is published. It needs a key with the `asset:read` scope. The place key for `preflight` cannot also carry that scope, so use a second key. It returns `nil` and `order_unknown` if the platform stops listing the newest version first.
 
 ### `OpenCloud.assetScope`
 
@@ -172,18 +190,26 @@ recordDisposition(status, reason, fields, version)
 ## Publish several places as one transaction
 
 Use a place transaction when one release uploads more than one place, or when a crash must never leave you guessing.
-It retains the exact bytes first, then uploads, reads back and records each place in order. Run the same call again after a
-crash or a refusal: it skips every place that its records prove and continues with the rest.
+It retains the exact bytes first, then uploads and records each place in order. Run the same call again after a
+crash or a refusal: it keeps every place that its records prove and continues with the rest.
 
 ```luau
 local PlaceTransaction = require("@execute/extensions/roblox/place-transaction")
-local transaction = PlaceTransaction.new({ name = "production", directory = "ops/publish" }, store, sha256)
+local transaction = PlaceTransaction.new({ name = "production", directory = "ops/publish", uploadSeconds = 300 }, store, sha256)
 local problem = transaction.prepare({
 	id = commit, commit = commit, candidate = candidate,
 	places = { { name = "lobby", universeId = "1", placeId = "2", root = true, artifact = bytes } },
 })
 assert(problem == nil, problem)
-local outcome = transaction.run(commit, host)
+local outcome = transaction.run(commit, {
+	key = placeKey, now = os.time, place = publicationHost, checkout = reader,
+	lock = function(work)
+		return LandLock.with(root .. "/ops/publish.lock", "release", work)
+	end,
+	liveVersion = function(_, placeId)
+		return (OpenCloud.liveVersion(assetReadKey, request, placeId))
+	end,
+})
 assert(outcome.ok, outcome.reason)
 ```
 
@@ -191,36 +217,48 @@ assert(outcome.ok, outcome.reason)
 | --- | --- |
 | `PlaceTransaction.new(contract, store, digest)` | Returns the four functions below. `store` is a `ReleaseJournal.Store`, whose `write` must replace a file atomically, as `OpsFiles.writeFile` does. |
 | `prepare(plan) -> string?` | Retains each artifact, makes this the current transaction and records the plan once. Returns nil, or a reason with nothing uploaded. |
-| `run(id, host) -> Outcome` | Uploads what is left from the retained bytes. `versions` holds each known version. On a stop, `reason` and usually `place` say why. |
+| `run(id, host) -> Outcome` | Uploads what is left from the retained bytes, then proves every place. `versions` holds each known version. On a stop, `reason` and usually `place` say why. |
 | `state(id) -> State` | Reads the journal only. Returns the status of the transaction and of each place. |
 | `retention(place) -> Target` | Returns a target for [journal retention](release.md#journal-retention). Pass `PlaceTransaction.identify` as the policy's `identify`. |
 
-Run one transaction at a time under the release writer's lock. A damaged record throws an error that names its file.
+### What `published` proves
 
-| `State.status` | What is true after a crash |
+The platform gives two facts. The answer to an upload names the version that it created, and the list of versions shows which one is live.
+`run` returns `published` only when both name the same version for every place, read after the last upload. A repeated run reads the live versions again, so an old success never answers for today.
+Nothing on the platform reports the bytes of a live version. That a version holds the uploaded bytes rests on the answer to the upload.
+
+| `reason` | What the live version says |
+| --- | --- |
+| `place_replaced:<version>` | Someone else published this place later. The transaction stops for good. Prepare a new `id` to publish again. |
+| `live_version_behind:<version>` | The list does not show the upload yet. Run again. |
+| `live_version_unreadable` | There is no evidence. A run also stops with this before its first upload. |
+
+### Late uploads, locks and shared directories
+
+An upload can still arrive after its caller gave up. So no upload starts on a place until `settleSeconds`, 120 by default, have passed since the previous upload to it ended, whichever transaction sent it.
+After a crash the end is unknown, and the wait also includes `uploadSeconds`, the longest time that one `publish` call can take with its retries. A run returns `publish_unsettled:<seconds>s` during the wait.
+Then it uploads a place again if its last upload has no proven answer. The platform promises no limit for a late upload. If one arrives even later, the next run answers `place_replaced`.
+
+`lock` must hold one lock for the whole directory while it calls `work`. A `prepare` needs no lock. It makes the new transaction current at once, so an older run stops before its next upload with `transaction_superseded:<id>`.
+
+Several transactions can share a directory, because every record carries the transaction's name. A place belongs to the first transaction that uploads it, and any other gets `place_owned_by_transaction:<name>`.
+A damaged record, or one that names another place or other bytes, throws an error that names its file.
+
+| `State.status` | What the journal proves |
 | --- | --- |
 | `missing` | The plan was not recorded and nothing was uploaded. Prepare it again. |
-| `prepared` | Every artifact is retained and no upload landed. |
-| `partial` | Some places are published, and no upload is in doubt. |
-| `uncertain` | One place has an upload whose result is not proven. |
-| `uploaded` | Every place is published, but the last check of the checkout has not passed. |
-| `published` | Everything is proven. A repeated run changes nothing. |
+| `prepared` | Every artifact is retained and no upload is known to have started. |
+| `partial` | Some places have an answered upload, and no upload is in doubt. |
+| `uncertain` | An upload was sent and has no proven answer. |
+| `uploaded` | Every upload was answered, but the live versions or the checkout are not proven yet. |
+| `complete` | Everything was proven once. Only `run` knows whether it is still live. |
 
-Before each upload, the transaction records its intent with the place's `updateTime`. When the result was lost, the next run compares that time.
-A changed time means that the upload landed with an unknown version, and the run stops with `published_unknown_version`.
-Set `unknownVersion = "republish"` in the contract to upload the same bytes again and learn a version. An edit of the place's settings
-also changes the time, so this answer errs on the side of caution.
-An unchanged time means that nothing landed. The run trusts that only after `settleSeconds`, 120 by default, and returns `publish_unsettled:<seconds>s` before then, because a slow upload can still arrive.
-
-A newer transaction takes over from an unfinished one. It first settles each place that the older one left in doubt, so old bytes cannot arrive after new ones.
-The older one then answers `transaction_superseded:<id>`. To publish an earlier commit again, prepare it under a new `id`.
-
-`PlaceTransaction.Contract` is `{ name, directory, settleSeconds?, unknownVersion? }`. `PlaceTransaction.Plan` is `{ id, commit, places, candidate? }`. Each `PlaceTransaction.Place` is `{ name, universeId, placeId, root, artifact }`.
-`PlaceTransaction.Host` supplies `key(place)`, `now()` in epoch seconds, an optional `log`, `place` as the host of [one publication](#issue-one-journaled-place-publication), and `checkout` when the plan has a [release candidate](release.md#release-candidates).
+`PlaceTransaction.Contract` is `{ name, directory, uploadSeconds, settleSeconds? }`. `PlaceTransaction.Plan` is `{ id, commit, places, candidate? }`. Each `PlaceTransaction.Place` is `{ name, universeId, placeId, root, artifact }`.
+`PlaceTransaction.Host` supplies `key(place)`, `now()` in epoch seconds, `lock(work)`, `liveVersion(universeId, placeId)`, an optional `log`, `place` as the host of [one publication](#issue-one-journaled-place-publication), and `checkout` when the plan has a [release candidate](release.md#release-candidates).
 `PlaceTransaction.Outcome` is `{ ok, reason, place?, versions }`. `PlaceTransaction.State` is `{ status, current, places }`, and each `PlaceTransaction.PlaceState` is `{ name, status, attempt, version? }`.
 `PlaceTransaction.Status` and `PlaceTransaction.PlaceStatus` name the two status sets.
 
-In the Execute source checkout, `extensions/roblox/place-transaction.verify.luau` stops a release before and after every write and upload, and then finishes it.
+In the Execute source checkout, `extensions/roblox/place-transaction.verify.luau` simulates competing releases with slow and late uploads, hand edits, crashes and restarts, and compares each report with what is live.
 
 ## Read retained place receipts
 

@@ -7,18 +7,23 @@ local Publication = require("./place-publication")
 local Transaction = require("./place-transaction")
 local Verify = require("@verify/src/core")
 
-local SETTLE = 60
+local UPLOAD, SETTLE = 40, 60
 local COMMIT = string.rep("a", 40)
+local HAND = "hand"
 
-type Live = { bytes: string, version: number, updated: number, uploads: { string } }
+type Version = { number: number, bytes: string }
+type Landing = { at: number, placeId: string, bytes: string, answer: (number: number) -> () }
 type World = {
 	files: { [string]: string },
-	live: { [string]: Live },
+	places: { [string]: { Version } },
+	landings: { Landing },
 	now: number,
-	step: number,
-	crashAt: number?,
-	fault: ((placeId: string) -> string?)?,
-	unreadable: boolean?,
+	busy: boolean,
+	pause: () -> (),
+	landed: (placeId: string, bytes: string) -> (),
+	send: (placeId: string, bytes: string, delay: number, answer: (number: number) -> ()) -> (),
+	settle: (seconds: number) -> (),
+	fault: (placeId: string) -> string?,
 	store: Journal.Store,
 	host: Transaction.Host,
 }
@@ -29,66 +34,40 @@ end
 
 local function world(): World
 	local at: World
-	local function effect(change: () -> ())
-		for phase = 1, 2 do
-			at.step += 1
-			if at.step == at.crashAt then
-				coroutine.yield()
-			end
-			if phase == 1 then
-				change()
-			end
-		end
-	end
 	local store: Journal.Store = {
 		read = function(path)
 			return at.files[path]
 		end,
 		write = function(path, bytes)
-			effect(function()
-				at.files[path] = bytes
-			end)
+			at.pause()
+			at.files[path] = bytes
+			at.pause()
 		end,
 	}
-	local function place(placeId: string): Live
-		local found = at.live[placeId]
-		if not found then
-			found = { bytes = "old", version = 6, updated = 1, uploads = {} }
-			at.live[placeId] = found
-		end
-		return found
-	end
 	local server: Publication.Host = {
 		readPlace = function(_: string, universeId: string, placeId: string): unknown
-			if at.unreadable then
+			at.pause()
+			if at.fault(placeId) == "blind" and #at.places[placeId] > 1 then
 				return nil
 			end
-			return {
-				path = "universes/" .. universeId .. "/places/" .. placeId,
-				root = placeId == "1",
-				updateTime = "t" .. place(placeId).updated,
-			}
+			return { path = "universes/" .. universeId .. "/places/" .. placeId, root = placeId:sub(-1) == "1" }
 		end,
 		publish = function(_: string, _: string, placeId: string, bytes: string): (string, unknown, unknown)
-			local live = place(placeId)
-			local fault = if at.fault then at.fault(placeId) else nil
+			local fault = at.fault(placeId)
 			if fault == "refuse" then
 				error("refused", 0)
-			elseif fault == "lost" then
+			end
+			local number: number? = nil
+			if fault ~= "lost" then
+				at.send(placeId, bytes, 0, function(landed)
+					number = landed
+				end)
+			end
+			at.pause()
+			if fault == "timeout" or number == nil then
 				error("timeout", 0)
 			end
-			effect(function()
-				live.bytes = bytes
-				live.version += 1
-				live.updated += 1
-				table.insert(live.uploads, bytes)
-			end)
-			if fault == "timeout" then
-				error("timeout", 0)
-			elseif fault == "blind" then
-				at.unreadable = true
-			end
-			return tostring(live.version), {}, { status = 200, versionNumber = live.version }
+			return tostring(number), {}, { status = 200, versionNumber = number }
 		end,
 		preflightRefusal = function(problem)
 			return if problem == "refused" then "destination_preflight_failed" else nil
@@ -98,17 +77,65 @@ local function world(): World
 		end,
 		describeFailure = tostring,
 	}
-	local host: Transaction.Host = {
-		key = function(): string?
-			return "key"
+	local created: World = {
+		files = {},
+		places = {},
+		landings = {},
+		now = 1000,
+		busy = false,
+		pause = function() end,
+		fault = function(): string?
+			return nil
 		end,
-		now = function()
-			return at.now
+		landed = function() end,
+		send = function(placeId, bytes, delay, answer)
+			table.insert(at.landings, { at = at.now + delay, placeId = placeId, bytes = bytes, answer = answer })
+			at.settle(0)
 		end,
-		place = server,
+		settle = function(seconds)
+			local target = at.now + seconds
+			while true do
+				local first: number? = nil
+				for index, landing in at.landings do
+					if landing.at <= target and (first == nil or landing.at < at.landings[first].at) then
+						first = index
+					end
+				end
+				if first == nil then
+					break
+				end
+				local landing = assert(table.remove(at.landings, first))
+				local versions = at.places[landing.placeId]
+				local number = versions[#versions].number + 1
+				table.insert(versions, { number = number, bytes = landing.bytes })
+				landing.answer(number)
+				at.landed(landing.placeId, landing.bytes)
+			end
+			at.now = target
+		end,
+		store = store,
+		host = {
+			key = function(): string?
+				return "key"
+			end,
+			now = function()
+				return at.now
+			end,
+			lock = function(work)
+				return work()
+			end,
+			liveVersion = function(_: string, placeId: string): number?
+				at.pause()
+				local versions = at.places[placeId]
+				return versions[#versions].number
+			end,
+			place = server,
+		},
 	}
-	local created: World = { files = {}, live = {}, now = 1000, step = 0, store = store, host = host }
 	at = created
+	for _, placeId in { "11", "12", "13", "21", "22" } do
+		at.places[placeId] = { { number = 6, bytes = "old" } }
+	end
 	return created
 end
 
@@ -118,25 +145,269 @@ local function plan(id: string, bytes: string, candidate: Candidate.Candidate?):
 		commit = COMMIT,
 		candidate = candidate,
 		places = {
-			{ name = "lobby", universeId = "9", placeId = "1", root = true, artifact = bytes .. "-lobby" },
-			{ name = "arena", universeId = "9", placeId = "2", root = false, artifact = bytes .. "-arena" },
-			{ name = "shop", universeId = "9", placeId = "3", root = false, artifact = bytes .. "-shop" },
+			{ name = "lobby", universeId = "9", placeId = "11", root = true, artifact = bytes .. "-lobby" },
+			{ name = "arena", universeId = "9", placeId = "12", root = false, artifact = bytes .. "-arena" },
+			{ name = "shop", universeId = "9", placeId = "13", root = false, artifact = bytes .. "-shop" },
 		},
 	}
 end
 
-local function open(at: World, unknown: ("hold" | "republish")?)
+local function open(at: World, name: string?)
 	return Transaction.new(
-		{ name = "release", directory = "journal", settleSeconds = SETTLE, unknownVersion = unknown },
+		{ name = name or "release", directory = "journal", uploadSeconds = UPLOAD, settleSeconds = SETTLE },
 		at.store,
 		digest
 	)
 end
 
-local function release(at: World, id: string, unknown: ("hold" | "republish")?): Transaction.Outcome
-	local transaction = open(at, unknown)
+local function release(at: World, id: string): Transaction.Outcome
+	local transaction = open(at)
 	local problem = transaction.prepare(plan(id, id))
 	return if problem then { ok = false, reason = problem, versions = {} } else transaction.run(id, at.host)
+end
+
+local function live(at: World, placeId: string): Version
+	local versions = at.places[placeId]
+	return versions[#versions]
+end
+
+type Actor = {
+	contract: string,
+	id: string,
+	plan: Transaction.Plan,
+	host: Transaction.Host,
+	read: { [string]: number },
+	thread: thread?,
+	starts: number,
+	holds: boolean,
+}
+type Tally = { [string]: number }
+
+local function simulate(seed: number, tally: Tally)
+	local at = world()
+	local state = seed * 7919 + 1
+	local calm = false
+	local function roll(limit: number): number
+		state = state * 16807 % 2147483647
+		return state % limit + 1
+	end
+	local function count(event: string)
+		tally[event] = (tally[event] or 0) + 1
+	end
+	local function check(condition: boolean, problem: string)
+		assert(condition, ("seed %d: %s"):format(seed, problem))
+	end
+
+	local actors: { Actor } = {}
+	local names: { string } = { "lobby", "arena" }
+	local order: { [string]: number } = {}
+	local newest: { [string]: number } = {}
+	local released = 0
+	for index = 1, 2 + roll(2) - 1 do
+		local staging = roll(3) == 1
+		local contract, prefix = if staging then "staging" else "production", if staging then "1" else "2"
+		local id = "r" .. index
+		if index > 1 and actors[1].contract ~= contract then
+			id = "r1"
+		end
+		local actor: Actor = {
+			contract = contract,
+			id = id,
+			read = {},
+			starts = 0,
+			holds = false,
+			host = table.clone(at.host),
+			plan = { id = id, commit = COMMIT, places = {} },
+		}
+		for number, name in names do
+			table.insert(actor.plan.places, {
+				name = name,
+				universeId = prefix,
+				placeId = prefix .. number,
+				root = number == 1,
+				artifact = ("%s/%s/%s"):format(contract, id, name),
+			})
+		end
+		actor.host.lock = function(work)
+			while at.busy do
+				count("waited for the lock")
+				coroutine.yield()
+			end
+			at.busy, actor.holds = true, true
+			local outcome = work()
+			at.busy, actor.holds = false, false
+			return outcome
+		end
+		actor.host.liveVersion = function(_: string, placeId: string): number?
+			at.pause()
+			actor.read[placeId] = #at.places[placeId]
+			return live(at, placeId).number
+		end
+		table.insert(actors, actor)
+	end
+
+	at.store.write = function(path: string, bytes: string)
+		at.pause()
+		at.files[path] = bytes
+		for _, actor in actors do
+			if path == ("journal/%s.json"):format(actor.contract) and bytes == ('{"id":"%s"}'):format(actor.id) then
+				released += 1
+				order[actor.contract .. "/" .. actor.id] = released
+			end
+		end
+		at.pause()
+	end
+	at.pause = function()
+		if coroutine.isyieldable() then
+			coroutine.yield()
+		end
+	end
+	at.landed = function(placeId: string, bytes: string)
+		if bytes == HAND then
+			return
+		end
+		local rank = 0
+		for _, actor in actors do
+			for _, place in actor.plan.places do
+				if place.artifact == bytes and place.placeId == placeId then
+					rank = order[actor.contract .. "/" .. actor.id]
+				end
+			end
+		end
+		check(rank > 0, bytes .. " landed on place " .. placeId)
+		check(rank >= (newest[placeId] or 0), bytes .. " replaced a newer release")
+		newest[placeId] = rank
+	end
+	at.host.place.publish = function(_: string, _: string, placeId: string, bytes: string): (string, unknown, unknown)
+		local kind = if calm then 1 else roll(8)
+		if kind == 8 then
+			count("refused")
+			error("refused", 0)
+		end
+		local number: number? = nil
+		local function answer(landed: number)
+			number = landed
+		end
+		local length = roll(UPLOAD) - 1
+		local ends = at.now + length
+		if kind <= 4 then
+			at.send(placeId, bytes, roll(length + 1) - 1, answer)
+		else
+			ends = at.now + UPLOAD
+			if kind == 5 then
+				count("lost upload")
+			else
+				count("late upload")
+				at.send(placeId, bytes, roll(UPLOAD + SETTLE) - 1, answer)
+			end
+		end
+		while at.now < ends do
+			coroutine.yield()
+		end
+		if kind > 4 or number == nil then
+			error("timeout", 0)
+		end
+		return tostring(number), {}, { status = 200, versionNumber = number }
+	end
+
+	local function report(actor: Actor, outcome: Transaction.Outcome)
+		count(outcome.reason:match("^[%w_]+") or "")
+		for _, place in actor.plan.places do
+			local versions = at.places[place.placeId]
+			if outcome.ok then
+				local read = versions[actor.read[place.placeId]]
+				check(read.bytes == place.artifact, place.artifact .. " was not live when it was reported")
+				check(tostring(read.number) == outcome.versions[place.name], "reported another version")
+				for index = actor.read[place.placeId] + 1, #versions do
+					check(versions[index].bytes == HAND, "an upload followed a published release")
+				end
+			end
+		end
+	end
+	local function start(actor: Actor)
+		actor.starts += 1
+		actor.thread = coroutine.create(function()
+			local transaction = open(at, actor.contract)
+			if transaction.prepare(actor.plan) ~= nil then
+				count("prepare refused")
+				return
+			end
+			for _ = 1, 8 do
+				local outcome = transaction.run(actor.id, actor.host)
+				report(actor, outcome)
+				if outcome.ok or outcome.reason:find("superseded") or outcome.reason:find("replaced") then
+					return
+				end
+				coroutine.yield()
+			end
+		end)
+	end
+	local function resume(actor: Actor)
+		local thread = actor.thread
+		if thread then
+			local ok, problem = coroutine.resume(thread)
+			check(ok, tostring(problem))
+			if coroutine.status(thread) == "dead" then
+				actor.thread = nil
+			end
+		end
+	end
+
+	for _ = 1, 500 do
+		local actor = actors[roll(#actors)]
+		local event = roll(100)
+		if event <= 12 then
+			at.settle(roll(30))
+		elseif event <= 13 then
+			count("hand edit")
+			at.send(actor.plan.places[roll(2)].placeId, HAND, 0, function() end)
+		elseif event <= 15 and actor.thread then
+			count("crash")
+			actor.thread = nil
+			if actor.holds then
+				at.busy, actor.holds = false, false
+			end
+		elseif actor.thread then
+			resume(actor)
+		elseif actor.starts < 3 and roll(20) == 1 then
+			start(actor)
+		end
+	end
+
+	calm = true
+	for _, actor in actors do
+		actor.thread = nil
+	end
+	at.busy = false
+	at.settle(UPLOAD + SETTLE)
+	for _, actor in actors do
+		start(actor)
+		while actor.thread do
+			resume(actor)
+			at.settle(1)
+		end
+	end
+	for _, actor in actors do
+		local outcome: Transaction.Outcome? = nil
+		local transaction = open(at, actor.contract)
+		local thread = coroutine.create(function()
+			outcome = transaction.run(actor.id, actor.host)
+		end)
+		while coroutine.status(thread) ~= "dead" do
+			local ok, problem = coroutine.resume(thread)
+			check(ok, tostring(problem))
+		end
+		local final = assert(outcome)
+		local whole = true
+		for _, place in actor.plan.places do
+			whole = whole and live(at, place.placeId).bytes == place.artifact
+		end
+		check(final.ok == whole, ("%s/%s reports %s"):format(actor.contract, actor.id, final.reason))
+		check(
+			transaction.state(actor.id).current == not final.reason:find("superseded"),
+			"the journal names another current release"
+		)
+	end
 end
 
 return function(suite: Verify.Harness)
@@ -144,143 +415,152 @@ return function(suite: Verify.Harness)
 	local expect = test.expect
 
 	test.describe("a transaction of several places", function()
-		test.it("publishes every place once and answers a repeated run from its records", function()
+		test.it("publishes every place once and proves a repeated run without another upload", function()
 			local at = world()
 			local transaction = open(at)
 			expect(transaction.state("one").status):toBe("missing")
 			expect(transaction.prepare(plan("one", "one"))):toBeNil()
 			expect(transaction.state("one").status):toBe("prepared")
-			expect(transaction.run("one", at.host)):toEqual({
-				ok = true,
-				reason = "published",
-				versions = { lobby = "7", arena = "7", shop = "7" },
-			})
-			local steps = at.step
-			expect(transaction.run("one", at.host).ok):toBe(true)
-			expect(at.step):toBe(steps)
+			local published = { ok = true, reason = "published", versions = { lobby = "7", arena = "7", shop = "7" } }
+			expect(transaction.run("one", at.host)):toEqual(published)
+			expect(transaction.run("one", at.host)):toEqual(published)
+			expect(#at.places["13"]):toBe(2)
 			expect(transaction.state("one")):toEqual({
-				status = "published",
+				status = "complete",
 				current = true,
 				places = {
-					{ name = "lobby", status = "published", attempt = 1, version = "7" },
-					{ name = "arena", status = "published", attempt = 1, version = "7" },
-					{ name = "shop", status = "published", attempt = 1, version = "7" },
+					{ name = "lobby", status = "uploaded", attempt = 1, version = "7" },
+					{ name = "arena", status = "uploaded", attempt = 1, version = "7" },
+					{ name = "shop", status = "uploaded", attempt = 1, version = "7" },
 				},
 			})
 		end)
 
-		test.it("finishes after a crash before or after any write or upload", function()
-			local complete = world()
-			assert(release(complete, "one").ok)
-			expect(complete.step):toBe(36)
-			local repeated = 0
-			for step = 1, complete.step do
-				local at = world()
-				at.crashAt = step
-				local crashed = coroutine.create(function()
-					release(at, "one")
-				end)
-				assert(coroutine.resume(crashed))
-				assert(coroutine.status(crashed) == "suspended", "the release did not reach step " .. step)
-				at.crashAt = nil
-
-				local transaction = open(at)
-				local before = transaction.state("one")
-				local uncertain: string? = nil
-				for index, place in before.places do
-					local uploads = #(at.live[tostring(index)] or { uploads = {} }).uploads
-					if place.status == "published" then
-						expect(uploads):toBe(1)
-					elseif place.status == "uncertain" then
-						expect(uncertain):toBeNil()
-						uncertain = place.name
-					else
-						expect(uploads):toBe(0)
-					end
-				end
-				if uncertain then
-					expect(before.status):toBe("uncertain")
-				end
-				if before.status == "published" then
-					expect(#at.live["3"].uploads):toBe(1)
-				end
-
-				at.now += SETTLE
-				local outcome = release(at, "one", "republish")
-				expect(outcome.reason):toBe("published")
-				expect(transaction.state("one").status):toBe("published")
-				for _, name in { "lobby", "arena", "shop" } do
-					local live = at.live[if name == "lobby" then "1" elseif name == "arena" then "2" else "3"]
-					expect(live.bytes):toBe("one-" .. name)
-					if #live.uploads > 1 then
-						expect(name):toBe(uncertain)
-						expect(#live.uploads):toBe(2)
-						repeated += 1
-					end
-				end
+		test.it("reports what is live in every simulated release", function()
+			local tally: Tally = {}
+			for seed = 1, 400 do
+				simulate(seed, tally)
 			end
-			expect(repeated > 0):toBe(true)
+			for _, event in
+				{
+					"published",
+					"crash",
+					"hand edit",
+					"lost upload",
+					"late upload",
+					"refused",
+					"waited for the lock",
+					"publish_unsettled",
+					"publish_ambiguous",
+					"place_replaced",
+					"transaction_superseded",
+				}
+			do
+				expect((tally[event] or 0) >= 20):toBe(true)
+			end
 		end)
 
-		test.it("waits for an unanswered upload to settle before it tries again", function()
+		test.it("keeps two transactions apart that share a directory, an id and place names", function()
+			local at = world()
+			expect(release(at, "one").ok):toBe(true)
+			local production = open(at, "production")
+			local other = plan("one", "production")
+			for index, place in other.places do
+				place.placeId = "2" .. index
+			end
+			other.places[3] = nil
+			expect(production.prepare(other)):toBeNil()
+			expect(production.state("one").status):toBe("prepared")
+			expect(production.run("one", at.host).versions):toEqual({ lobby = "7", arena = "7" })
+			expect(live(at, "21").bytes):toBe("production-lobby")
+			expect(live(at, "11").bytes):toBe("one-lobby")
+
+			local taken = plan("two", "two")
+			expect(production.prepare(taken)):toBe("place_owned_by_transaction:release:lobby")
+			at.files["journal/release@lobby.one.result-1.json"] = at.files["journal/production@lobby.one.result-1.json"]
+			local ok, problem = pcall(open(at).run, "one", at.host)
+			expect(ok):toBe(false)
+			expect(tostring(problem)):toContain("journal/release@lobby.one.result-1.json")
+		end)
+
+		test.it("says that a place was replaced instead of published", function()
+			local at = world()
+			expect(release(at, "one").ok):toBe(true)
+			at.send("12", HAND, 0, function() end)
+			local outcome = release(at, "one")
+			expect(outcome.reason):toBe("place_replaced:8")
+			expect(outcome.place):toBe("arena")
+			expect(open(at).state("one").status):toBe("complete")
+			at.settle(SETTLE)
+			expect(release(at, "one-again").versions):toEqual({ lobby = "8", arena = "9", shop = "8" })
+		end)
+
+		test.it("never says published when the live version cannot be read or is still old", function()
+			local at = world()
+			local answer: number? = nil
+			at.host.liveVersion = function()
+				return answer
+			end
+			expect(release(at, "one").reason):toBe("live_version_unreadable")
+			expect(#at.places["11"]):toBe(1)
+			answer = 6
+			local behind = release(at, "one")
+			expect(behind.reason):toBe("live_version_behind:6")
+			expect(behind.versions):toEqual({ lobby = "7", arena = "7", shop = "7" })
+			expect(open(at).state("one").status):toBe("uploaded")
+			answer = 7
+			expect(release(at, "one").ok):toBe(true)
+			expect(#at.places["11"]):toBe(2)
+		end)
+
+		test.it("waits for any sent upload to settle, counted from its end or from its time limit", function()
 			local at = world()
 			at.fault = function(placeId)
-				return if placeId == "2" then "lost" else nil
+				return if placeId == "12" then "lost" else nil
 			end
 			local first = release(at, "one")
 			expect(first.reason):toBe("publish_ambiguous")
 			expect(first.place):toBe("arena")
 			expect(first.versions):toEqual({ lobby = "7" })
-			at.fault = nil
-			at.now += SETTLE - 10
-			expect(release(at, "one").reason):toBe("publish_unsettled:10s")
 			expect(open(at).state("one").status):toBe("uncertain")
-			expect(at.live["3"]):toBeNil()
-			at.now += 10
-			expect(release(at, "one").ok):toBe(true)
-			expect(#at.live["1"].uploads):toBe(1)
-			expect(#at.live["2"].uploads):toBe(1)
-		end)
+			at.fault = function()
+				return nil
+			end
+			at.settle(SETTLE - 10)
+			expect(release(at, "one").reason):toBe("publish_unsettled:10s")
+			local newer = release(at, "two")
+			expect(newer.reason):toBe("publish_unsettled:10s")
+			expect(newer.place):toBe("lobby")
+			at.settle(10)
+			expect(release(at, "two").ok):toBe(true)
+			expect(open(at).run("one", at.host).reason):toBe("transaction_superseded:two")
+			expect(release(at, "one").reason):toBe("transaction_superseded:two")
 
-		test.it("holds a landed upload whose version is unknown unless the policy publishes it again", function()
-			local at = world()
-			at.fault = function(placeId)
-				return if placeId == "1" then "timeout" else nil
-			end
-			expect(release(at, "one").reason):toBe("publish_ambiguous")
-			at.fault = nil
-			for _ = 1, 2 do
-				local held = release(at, "one")
-				expect(held.reason):toBe("published_unknown_version")
-				expect(held.place):toBe("lobby")
-			end
-			expect(#at.live["1"].uploads):toBe(1)
-			local outcome = release(at, "one", "republish")
-			expect(outcome.versions):toEqual({ lobby = "8", arena = "7", shop = "7" })
-		end)
-
-		test.it("completes a lost final read without another upload", function()
-			local at = world()
-			at.fault = function(placeId)
-				return if placeId == "3" then "blind" else nil
-			end
-			expect(release(at, "one").reason):toBe("readback_unavailable")
-			expect(open(at).state("one").places[3].status):toBe("unread")
-			at.fault = nil
-			at.unreadable = false
-			expect(release(at, "one").versions):toEqual({ lobby = "7", arena = "7", shop = "7" })
-			expect(#at.live["3"].uploads):toBe(1)
+			at.settle(SETTLE)
+			expect(open(at).prepare(plan("three", "three"))):toBeNil()
+			local crashed = coroutine.create(function()
+				at.pause = coroutine.yield
+				open(at).run("three", at.host)
+			end)
+			repeat
+				assert(coroutine.resume(crashed))
+			until #at.places["11"] > 3
+			at.pause = function() end
+			expect(open(at).state("three").places[1].status):toBe("uncertain")
+			expect(open(at).run("three", at.host).reason):toBe(("publish_unsettled:%ds"):format(UPLOAD + SETTLE))
 		end)
 
 		test.it("retries a refused upload at once and checks every place before the first upload", function()
 			local at = world()
 			at.fault = function(placeId)
-				return if placeId == "1" then "refuse" else nil
+				return if placeId == "11" then "refuse" else nil
 			end
 			expect(release(at, "one").reason):toBe("destination_preflight_failed")
 			expect(open(at).state("one").status):toBe("prepared")
-			at.fault = nil
-			at.files["journal/shop.one.rbxl"] = "damaged"
+			at.fault = function()
+				return nil
+			end
+			at.files["journal/release@shop.one.rbxl"] = "damaged"
 			local damaged = open(at).run("one", at.host)
 			expect(damaged.reason):toBe("transaction_payload_changed")
 			expect(damaged.place):toBe("shop")
@@ -288,30 +568,33 @@ return function(suite: Verify.Harness)
 				return if place == "arena" then nil else "key"
 			end
 			expect(release(at, "one").reason):toBe("credential_missing")
-			expect(at.live["1"].uploads):toEqual({})
+			expect(#at.places["11"]):toBe(1)
 			at.host.key = function()
 				return "key"
+			end
+			at.fault = function(placeId)
+				return if placeId == "13" then "blind" else nil
 			end
 			expect(release(at, "one").ok):toBe(true)
 		end)
 
-		test.it("lets a newer transaction take over, and never lets the older one publish again", function()
+		test.it("stops before the next upload when a newer transaction was prepared", function()
 			local at = world()
 			at.fault = function(placeId)
-				return if placeId == "2" then "lost" else nil
+				if placeId == "12" then
+					at.fault = function()
+						return nil
+					end
+					assert(open(at).prepare(plan("two", "two")) == nil)
+				end
+				return nil
 			end
-			expect(release(at, "one").ok):toBe(false)
-			at.fault = nil
-			local blocked = release(at, "two")
-			expect(blocked.reason):toBe(("publish_unsettled:%ds"):format(SETTLE))
-			expect(blocked.place):toBe("arena")
-			at.now += SETTLE
-			expect(release(at, "two").ok):toBe(true)
-			expect(at.live["2"].bytes):toBe("two-arena")
-			expect(open(at).run("one", at.host).reason):toBe("transaction_superseded:two")
 			expect(release(at, "one").reason):toBe("transaction_superseded:two")
-			expect(open(at).state("one").current):toBe(false)
-			expect(at.live["1"].bytes):toBe("two-lobby")
+			expect(live(at, "12").bytes):toBe("one-arena")
+			expect(live(at, "13").bytes):toBe("old")
+			at.settle(SETTLE)
+			expect(open(at).run("two", at.host).ok):toBe(true)
+			expect(live(at, "11").bytes):toBe("two-lobby")
 		end)
 
 		test.it("refuses changed bytes, invalid plans and damaged records", function()
@@ -320,14 +603,16 @@ return function(suite: Verify.Harness)
 			expect(transaction.run("one", at.host).reason):toBe("transaction_missing")
 			expect(transaction.prepare(plan("one", "one"))):toBeNil()
 			expect(transaction.prepare(plan("one", "other"))):toBe("transaction_binding_conflict")
-			expect(at.files["journal/lobby.one.rbxl"]):toBe("one-lobby")
+			expect(at.files["journal/release@lobby.one.rbxl"]):toBe("one-lobby")
 			expect(transaction.prepare(plan("a/b", "one"))):toBe("transaction_id_invalid")
 			expect(transaction.prepare({ id = "x", commit = COMMIT, places = {} })):toBe("transaction_empty")
 			local twice = plan("x", "x")
-			twice.places[2].placeId = "1"
+			twice.places[2].placeId = "11"
 			expect(transaction.prepare(twice)):toBe("transaction_place_duplicate:arena")
-			twice.places[2].name = "release"
-			expect(transaction.prepare(twice)):toBe("transaction_place_name_invalid:release")
+			twice.places[2].placeId = "../12"
+			expect(transaction.prepare(twice)):toBe("transaction_place_id_invalid:arena")
+			twice.places[2].name = "lobby"
+			expect(transaction.prepare(twice)):toBe("transaction_place_name_invalid:lobby")
 			at.files["journal/release.one.transaction.json"] = '{"commit":"a","count":3,"places":[]}'
 			local ok, problem = pcall(transaction.state, "one")
 			expect(ok):toBe(false)
@@ -353,11 +638,11 @@ return function(suite: Verify.Harness)
 			expect(transaction.prepare(plan("one", "one", candidate))):toBeNil()
 			head = "moved"
 			expect(transaction.run("one", at.host).reason):toBe("candidate_commit_changed:moved")
-			expect(at.live["1"]):toBeNil()
+			expect(#at.places["11"]):toBe(1)
 
 			head, reads = COMMIT, 0
 			at.fault = function(placeId)
-				if placeId == "3" then
+				if placeId == "13" then
 					head = "moved"
 				end
 				return nil
@@ -367,8 +652,9 @@ return function(suite: Verify.Harness)
 			expect(transaction.state("one").status):toBe("uploaded")
 			head = COMMIT
 			expect(transaction.run("one", at.host).ok):toBe(true)
+			expect(transaction.run("one", at.host).ok):toBe(true)
 			expect(reads):toBe(3)
-			expect(#at.live["3"].uploads):toBe(1)
+			expect(#at.places["13"]):toBe(2)
 		end)
 	end)
 end

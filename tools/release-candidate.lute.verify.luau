@@ -75,14 +75,18 @@ return function(suite: Verify.Harness)
 		Temporary.run(Temporary.root(), "transaction-retention", function(root)
 			fs.createDirectory(root .. "/journal")
 			local version = 0
-			local transaction = Transaction.new({ name = "release", directory = "journal" }, {
-				read = function(path)
-					return Files.readFile(root .. "/" .. path)
-				end,
-				write = function(path, bytes)
-					Files.writeFile(root .. "/" .. path, bytes)
-				end,
-			}, Files.sha256)
+			local transaction = Transaction.new(
+				{ name = "release", directory = "journal", uploadSeconds = 1, settleSeconds = 0 },
+				{
+					read = function(path)
+						return Files.readFile(root .. "/" .. path)
+					end,
+					write = function(path, bytes)
+						Files.writeFile(root .. "/" .. path, bytes)
+					end,
+				},
+				Files.sha256
+			)
 			local host: Transaction.Host = {
 				key = function(): string?
 					return "key"
@@ -90,9 +94,15 @@ return function(suite: Verify.Harness)
 				now = function()
 					return os.time()
 				end,
+				lock = function(work)
+					return work()
+				end,
+				liveVersion = function(): number?
+					return version
+				end,
 				place = {
 					readPlace = function(): unknown
-						return { path = "universes/1/places/2", root = true, updateTime = "t" .. version }
+						return { path = "universes/1/places/2", root = true }
 					end,
 					publish = function(): (string, unknown, unknown)
 						version += 1
@@ -137,8 +147,8 @@ return function(suite: Verify.Harness)
 			Retention.run(root, policy, false)
 			for index = 1, 4 do
 				local id = "r" .. index
-				expect(fs.exists(root .. "/journal/lobby." .. id .. ".rbxl")):toBe(index > 2)
-				expect(transaction.state(id).status):toBe("published")
+				expect(fs.exists(root .. "/journal/release@lobby." .. id .. ".rbxl")):toBe(index > 2)
+				expect(transaction.state(id).status):toBe("complete")
 			end
 			return true
 		end)

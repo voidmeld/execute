@@ -22,19 +22,21 @@ export type Plan = { id: string, commit: string, places: { Place }, candidate: C
 export type Contract = {
 	name: string,
 	directory: string,
+	uploadSeconds: number,
 	settleSeconds: number?,
-	unknownVersion: ("hold" | "republish")?,
 }
 export type Host = {
 	key: (place: string) -> string?,
 	now: () -> number,
+	lock: (work: () -> Outcome) -> Outcome,
+	liveVersion: (universeId: string, placeId: string) -> number?,
 	checkout: Candidate.Reader?,
 	place: Publication.Host,
 	log: ((line: string) -> ())?,
 }
-export type PlaceStatus = "waiting" | "refused" | "unpublished" | "uncertain" | "unread" | "landed" | "published"
+export type PlaceStatus = "waiting" | "refused" | "uncertain" | "uploaded"
 export type PlaceState = { name: string, status: PlaceStatus, attempt: number, version: string? }
-export type Status = "missing" | "prepared" | "partial" | "uncertain" | "uploaded" | "published"
+export type Status = "missing" | "prepared" | "partial" | "uncertain" | "uploaded" | "complete"
 export type State = { status: Status, current: boolean, places: { PlaceState } }
 export type Outcome = { ok: boolean, reason: string, place: string?, versions: { [string]: string } }
 
@@ -80,8 +82,12 @@ local function plain(value: string): boolean
 	return value:match("^[%w_%-]+$") ~= nil
 end
 
+local function decimal(value: string): boolean
+	return value:match("^[1-9]%d*$") ~= nil
+end
+
 function Transaction.identify(_: string, file: string): (string?, string?)
-	local name, id = file:match("^([%w_%-]+)%.([%w_%-]+)%.[^/]+$")
+	local name, id = file:match("^([%w_%-]+@[%w_%-]+)%.([%w_%-]+)%.[^/]+$")
 	return name, id
 end
 
@@ -89,15 +95,23 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 	assert(plain(contract.name), "name the transaction with letters, digits, _ or -")
 	local settle = contract.settleSeconds or SETTLE_SECONDS
 	assert(settle >= 0, "expected nonnegative settle seconds")
+	assert(contract.uploadSeconds > 0, "expected positive upload seconds")
+	local current = contract.directory .. "/" .. contract.name .. ".json"
 
-	local function current(name: string): string
-		return contract.directory .. "/" .. name .. ".json"
+	local function own(id: string, suffix: string): string
+		return Journal.attemptPath(current, id, suffix)
 	end
-	local function record(name: string, id: string, suffix: string): string
-		return Journal.attemptPath(current(name), id, suffix)
+	local function canonical(place: string): string
+		return ("%s/%s@%s.json"):format(contract.directory, contract.name, place)
 	end
-	local function payload(name: string, id: string): string
-		return Journal.payloadPath(current(name), id, "rbxl")
+	local function record(place: string, id: string, suffix: string): string
+		return Journal.attemptPath(canonical(place), id, suffix)
+	end
+	local function payload(place: string, id: string): string
+		return Journal.payloadPath(canonical(place), id, "rbxl")
+	end
+	local function claim(target: { placeId: string }): string
+		return ("%s/place-%s.json"):format(contract.directory, target.placeId)
 	end
 	local function load(path: string): Row?
 		local bytes = store.read(path)
@@ -109,13 +123,23 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		assert(next(found) ~= nil, "invalid transaction record: " .. path)
 		return found
 	end
-	local function pointer(name: string): string?
-		local found = load(current(name))
-		return if found then assert(text(found.id), "invalid transaction record: " .. current(name)) else nil
+	local function pointer(): string?
+		local found = load(current)
+		return if found then assert(text(found.id), "invalid transaction record: " .. current) else nil
+	end
+	local function claimed(target: { placeId: string }): (string?, number)
+		local path = claim(target)
+		local found = load(path)
+		if found == nil then
+			return nil, 0
+		end
+		local owner, settled = text(found.transaction), found.settled
+		assert(owner and type(settled) == "number", "invalid transaction record: " .. path)
+		return if owner == contract.name then nil else "place_owned_by_transaction:" .. owner, settled
 	end
 
 	local function manifest(id: string): Manifest?
-		local path = record(contract.name, id, "transaction")
+		local path = own(id, "transaction")
 		local found = load(path)
 		if found == nil then
 			return nil
@@ -155,51 +179,62 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		return { commit = commit, candidate = candidate, places = places }
 	end
 
-	local function examine(name: string, id: string): PlaceState
+	local function bound(path: string, target: Target, id: string): Row
+		local found = assert(load(path))
+		assert(
+			found.id == id
+				and found.transaction == contract.name
+				and found.place == target.name
+				and found.universeId == target.universeId
+				and found.placeId == target.placeId
+				and found.sha256 == target.sha256,
+			"transaction record names another upload: " .. path
+		)
+		return found
+	end
+
+	local function examine(target: Target, id: string): PlaceState
 		local attempt = 0
-		while store.read(record(name, id, "attempt-" .. (attempt + 1))) ~= nil do
+		while store.read(record(target.name, id, "attempt-" .. (attempt + 1))) ~= nil do
 			attempt += 1
+			bound(record(target.name, id, "attempt-" .. attempt), target, id)
 		end
-		local state: PlaceState = { name = name, status = "waiting", attempt = attempt }
+		local state: PlaceState = { name = target.name, status = "waiting", attempt = attempt }
 		if attempt == 0 then
 			return state
 		end
-		local found = load(record(name, id, "resolution-" .. attempt)) or load(record(name, id, "result-" .. attempt))
-		local status = if found then found.status else nil
-		state.version = if found then text(found.placeVersionId) else nil
-		state.status = if status == "PUBLISHED"
-			then "published"
-			elseif status == "REFUSED" then "refused"
-			elseif status == "UNPUBLISHED" then "unpublished"
-			elseif status == "LANDED" then "landed"
-			elseif status == "HOLD" and state.version then "unread"
-			else "uncertain"
+		state.status = "uncertain"
+		local path = record(target.name, id, "result-" .. attempt)
+		if store.read(path) == nil then
+			return state
+		end
+		local found = bound(path, target, id)
+		state.version = Evidence.version(found.placeVersionId)
+		if found.status == "REFUSED" then
+			state.status = "refused"
+		elseif state.version and (found.status == "PUBLISHED" or found.status == "HOLD") then
+			state.status = "uploaded"
+		end
 		return state
 	end
 
 	local function describe(id: string): State
 		local plan = manifest(id)
-		local state: State = { status = "missing", current = pointer(contract.name) == id, places = {} }
+		local state: State = { status = "missing", current = pointer() == id, places = {} }
 		if plan == nil then
 			return state
 		end
-		local published, waiting, uncertain = 0, 0, false
+		local counts: { [PlaceStatus]: number } = { waiting = 0, refused = 0, uncertain = 0, uploaded = 0 }
 		for _, target in plan.places do
-			local place = examine(target.name, id)
+			local place = examine(target, id)
 			table.insert(state.places, place)
-			if place.status == "published" then
-				published += 1
-			elseif place.status == "uncertain" or place.status == "unread" or place.status == "landed" then
-				uncertain = true
-			else
-				waiting += 1
-			end
+			counts[place.status] += 1
 		end
-		state.status = if store.read(record(contract.name, id, "complete")) ~= nil
-			then "published"
-			elseif uncertain then "uncertain"
-			elseif published == #plan.places then "uploaded"
-			elseif waiting == #plan.places then "prepared"
+		state.status = if store.read(own(id, "complete")) ~= nil
+			then "complete"
+			elseif counts.uncertain > 0 then "uncertain"
+			elseif counts.uploaded == #plan.places then "uploaded"
+			elseif counts.uploaded == 0 then "prepared"
 			else "partial"
 		return state
 	end
@@ -210,18 +245,24 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		elseif #plan.places == 0 then
 			return "transaction_empty"
 		end
-		local seen: { [string]: boolean } = { [contract.name] = true }
+		local seen: { [string]: boolean } = {}
 		local targets: { json.Value } = {}
 		for _, place in plan.places do
 			if not plain(place.name) or seen[place.name] then
 				return "transaction_place_name_invalid:" .. place.name
-			elseif seen[place.placeId] then
+			elseif not decimal(place.universeId) or not decimal(place.placeId) then
+				return "transaction_place_id_invalid:" .. place.name
+			elseif seen["@" .. place.placeId] then
 				return "transaction_place_duplicate:" .. place.name
 			elseif place.artifact == "" then
 				return "transaction_artifact_empty:" .. place.name
 			end
+			local owned = claimed(place)
+			if owned then
+				return owned .. ":" .. place.name
+			end
 			seen[place.name] = true
-			seen[place.placeId] = true
+			seen["@" .. place.placeId] = true
 			local target: json.Object = {
 				name = place.name,
 				universeId = place.universeId,
@@ -240,10 +281,10 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			end
 			document.candidate = { commit = candidate.commit, files = files }
 		end
-		local path = record(contract.name, plan.id, "transaction")
+		local path = own(plan.id, "transaction")
 		local bytes = json.serialize(document)
 		local recorded = store.read(path)
-		local active = pointer(contract.name)
+		local active = pointer()
 		if recorded ~= nil and not Journal.sameDocument(recorded, bytes) then
 			return "transaction_binding_conflict"
 		elseif recorded ~= nil and active ~= plan.id then
@@ -259,46 +300,12 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			end
 		end
 		if active ~= plan.id then
-			local problem = Journal.write(store, current(contract.name), json.serialize({ id = plan.id }))
+			local problem = Journal.write(store, current, json.serialize({ id = plan.id }))
 			if problem then
 				return problem
 			end
 		end
 		return Journal.writeOnceDocument(store, path, bytes)
-	end
-
-	local function resolve(target: Target, id: string, host: Host): string?
-		local state = examine(target.name, id)
-		if state.status ~= "uncertain" and state.status ~= "unread" then
-			return nil
-		end
-		local attempt = assert(load(record(target.name, id, "attempt-" .. state.attempt)))
-		local key = host.key(target.name)
-		if key == nil or key == "" then
-			return "credential_missing"
-		end
-		local observed, problem =
-			Evidence.readback(host.place.readPlace, key, target.universeId, target.placeId, target.root)
-		if observed == nil then
-			return problem or "readback_unavailable"
-		end
-		local result: json.Object = { id = id, place = target.name, readback = observed }
-		if state.status == "unread" then
-			result.status = "PUBLISHED"
-			result.placeVersionId = state.version
-		elseif observed.updateTime ~= attempt.updateTime then
-			result.status = "LANDED"
-		else
-			local since = if type(attempt.at) == "number" then host.now() - attempt.at else 0
-			if since < settle then
-				return ("publish_unsettled:%ds"):format(math.ceil(settle - since))
-			end
-			result.status = "UNPUBLISHED"
-		end
-		if host.log then
-			host.log(("%s %s attempt %d: %s"):format(target.name, id, state.attempt, tostring(result.status)))
-		end
-		return Journal.writeOnce(store, record(target.name, id, "resolution-" .. state.attempt), json.serialize(result))
 	end
 
 	local function ready(target: Target, id: string, host: Host): (string, string, string?)
@@ -310,44 +317,35 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		if key == nil or key == "" then
 			return "", "", "credential_missing"
 		end
-		return artifact, key, nil
+		local owned, settled = claimed(target)
+		local left = math.ceil(settled - host.now())
+		return artifact, key, owned or (if left > 0 then ("publish_unsettled:%ds"):format(left) else nil)
 	end
 
 	local function upload(target: Target, id: string, host: Host): string?
-		local previous = pointer(target.name)
-		if previous and previous ~= id then
-			local problem = resolve(target, previous, host)
-			if problem then
-				return problem
-			end
-		end
 		local artifact, key, unready = ready(target, id, host)
 		if unready then
 			return unready
 		end
-		local before, unread =
-			Evidence.readback(host.place.readPlace, key, target.universeId, target.placeId, target.root)
-		if before == nil then
-			return unread or "readback_unavailable"
-		elseif type(before.updateTime) ~= "string" then
-			return "readback_update_time_missing"
+		local number = examine(target, id).attempt + 1
+		local function settles(at: number): string?
+			local document: json.Object = { transaction = contract.name, id = id, place = target.name, settled = at }
+			return Journal.write(store, claim(target), json.serialize(document))
 		end
-		local number = examine(target.name, id).attempt + 1
-		local intent: json.Object =
-			{ id = id, place = target.name, at = host.now(), updateTime = encode(before.updateTime) }
-		local problem = Journal.writeOnce(store, record(target.name, id, "attempt-" .. number), json.serialize(intent))
-			or Journal.write(store, current(target.name), json.serialize({ id = id }))
+		local function bind(facts: Row): string
+			facts.transaction = contract.name
+			facts.id = id
+			facts.place = target.name
+			facts.universeId = target.universeId
+			facts.placeId = target.placeId
+			facts.sha256 = target.sha256
+			return json.serialize(encode(facts))
+		end
+		local at = host.now()
+		local problem = Journal.writeOnce(store, record(target.name, id, "attempt-" .. number), bind({ at = at }))
+			or settles(at + contract.uploadSeconds + settle)
 		if problem then
 			return problem
-		end
-		local first = true
-		local place = table.clone(host.place)
-		place.readPlace = function(token: string, universeId: string, placeId: string): unknown
-			if first then
-				first = false
-				return before
-			end
-			return host.place.readPlace(token, universeId, placeId)
 		end
 		local status, reason, facts, version = Publication.run({
 			key = key,
@@ -355,29 +353,34 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			placeId = target.placeId,
 			root = target.root,
 			artifact = artifact,
-		}, place)
-		local result: Row = table.clone(facts)
-		result.id = id
-		result.place = target.name
+		}, host.place)
+		local ended = host.now()
+		local result = table.clone(facts)
 		result.status = status
 		result.reason = reason
 		result.placeVersionId = version
+		result.at = ended
 		if host.log then
 			host.log(("%s %s attempt %d: %s %s"):format(target.name, id, number, status, version or reason))
 		end
-		local written, unwritten = pcall(
-			Journal.writeOnce,
-			store,
-			record(target.name, id, "result-" .. number),
-			json.serialize(encode(result))
-		)
-		if not written then
-			return tostring(unwritten)
-		end
-		return unwritten or (if status == "PUBLISHED" then nil else reason)
+		problem = Journal.writeOnce(store, record(target.name, id, "result-" .. number), bind(result))
+			or settles(if status == "REFUSED" then ended else ended + settle)
+		return problem or (if status == "PUBLISHED" or status == "HOLD" then nil else reason)
 	end
 
-	local function run(id: string, host: Host): Outcome
+	local function live(target: Target, version: string?, host: Host): (string?, boolean)
+		local read, found = pcall(host.liveVersion, target.universeId, target.placeId)
+		if not read or type(found) ~= "number" or found < 0 or found % 1 ~= 0 then
+			return "live_version_unreadable", true
+		end
+		local ours = tonumber(version)
+		if ours and found > ours then
+			return ("place_replaced:%d"):format(found), true
+		end
+		return if found == ours then nil else ("live_version_behind:%d"):format(found), false
+	end
+
+	local function finish(id: string, host: Host): Outcome
 		local versions: { [string]: string } = {}
 		local function stop(reason: string, place: string?): Outcome
 			return { ok = false, reason = reason, place = place, versions = versions }
@@ -386,20 +389,11 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		if plan == nil then
 			return stop("transaction_missing")
 		end
-		local function collect(): Outcome
-			for _, target in plan.places do
-				versions[target.name] = examine(target.name, id).version
-			end
-			return { ok = true, reason = "published", versions = versions }
+		local function superseded(): string?
+			local active = pointer()
+			return if active == id then nil else "transaction_superseded:" .. tostring(active)
 		end
-		if store.read(record(contract.name, id, "complete")) ~= nil then
-			return collect()
-		end
-		local active = pointer(contract.name)
-		if active ~= id then
-			return stop("transaction_superseded:" .. tostring(active))
-		end
-		local function verify(): string?
+		local function moved(): string?
 			local candidate = plan.candidate
 			return if candidate
 				then Candidate.problem(candidate, assert(host.checkout, "supply the checkout reader"))
@@ -407,72 +401,88 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		local pending: { Target } = {}
 		for _, target in plan.places do
-			local problem = resolve(target, id, host)
-			local state = examine(target.name, id)
+			local state = examine(target, id)
 			versions[target.name] = state.version
-			if problem then
-				return stop(problem, target.name)
-			elseif state.status == "landed" and contract.unknownVersion ~= "republish" then
-				return stop("published_unknown_version", target.name)
-			elseif state.status ~= "published" then
+			if state.status ~= "uploaded" then
 				table.insert(pending, target)
 			end
 		end
-		for _, target in pending do
-			local _, _, unready = ready(target, id, host)
-			if unready then
-				return stop(unready, target.name)
+		local old = superseded()
+		if old then
+			return stop(old)
+		end
+		if #pending > 0 then
+			for _, target in plan.places do
+				local waiting = table.find(pending, target) ~= nil
+				local _, _, unready = ready(target, id, host)
+				local problem, final = live(target, if waiting then nil else versions[target.name], host)
+				if waiting and unready then
+					return stop(unready, target.name)
+				elseif problem and final then
+					return stop(problem, target.name)
+				end
+			end
+			local problem = moved()
+			if problem then
+				return stop(problem)
 			end
 		end
-		local moved = if #pending > 0 then verify() else nil
-		if moved then
-			return stop(moved)
-		end
 		for _, target in pending do
+			local newer = superseded()
+			if newer then
+				return stop(newer)
+			end
 			local problem = upload(target, id, host)
-			versions[target.name] = examine(target.name, id).version
+			versions[target.name] = examine(target, id).version
 			if problem then
 				return stop(problem, target.name)
 			end
 		end
-		moved = verify()
-		if moved then
-			return stop(moved)
+		local complete = own(id, "complete")
+		local problem = if store.read(complete) == nil then moved() else nil
+		if problem then
+			return stop(problem)
 		end
-		local problem = Journal.writeOnceDocument(
-			store,
-			record(contract.name, id, "complete"),
-			json.serialize({ id = id, commit = plan.commit })
-		)
-		return if problem then stop(problem) else collect()
+		for _, target in plan.places do
+			problem = live(target, versions[target.name], host)
+			if problem then
+				return stop(problem, target.name)
+			end
+		end
+		problem = superseded()
+			or Journal.writeOnceDocument(store, complete, json.serialize({ id = id, commit = plan.commit }))
+		return if problem then stop(problem) else { ok = true, reason = "published", versions = versions }
 	end
 
-	local function retention(name: string): Retention.Target<string>
-		local function published(id: string): (string?, number?, string?)
-			local state = examine(name, id)
-			if state.status ~= "published" then
-				return nil, nil, nil
+	local function run(id: string, host: Host): Outcome
+		return host.lock(function()
+			return finish(id, host)
+		end)
+	end
+
+	local function retention(place: string): Retention.Target<string>
+		local function uploaded(id: string): (string?, number?, string?)
+			local plan = manifest(id)
+			for _, target in if plan then plan.places else {} do
+				if target.name == place then
+					local state = examine(target, id)
+					if state.status == "uploaded" then
+						return state.version, tonumber(state.version), record(place, id, "result-" .. state.attempt)
+					end
+				end
 			end
-			local proof = record(name, id, "resolution-" .. state.attempt)
-			if store.read(proof) == nil then
-				proof = record(name, id, "result-" .. state.attempt)
-			end
-			return state.version, tonumber(state.version), proof
+			return nil, nil, nil
 		end
 		return {
-			name = name,
+			name = contract.name .. "@" .. place,
 			current = function()
-				local found: Retention.Set = {}
-				for _, id in { pointer(name) or "", pointer(contract.name) or "" } do
-					found[id] = true
-				end
+				local found: Retention.Set = { [pointer() or ""] = true }
 				return found
 			end,
 			successVersion = function(id)
-				local _, version = published(id)
-				return version
+				return (select(2, uploaded(id)))
 			end,
-			terminal = published,
+			terminal = uploaded,
 			resolved = function()
 				return true
 			end,

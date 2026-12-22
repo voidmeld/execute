@@ -319,6 +319,101 @@ return function(suite: Verify.Harness)
 			end, PRIVATE, "store", "entry")
 			expect(failed):toBe("request_failed")
 		end)
+
+		it("lists every entry under a prefix, page by page, or says why it cannot", function()
+			local urls: { string } = {}
+			local pages: { { [string]: unknown } } = {
+				{ dataStoreEntries = { { id = "run/1" }, { id = "global/run/2" } }, nextPageToken = "a b" },
+				{ nextPageToken = "c" },
+				{ dataStoreEntries = { { id = "run/3" }, { id = "other" } }, nextPageToken = "" },
+			}
+			local function request(url: string): OpenCloud.Response
+				table.insert(urls, url)
+				return respond(pages[#urls])
+			end
+			local ids, problem = OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/")
+			expect(problem):toBeNil()
+			expect(ids):toEqual({ "run/1", "run/2", "run/3" })
+			local base = OpenCloud.API_BASE
+				.. "/cloud/v2/universes/1001/data-stores/health/scopes/global/entries?maxPageSize=256"
+				.. "&filter=id.startsWith%28%22run%2F%22%29"
+			expect(urls):toEqual({ base, base .. "&pageToken=a%20b", base .. "&pageToken=c" })
+
+			table.clear(urls)
+			local _, many = OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/", nil, 2)
+			expect(many):toBe("too_many")
+			local _, stuck = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
+				return respond({ nextPageToken = "same" })
+			end, PRIVATE, "health", "")
+			expect(stuck):toBe("malformed")
+			local _, odd = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
+				return respond({ dataStoreEntries = { { path = "x" } } })
+			end, PRIVATE, "health", "")
+			expect(odd):toBe("malformed")
+
+			local calls = 0
+			local partial, late = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
+				calls += 1
+				return if calls == 1 then respond(pages[1]) else refusal(500, "{}")
+			end, PRIVATE, "health", "run/")
+			expect(partial):toBeNil()
+			expect(late):toBe("http_500")
+			local _, missing = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
+				return refusal(404, "{}")
+			end, PRIVATE, "health", "")
+			expect(missing):toBe("missing")
+		end)
+
+		it("writes a whole entry in its scope and reports a write that did not finish", function()
+			local sent: { { url: string, method: string?, body: string? } } = {}
+			local function request(url: string, metadata: OpenCloud.Metadata): OpenCloud.Response
+				table.insert(sent, { url = url, method = metadata.method, body = metadata.body })
+				return respond({ id = "1" })
+			end
+			local content: OpenCloud.EntryContent = { value = { fixed = true }, users = { "users/7" } }
+			expect(OpenCloud.writeEntry("fixture", request, PRIVATE, "inbox", "a b", content, "7")):toBeNil()
+			expect(sent[1].method):toBe("PATCH")
+			expect(sent[1].url):toBe(
+				OpenCloud.API_BASE
+					.. "/cloud/v2/universes/1001/data-stores/inbox/scopes/7/entries/a%20b?allowMissing=true"
+			)
+			local body = assert(json.asObject(json.deserialize(sent[1].body or "")))
+			expect(assert(json.asObject(body.value)).fixed):toBe(true)
+			expect(json.asArray(body.users)):toEqual({ "users/7" })
+			expect(OpenCloud.writeEntry("fixture", function(): OpenCloud.Response
+				return refusal(403, "{}")
+			end, PRIVATE, "inbox", "a", content)):toBe("unauthorized")
+			expect(OpenCloud.writeEntry("fixture", function(): OpenCloud.Response
+				error("offline")
+			end, PRIVATE, "inbox", "a", content)):toBe("request_failed")
+		end)
+	end)
+
+	describe("the live version of a place", function()
+		local function read(rows: { unknown }): (number?, string?)
+			return OpenCloud.liveVersion("fixture", function(url): OpenCloud.Response
+				expect(url):toBe(
+					OpenCloud.API_BASE .. "/assets/v1/assets/7/versions?maxPageSize=50&filter=published%20%3D%3D%20true"
+				)
+				return respond({ assetVersions = rows })
+			end, "7")
+		end
+
+		it("is the newest published version, and refuses a list that it cannot trust", function()
+			local function version(number: number, published: boolean?): unknown
+				return { path = "assets/7/versions/" .. number, published = published }
+			end
+			expect(read({ version(12), version(11, true), version(9, true) })):toBe(11)
+			expect(read({})):toBe(0)
+			expect(select(2, read({ version(9, true), version(11, true) }))):toBe("order_unknown")
+			expect(select(2, read({ { path = "assets/8/versions/3", published = true } }))):toBe("malformed")
+			expect(select(
+				2,
+				OpenCloud.liveVersion("fixture", function(): OpenCloud.Response
+					return refusal(403, "{}")
+				end, "7")
+			)):toBe("unauthorized")
+		end)
 	end)
 
 	describe("asset credential scope", function()
