@@ -127,6 +127,44 @@ return function(suite: Verify.Harness)
 			expect(unavailable.detail):toContain("git missing")
 		end)
 
+		it("never calls a checkout fresh when a command it asked was killed", function()
+			local host: WorkerSetup.Host = {
+				run = function(command: { string }): WorkerSetup.CommandResult
+					if command[2] == "rev-list" then
+						return { exitcode = 0, stdout = "0\n", stderr = "" }
+					end
+					return { exitcode = 0, stdout = "", stderr = "", signal = "9" }
+				end,
+				exists = function(): boolean
+					return true
+				end,
+				modified = function(): number?
+					return 5
+				end,
+				read = function(): string?
+					return nil
+				end,
+				write = function() end,
+				remove = function() end,
+				createDirectory = function() end,
+			}
+			local config: WorkerSetup.Config = {
+				base = "main",
+				lfs = true,
+				lock = { path = "pkg.lock", marker = "build/lock", sync = { "sync" } },
+				inputs = { { name = "tables", outputs = { "build/t" }, sources = { "data" }, regenerate = { "make" } } },
+				manifests = { pathspec = "*.manifest", keep = {} },
+			}
+			local kinds: { string } = {}
+			for _, finding in WorkerSetup.freshness(config, host) do
+				table.insert(kinds, finding.kind)
+			end
+			expect(kinds):toEqual({ "lock_changed", "lfs_pointer", "input_stale", "stale_manifest" })
+			for _, outcome in WorkerSetup.prepareCheckout(config, host, {}) do
+				expect(outcome.status):toBe("FAIL")
+			end
+		end)
+
 		it("counts no failures for an empty plan", function()
 			expect(WorkerSetup.failureCount({})):toBe(0)
 		end)

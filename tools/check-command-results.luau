@@ -1,0 +1,60 @@
+--!strict
+local Finish = require("./lib/check-result")
+local Repository = require("@verify/src/checks/repository")
+local fs = require("@std/fs")
+local parser = require("@std/syntax/parser")
+local syntax = require("@std/syntax/types")
+local visitor = require("@std/syntax/visitor")
+
+local OWNER = "tools/lib/command-result.luau"
+local FIELDS = { ok = true, exitcode = true, signal = true, timedOut = true }
+local RECORDS: { [string]: { string } } = {
+	["examples/release-single-place.luau"] = { "verdict.ok" },
+	["examples/ship.luau"] = { "build.ok", "outcome.ok" },
+	["extensions/roblox/open-cloud.luau"] = { "fields.ok", "response.ok" },
+	["extensions/roblox/publish-smoke.luau"] = { "reading.ok" },
+	["templates/product/ecosystem/src/server/main.server.luau.template"] = { "begin().ok", "close().ok" },
+	["tools/lib/check-runner.luau"] = { "Command.timedOut" },
+	["tools/lib/checkout-check.luau"] = { "record.exitcode" },
+	["tools/lib/lane-operations.luau"] = { "deps.signal" },
+	["tools/lib/phase-timing.luau"] = { "phase.ok" },
+	["tools/lib/promotion.luau"] = { "outcome.ok" },
+	["tools/lib/release-verdict.luau"] = { "check.ok", "verdict.ok" },
+}
+
+local function receiver(expression: syntax.CstExpr): string
+	if expression.tag == "local" then
+		return expression.token.text
+	elseif expression.tag == "global" then
+		return expression.name.text
+	elseif expression.tag == "indexname" then
+		return expression.index.text
+	elseif expression.tag == "call" then
+		return receiver(expression.func) .. "()"
+	end
+	return "(expression)"
+end
+
+local findings: { string } = {}
+for _, path in Repository.selected({ untracked = true, suffixes = { ".luau", ".luau.template" } }) do
+	if path == OWNER or path:find(".verify.luau", 1, true) then
+		continue
+	end
+	local function read(line: number, name: string, field: string): boolean
+		local use = name .. "." .. field
+		if FIELDS[field] and not table.find(RECORDS[path] or {}, use) then
+			table.insert(findings, ("%s:%d reads %s: use CommandResult from %s"):format(path, line, use, OWNER))
+		end
+		return true
+	end
+	local walk = visitor.create()
+	walk.visitExprIndexName = function(node: syntax.CstExprIndexName): boolean
+		return read(node.index.location.beginLine, receiver(node.expression), node.index.text)
+	end
+	walk.visitExprIndexExpr = function(node: syntax.CstExprIndexExpr): boolean
+		local index = node.index
+		return index.tag ~= "string" or read(node.location.beginLine, receiver(node.expression), index.value.text)
+	end
+	visitor.visitBlock(parser.parseBlock(fs.readFileToString(path)), walk)
+end
+Finish("check-command-results", findings)

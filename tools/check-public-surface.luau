@@ -6,7 +6,8 @@ local Config = require("./checks-config")
 local Finish = require("./lib/check-result")
 local Surfaces = require("./public-surfaces")
 
-local pages: { string } = { Config.publicSurface.docs }
+local index = Config.publicSurface.docs
+local pages: { string } = if type(index) == "string" then { index } else table.clone(index)
 for _, entry in fs.listDirectory("docs/api") do
 	if entry.name:match("%.md$") then
 		table.insert(pages, "docs/api/" .. entry.name)
@@ -18,13 +19,13 @@ for _, page in pages do
 	table.insert(texts, fs.readFileToString(page))
 end
 local docs = table.concat(texts, "\n")
-local combined = ".lute/tmp/public-surface.md"
-fs.createDirectory(".lute/tmp", { makeParents = true })
-fs.writeStringToFile(combined, docs)
 
-local surface = table.clone(Config.publicSurface)
-surface.docs = combined
-local findings = Checks.publicSurface(surface)
+local findings = Checks.publicSurface({
+	docs = pages,
+	codeReferences = Config.publicSurface.codeReferences,
+	includeTypes = Config.publicSurface.includeTypes,
+	packages = Config.publicSurface.packages,
+})
 local function types(prefix: string, entry: string)
 	for name in string.gmatch(fs.readFileToString(entry), "export%s+type%s+([%w_]+)") do
 		local qualified = prefix .. "." .. name

@@ -1,7 +1,7 @@
 --!strict
 
 return table.freeze({
-	url = "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.None.d.luau",
-	sha256 = "9ad75109b8dc9197f6d1726208bfa0b12de47c3a43672a4fa43227f0cec609ee",
+	url = "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.71.0/scripts/globalTypes.None.d.luau",
+	sha256 = "cbc2c2694857635f518d4e187e4345d5832c65a9a4bfc9e91c8d67b28e556984",
 	path = ".lute/roblox/globalTypes.d.luau",
 })

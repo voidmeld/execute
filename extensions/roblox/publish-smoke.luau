@@ -1,4 +1,5 @@
 --!strict
+local Promotion = require("../../tools/lib/promotion")
 local ReleaseOutcome = require("../../tools/lib/release-outcome")
 local PublishTargets = require("./publish-targets")
 
@@ -25,8 +26,13 @@ end
 
 function PublishSmoke.run(target: PublishTargets.Target, version: string, probe: Probe, host: Host): Outcome
 	local release = PublishSmoke.release(target.name, version)
+	local limit = host.timeoutSeconds
 	local started = host.clock()
-	local ran, reading = pcall(probe, target, version)
+	local function call(): { reading: Reading?, problem: string? }
+		local ran, reading = pcall(probe, target, version)
+		return if ran then { reading = reading } else { problem = tostring(reading) }
+	end
+	local answer = if limit ~= nil then Promotion.bounded(call, limit) else call()
 	local seconds = math.max(0, host.clock() - started)
 	local function outcome(result: ReleaseOutcome.Result, value: number?, detail: string): Outcome
 		return {
@@ -39,12 +45,13 @@ function PublishSmoke.run(target: PublishTargets.Target, version: string, probe:
 			seconds = seconds,
 		}
 	end
-	if not ran then
-		return outcome("refused", nil, "publish_smoke_probe_threw:" .. tostring(reading))
-	elseif not reading.ok then
+	local reading = if answer then answer.reading else nil
+	if answer and reading == nil then
+		return outcome("refused", nil, "publish_smoke_probe_threw:" .. tostring(answer.problem))
+	elseif reading and not reading.ok then
 		return outcome("refused", reading.value, reading.detail or "publish_smoke_refused")
-	elseif host.timeoutSeconds ~= nil and seconds > host.timeoutSeconds then
-		return outcome("unproven", nil, ("publish_smoke_timed_out:%ds"):format(host.timeoutSeconds))
+	elseif reading == nil or (limit ~= nil and seconds > limit) then
+		return outcome("unproven", nil, ("publish_smoke_timed_out:%gs"):format(limit or seconds))
 	end
 	local value = reading.value or seconds
 	if value ~= value or value < 0 or value >= math.huge then

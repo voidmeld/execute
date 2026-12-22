@@ -2,6 +2,7 @@
 local fs = require("@std/fs")
 local system = require("@std/system")
 local Files = require("./ops-files")
+local Command = require("./command-result")
 local process = require("@std/process")
 
 local Conflicts = {}
@@ -31,7 +32,7 @@ local function unionHunks(path: string, merged: process.ProcessResult, width: nu
 			end
 		end
 	end
-	assert(not seen and merged.exitcode == math.min(conflicts, 127), "merge " .. path .. ": " .. merged.stderr)
+	assert(not seen and Command.code(merged) == math.min(conflicts, 127), "merge " .. path .. ": " .. merged.stderr)
 	return table.concat(lines, "\n")
 end
 
@@ -81,7 +82,7 @@ end
 function Conflicts.resolve(policy: Policy, cwd: string, run: ({ string }) -> process.ProcessResult): boolean
 	local function git(...: string): string
 		local result = run({ "git", ... })
-		assert(result.ok, result.stderr)
+		assert(Command.passed(result), result.stderr)
 		return result.stdout
 	end
 	local conflicts: { [string]: Stages } = {}
@@ -93,7 +94,7 @@ function Conflicts.resolve(policy: Policy, cwd: string, run: ({ string }) -> pro
 			assert(
 				evidence
 					and path:sub(1, #evidence + 1) == evidence .. "/"
-					and run({ "git", "check-ignore", "--no-index", "-q", "--", path }).ok,
+					and Command.passed(run({ "git", "check-ignore", "--no-index", "-q", "--", path })),
 				"rebase conflict in " .. path
 			)
 		end

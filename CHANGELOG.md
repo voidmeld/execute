@@ -4,6 +4,38 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.57.0
+
+Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
+
+- **Breaking:** upgrade for this fix first. A landing could push a change whose checks never finished. When a signal killed a check, the runtime reported exit code 0 and Execute counted a pass. Such a command now fails with 128 plus the signal number, and one that timed out fails with 124.
+  - The standard landing had this fault for `setup` since v0.8.0, for group commands since v0.20.6, for prechecks since v0.44.0 and for the main `check` since v0.46.0, in each case through v0.56.0. `Lanes.land` had it from v0.3.0, and `worker-setup` steps from v0.1.0.
+  - Through v0.45.0, a setup, group or precheck command that reached its time limit also counted as a pass.
+  - From v0.8.0 through v0.56.0, a `beforeCheck`, `beforePush` or `install` command that reached its time limit and then exited with code 0 also counted as a pass.
+  - Every reusable pass that an earlier release recorded is ignored, because a killed check could write one: `pass-records`, `unit-reuse` and `checkout-check` alike. Each cached check runs once more.
+  - A `git push` that a signal killed counted as done too, and the lane's branch and worktree were then deleted. Check that each `LANDED` commit reached the remote.
+  - [Find past landings it let through](docs/UPGRADING.md#find-landings-that-passed-by-mistake), and the lost pushes.
+- `worker-setup` reports a Git command that failed or was killed. `check` used to call the worktree fresh when Git could not list its sources, its LFS files or its generated manifests.
+- `extensions/roblox/place-transaction.luau` publishes several places as one transaction that can resume after a crash at any point. It answers `published` only when the live version of every place is the one that its own upload created, and it replaces a version from someone else only when the caller names it. `tools/lib/release-candidate.luau` freezes the checkout and files that a transaction may upload.
+- `OpenCloud.liveVersion` reads which version of a place is live, with a key that has the `asset:read` scope. `listEntries` lists data store entries by prefix without ever returning part of a list, and `writeEntry` replaces one entry. `entryUrl` and `readEntry` accept a `scope`.
+- Impacted groups can follow links besides requires. `project-links` adds what a Rojo project mounts, `scan-roots` adds the directories that a file declares it scans, and `pin-links` adds the packages that a file uses, so a pin change selects only the checks that reach it.
+- `UnitReuse.plan` finds more of what a unit reads, so it reuses fewer stale passes. It reads each path inside every quoted string, follows a path built from literal parts such as `"docs/" .. name`, sees a named file appear or disappear and an alias move, and fingerprints the untracked and ignored files that a unit names. Paths that arrive as data and environment variables remain [the caller's duty](docs/api/checks.md#check-reuse).
+- `Promotion.bounded(call, seconds, log?)` limits any call that waits and cancels it at the limit. `Promotion.supervise` can record the stage's own process ID (`pidPath`), end the stage when its parent is gone (`parentAlive`), run a callback before it kills a silent tree (`onStall`) and return the child's output (`capture`). A stage that it found silent no longer returns exit code 0.
+- `LaneProcess.tree`, `processes` and `killTree` read and end a whole process tree, and `tools/lib/command-result.luau` turns a command result into one verdict.
+- `land-evidence` accepts `interfaceExclude`, for paths that are not interface changes, and `waivers`, which says which waivers a project accepts, on which paths, for which lanes, and whether a text-only waiver must change quoted text alone.
+- `lane-operations` accepts `landingPause`, which stops later helpers with their children while a landing runs under high load and resumes them after a crash, a failed tick or a policy change. `pruneContinuations` drops continuation requests that can never run.
+- `reportedIdleSeconds` now measures the CPU time of a helper's whole process tree and ends the whole tree, so a helper that waits on a busy child is no longer ended. `reportedIdleChildren` names the children that may end with it.
+- `Checklist.pins(rows, known, baseline)` requires each name a passing acceptance row cites to belong to something that runs, and lets the count of unpinned rows only fall. `Checklist.evaluators` builds the known names from registrations in code, and `ChecklistHost.pins` checks a working tree.
+- The post-publish smoke check enforces `timeoutSeconds` while the probe runs. It used to compare the time only after the probe returned, so a stuck probe held the release.
+- `tools/repin.luau` updates the commit recorded beside a pin with its tag, and plans every file before it writes the first. [Upgrading](docs/UPGRADING.md#repin) now moves a product from any older release in one step.
+- **Breaking:** `tools/lib/lane-operations.luau` is the one lane module. `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are removed, and the package's `Lanes` export names `lane-operations`. `classify`, `Status` and `Observation` moved there, and `Landing.Config` replaces `Lanes.Landing` without the unused `otherPids` and `pausePatterns`.
+- **Breaking:** `lane-operations.host` returns `tree` instead of `cpuTime`. A `cpuTime` that a host sets itself still takes precedence.
+- **Breaking:** `Repin.rewrite` throws instead of leaving a recorded commit that no longer matches its tag.
+- **Breaking:** Execute depends on Verify `v0.21.1`, and the product kit pins the same release, so an adopter repins Verify with Execute. Its gate also counted a killed command as passed before, and its release history lists the migration steps.
+- The kit and this repository pin Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1, and the workflows use the current `actions/checkout` and `actions/upload-artifact`. The oldest supported Lute stays `1.0.1-nightly.20261120`.
+- The scheduled pin check reports an unreachable remote in its run summary, and no longer needs SDK types.
+- `examples/ship.luau` runs each stage as a real child process under `Promotion.supervise`, and `examples/lanes.luau` runs the lane queue. The lane reference no longer names model versions.
+
 ## 0.56.0
 
 Follow [Upgrading](docs/UPGRADING.md#0560) to move a product to this release. An entry that starts with **Breaking:** needs a step there.

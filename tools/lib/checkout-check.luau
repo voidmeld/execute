@@ -1,7 +1,10 @@
 --!strict
 local Runner = require("./check-runner")
 local Load = require("./host-load")
+local Pass = require("../../extensions/luau/pass-records")
 local Check = {}
+local OLD_END = "\nrecorded\n"
+local END = "\n" .. Pass.sealed("recorded\n")
 export type Record = {
 	state: string,
 	source: string,
@@ -14,11 +17,11 @@ export type Record = {
 	log: string,
 }
 function Check.decode(bytes: string?): Record?
-	if bytes == nil then
+	if bytes == nil or bytes:sub(-#END) ~= END then
 		return nil
 	end
 	local state, source, tree, root, owner, checkout, exitcode, last, log =
-		string.match(bytes, "^(%l+)\n(%x+)\n(%x+)\n([^\n]+)\n(%d+)\n(%x+)\n(%-?%d*)\n([^\n]*)\n([^\n]*)\nrecorded\n$")
+		string.match(bytes, "^(%l+)\n(%x+)\n(%x+)\n([^\n]+)\n(%d+)\n(%x+)\n(%-?%d*)\n([^\n]*)\n([^\n]*)\n[^\n]+\n$")
 	local ownerPid = tonumber(owner)
 	if
 		state == nil
@@ -57,9 +60,8 @@ function Check.encode(record: Record): string
 		if record.exitcode == nil then "" else tostring(record.exitcode),
 		record.last,
 		record.log,
-		"recorded\n",
 	}
-	return table.concat(fields, "\n")
+	return table.concat(fields, "\n") .. END
 end
 
 export type Candidate = { read source: string, read tree: string, read root: string? }
@@ -92,7 +94,7 @@ function Check.join(reader: Reader, path: string, candidate: Candidate): Record?
 	local unread = 0
 	while true do
 		local bytes = reader.read(path)
-		if bytes == nil then
+		if bytes == nil or bytes:sub(-#OLD_END) == OLD_END then
 			return nil
 		end
 		local record = Check.decode(bytes)

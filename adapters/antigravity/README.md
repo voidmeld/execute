@@ -36,15 +36,14 @@ local Antigravity = require("@execute/tools/lib/antigravity-harness")
 
 local secondary = Antigravity.harness({
 	script = ".lpm/execute@<commit>/tools/antigravity-helper.luau",
-	models = { heavy = "gemini-4-neon-xhigh", medium = "gemini-4-hydrogen-tiered-high", light = "gemini-4-carbon" },
+	models = { heavy = "<large model id>", medium = "<mid model id>", light = "<small model id>" },
 	extra = function(tree: string): { string }
 		return { "--workspace", "/path/to/repository/.git", "--timeout", "14400" }
 	end,
 })
 ```
 
-`models` defaults to explicit Gemini ids: Neon at maximum thinking for heavy, the tiered Hydrogen model for medium and
-Carbon for light. The `pro` alias can fall back to a lighter model when its target is not offered, so pin ids.
+`models` defaults to `AntigravityHarness.MODELS`, which pins one explicit id per tier. The `pro` alias can fall back to a lighter model when its target is not offered, so pin ids.
 `extra` receives the lane's worktree and returns more arguments for that lane. A linked worktree keeps its Git
 metadata in the repository's common Git directory. Bind that directory with `--workspace` when a helper must
 commit, because the sandbox otherwise keeps it read-only.

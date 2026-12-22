@@ -4,7 +4,9 @@ local Conflicts = require("./land-conflicts")
 local Files = require("./ops-files")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
-local Lanes = require("../../extensions/luau/lanes")
+local Landing = require("./landing")
+local Command = require("./command-result")
+local Runner = require("./check-runner")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
@@ -12,8 +14,8 @@ local task = require("@std/task")
 
 local LandHost = {}
 export type Detach = {
-	state: (Lanes.Landing) -> string,
-	resume: (Lanes.Landing) -> { string },
+	state: (Landing.Config) -> string,
+	resume: (Landing.Config) -> { string },
 }
 export type Policy = {
 	detach: Detach?,
@@ -28,7 +30,7 @@ export type Policy = {
 	install: { paths: { string }, command: { string } }?,
 	beforePush: ((string, string) -> { string })?,
 	beforeRelease: ((({ string }) -> process.ProcessResult) -> ())?,
-	releaseLog: (Lanes.Landing) -> string,
+	releaseLog: (Landing.Config) -> string,
 	releaseOutput: ((string) -> ())?,
 	releaseHold: ((string) -> string?)?,
 }
@@ -74,7 +76,7 @@ local function real(policy: Policy): Deps
 	}
 end
 
-function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): Peers.Commands
+function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): Peers.Commands
 	local deps = injected or real(policy)
 	local function waitForPoll()
 		assert(not deps.interrupted(), "interrupted")
@@ -95,11 +97,11 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 			end
 			options.env = env
 		end
-		return deps.run(command, options)
+		return Command.settle(deps.run(command, options))
 	end
 	local function checked(command: { string }, cwd: string): process.ProcessResult
 		local result = capture(command, cwd, policy.timeout(command))
-		assert(result.ok, table.concat(command, " ") .. ": " .. policy.summary(result.stdout .. "\n" .. result.stderr))
+		assert(Command.passed(result), table.concat(command, " ") .. ": " .. policy.summary(Runner.detail(result)))
 		return result
 	end
 
@@ -212,7 +214,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 					capture({ "/bin/sh", "-c", "( " .. script .. " ) </dev/null >/dev/null 2>&1 & echo $!" }, cwd, 60)
 				local pid = tonumber(spawned.stdout:match("^%s*(%d+)%s*$"))
 				assert(
-					spawned.ok and pid,
+					Command.passed(spawned) and pid,
 					"start release: " .. policy.summary(spawned.stdout .. "\n" .. spawned.stderr)
 				)
 				local commit = command[#command]
@@ -262,7 +264,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 		if policy.releaseOutput then
 			policy.releaseOutput(log)
 		end
-		if not ship.ok then
+		if not Command.passed(ship) then
 			local summary = if policy.releaseHold then policy.releaseHold(log) else nil
 			error(("ship failed%s (log %s)"):format(if summary and summary ~= "" then ": " .. summary else "", log), 0)
 		end
@@ -280,7 +282,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 					return run({ "/usr/bin/env", "GIT_EDITOR=true", "git", "-c", "rerere.enabled=false", "rebase", ... })
 				end
 				local result = replay(table.unpack(command, 3))
-				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run) do
+				while Command.code(result) == 1 and Conflicts.resolve(policy.conflicts, cwd, run) do
 					result = replay("--continue")
 				end
 				return result
@@ -297,7 +299,7 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 				end
 				local function check()
 					local result = capture(command, cwd, policy.timeout(command))
-					if result.ok and policy.checkOutput then
+					if Command.passed(result) and policy.checkOutput then
 						policy.checkOutput(result.stdout)
 					end
 					return result

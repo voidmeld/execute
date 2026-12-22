@@ -144,4 +144,45 @@ return function(suite: Verify.Harness)
 			expect(gone.stdout):toBe("ACCEPTANCE.md:4: links to acceptance/gone.md, which does not resolve\n" .. rerun)
 		end)
 	end)
+
+	test.it("pins a ledger to the working tree's registered checks and only lowers the baseline", function()
+		fixture(function(root, write)
+			assert(process.run({ "git", "init", "-q", root }).ok)
+			write(
+				"ACCEPTANCE.md",
+				header .. "| P-01 | Walk | 3 steps | walk | fail |\n| P-02 | Run | 3 steps | run | fail |\n"
+			)
+			write("scenarios/walk.luau", "return {}\n")
+			local policy: Host.PinPolicy = {
+				ledger = "ACCEPTANCE.md",
+				registrations = { { files = "^scenarios/(.+)%.luau$", runner = "play" } },
+				baseline = "pins.txt",
+			}
+			expect(Host.pins(root, policy, true, "again")):toBe(1)
+			expect(fs.exists(root .. "/pins.txt")):toBe(false)
+			write("pins.txt", "2\n")
+			expect(Host.pins(root, policy, false, "again")):toBe(0)
+			expect(fs.readFileToString(root .. "/pins.txt")):toBe("2\n")
+			expect(Host.pins(root, policy, true, "again")):toBe(0)
+			expect(fs.readFileToString(root .. "/pins.txt")):toBe("1\n")
+			fs.remove(root .. "/scenarios/walk.luau")
+			expect(Host.pins(root, policy, true, "again")):toBe(1)
+			expect(fs.readFileToString(root .. "/pins.txt")):toBe("1\n")
+			write("scenarios/walk.luau", "return {}\n")
+			write("pins.txt", "many\n")
+			expect(Host.pins(root, policy, true, "again")):toBe(1)
+			write("pins.txt", "0\n")
+			write("checklist.md", "| C-1 | Walk | `walk` | pass |\n")
+			policy.ledger, policy.idPattern = "checklist.md", "%u%-%d+"
+			expect(Host.pins(root, policy, false, "again")):toBe(0)
+			for _, status in { "passed", "**pass**", "✅ pass", "✅", "[x] pass" } do
+				write("checklist.md", ("| C-1 | Walk | `walk` | %s |\n"):format(status))
+				expect(Host.pins(root, policy, false, "again")):toBe(1)
+			end
+			write("checklist.md", "| C-1 | Walk | `walk` | open |\n")
+			expect(Host.pins(root, policy, false, "again")):toBe(0)
+			policy.idPattern = "none"
+			expect(Host.pins(root, policy, false, "again")):toBe(1)
+		end)
+	end)
 end

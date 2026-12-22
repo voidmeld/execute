@@ -89,6 +89,25 @@ return function(suite: Verify.Harness)
 			expect(pcall(PublishSmoke.release, "stag@ing", "7")):toBe(false)
 		end)
 
+		it("leaves a stuck probe unproven when its limit passes and goes on to the next target", function()
+			local limited = host(1, 30, 0.2)
+			local outcomes = PublishSmoke.all(
+				{ STAGING, PRODUCTION },
+				{ staging = "7", production = "3" },
+				function(target: PublishTargets.Target): PublishSmoke.Reading
+					while target.name == "staging" do
+						coroutine.yield()
+					end
+					error("join rejected", 0)
+				end,
+				limited
+			)
+			expect(outcomes[1].result):toBe("unproven")
+			expect(outcomes[1].detail):toBe("publish_smoke_timed_out:0.2s")
+			expect(outcomes[2].result):toBe("refused")
+			expect(outcomes[2].detail):toBe("publish_smoke_probe_threw:join rejected")
+		end)
+
 		it("probes each target at its own version", function()
 			local outcomes = PublishSmoke.all(
 				{ STAGING, PRODUCTION },

@@ -2,10 +2,11 @@
 
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
-local Lanes = require("./lanes")
+local Hygiene = require("./lane-hygiene")
+local WorkerSetup = require("./worker-setup")
 
 local function fixture()
-	local config: Lanes.Hygiene = { repo = "/primary", lanesRoot = "/alias", trunk = "release/current" }
+	local config: Hygiene.Config = { repo = "/primary", lanesRoot = "/alias", trunk = "release/current" }
 	local paths: { [string]: string } = {}
 	local refs: { [string]: string } = {}
 	local tips: { [string]: string } = {}
@@ -39,7 +40,7 @@ local function fixture()
 	local function canonical(path: string): string
 		return (path:gsub("^/alias", "/lanes"))
 	end
-	local host: Lanes.HygieneHost = {
+	local host: Hygiene.Host = {
 		now = function()
 			return 250
 		end,
@@ -106,7 +107,7 @@ local function fixture()
 	local function run()
 		table.clear(output)
 		table.clear(writes)
-		Lanes.hygiene(config, host)
+		Hygiene.run(config, host)
 		table.sort(output)
 		return table.concat(output, "\n")
 	end
@@ -244,7 +245,7 @@ return function(suite: Verify.Harness)
 			expect(#f.writes):toBe(0)
 			f.config.dryRun = false
 			local run = f.host.run
-			f.host.run = function(args, cwd)
+			f.host.run = function(args: { string }, cwd: string): WorkerSetup.CommandResult
 				if args[3] == "remove" then
 					return { exitcode = 128, stdout = "", stderr = "worktree has changes" }
 				end

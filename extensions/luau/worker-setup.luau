@@ -1,5 +1,7 @@
 --!strict
 
+local Command = require("../../tools/lib/command-result")
+
 export type StepStatus = "PASS" | "SKIP" | "WARN" | "FAIL"
 
 export type StepOutcome = {
@@ -17,6 +19,9 @@ export type CommandResult = {
 	exitcode: number,
 	stdout: string,
 	stderr: string,
+	read ok: boolean?,
+	read signal: string?,
+	read timedOut: boolean?,
 }
 
 export type Host = {
@@ -82,8 +87,12 @@ local function commandStep(name: string, command: { string }, run: ({ string }) 
 		return { name = name, status = "FAIL", detail = tostring(result) }
 	end
 	local completed = result
-	if completed.exitcode ~= 0 then
-		return { name = name, status = "FAIL", detail = ("exit %d: %s"):format(completed.exitcode, detailOf(completed)) }
+	if not Command.passed(completed) then
+		return {
+			name = name,
+			status = "FAIL",
+			detail = ("exit %d: %s"):format(Command.code(completed), detailOf(completed)),
+		}
 	end
 	return { name = name, status = "PASS", detail = firstLine(completed.stdout) }
 end
@@ -114,7 +123,7 @@ local function dirtyPaths(statusOutput: string): { string }
 end
 
 local function cleanTreeStep(name: string, result: CommandResult, warning: (string) -> string): StepOutcome
-	if result.exitcode ~= 0 then
+	if not Command.passed(result) then
 		return {
 			name = name,
 			status = "WARN",
@@ -181,7 +190,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	if host.exists(spec.path .. "/.git") then
 		local head = git(host, { "rev-parse", "--abbrev-ref", "HEAD" }, spec.path)
 		local current = trimmed(head.stdout)
-		if head.exitcode == 0 and current == spec.branch then
+		if Command.passed(head) and current == spec.branch then
 			return { name = name, status = "SKIP", detail = ("reused on branch %s"):format(spec.branch) }
 		end
 		return {
@@ -197,11 +206,11 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 		}
 	end
 	local exists = git(host, { "rev-parse", "--verify", "--quiet", "refs/heads/" .. spec.branch }, spec.repo)
-	local command = if exists.exitcode == 0
+	local command = if Command.passed(exists)
 		then { "worktree", "add", spec.path, spec.branch }
 		else { "worktree", "add", "-b", spec.branch, spec.path, spec.base }
 	local added = git(host, command, spec.repo)
-	if added.exitcode ~= 0 then
+	if not Command.passed(added) then
 		return {
 			name = name,
 			status = "FAIL",
@@ -211,7 +220,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	return {
 		name = name,
 		status = "PASS",
-		detail = if exists.exitcode == 0
+		detail = if Command.passed(exists)
 			then ("created for existing branch %s"):format(spec.branch)
 			else ("created on new branch %s from %s"):format(spec.branch, spec.base),
 	}
@@ -219,7 +228,7 @@ end
 
 local function lfsPointers(host: Host): ({ string }?, string?)
 	local listed = git(host, { "lfs", "ls-files" })
-	if listed.exitcode ~= 0 then
+	if not Command.passed(listed) then
 		return nil, detailOf(listed)
 	end
 	local pointers: { string } = {}
@@ -241,7 +250,7 @@ local function lfsStep(name: string, host: Host): StepOutcome
 		return { name = name, status = "SKIP", detail = "no LFS pointer files" }
 	end
 	local pulled = git(host, { "lfs", "pull" })
-	if pulled.exitcode ~= 0 then
+	if not Command.passed(pulled) then
 		return { name = name, status = "FAIL", detail = "git lfs pull: " .. detailOf(pulled) }
 	end
 	local remaining = lfsPointers(host)
@@ -259,19 +268,19 @@ end
 
 local function lockHash(lock: Lock, host: Host): string?
 	local hashed = git(host, { "hash-object", lock.path })
-	return if hashed.exitcode == 0 then trimmed(hashed.stdout) else nil
+	return if Command.passed(hashed) then trimmed(hashed.stdout) else nil
 end
 
 local function lockStale(lock: Lock, host: Host): string?
 	local current = lockHash(lock, host)
 	if current == nil then
-		return nil
+		return "cannot hash " .. lock.path
 	end
 	local recorded = host.read(lock.marker)
 	if recorded ~= nil and trimmed(recorded) == current then
 		return nil
 	end
-	return current
+	return "dependency cache was not synced to the current lock"
 end
 
 local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
@@ -295,17 +304,25 @@ local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
 	return synced
 end
 
-local function newestSource(input: Input, host: Host): (string?, number)
-	local listed = git(host, pathspecArguments({ "ls-files" }, input.sources))
+local function listing(host: Host, arguments: { string }): ({ string }, string?)
+	local listed = git(host, arguments)
+	if not Command.passed(listed) then
+		return {}, ("git %s: %s"):format(arguments[1], detailOf(listed))
+	end
+	return lines(listed.stdout), nil
+end
+
+local function newestSource(input: Input, host: Host): (string?, number, string?)
+	local listed, problem = listing(host, pathspecArguments({ "ls-files" }, input.sources))
 	local newest: string? = nil
 	local newestTime = 0
-	for _, path in lines(listed.stdout) do
+	for _, path in listed do
 		local modified = host.modified(path)
 		if modified ~= nil and modified > newestTime then
 			newest, newestTime = path, modified
 		end
 	end
-	return newest, newestTime
+	return newest, newestTime, problem
 end
 
 local function inputProblem(input: Input, host: Host): (("input_missing" | "input_stale")?, string?)
@@ -323,8 +340,10 @@ local function inputProblem(input: Input, host: Host): (("input_missing" | "inpu
 	if #input.sources == 0 then
 		return nil, nil
 	end
-	local source, sourceTime = newestSource(input, host)
-	if source ~= nil and sourceTime > oldestTime then
+	local source, sourceTime, problem = newestSource(input, host)
+	if problem then
+		return "input_stale", "cannot list the sources: " .. problem
+	elseif source ~= nil and sourceTime > oldestTime then
 		return "input_stale", ("%s is older than source %s"):format(assert(oldest), source)
 	end
 	return nil, nil
@@ -351,29 +370,32 @@ local function inputStep(input: Input, host: Host): StepOutcome
 	return outcome
 end
 
-local function staleManifests(config: Config, host: Host): { string }
+local function staleManifests(config: Config, host: Host): ({ string }, string?)
 	local manifests = config.manifests
 	if manifests == nil then
-		return {}
+		return {}, nil
 	end
-	local listed = git(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
+	local listed, problem =
+		listing(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
 	local keep: { [string]: boolean } = {}
 	for _, path in manifests.keep do
 		keep[path] = true
 	end
 	local stale: { string } = {}
-	for _, path in lines(listed.stdout) do
+	for _, path in listed do
 		if not keep[path] and string.sub(path, -1) ~= "/" then
 			table.insert(stale, path)
 		end
 	end
-	return stale
+	return stale, problem
 end
 
 local function manifestStep(config: Config, host: Host): StepOutcome
 	local name = "stale generated manifests"
-	local stale = staleManifests(config, host)
-	if #stale == 0 then
+	local stale, unlisted = staleManifests(config, host)
+	if unlisted then
+		return { name = name, status = "FAIL", detail = unlisted }
+	elseif #stale == 0 then
 		return { name = name, status = "SKIP", detail = "none" }
 	end
 	for _, path in stale do
@@ -414,7 +436,7 @@ end
 local function freshness(config: Config, host: Host): { Finding }
 	local findings: { Finding } = {}
 	local behind = git(host, { "rev-list", "--count", "HEAD.." .. config.base })
-	local count = if behind.exitcode == 0 then tonumber(trimmed(behind.stdout)) else nil
+	local count = if Command.passed(behind) then tonumber(trimmed(behind.stdout)) else nil
 	if count == nil then
 		local finding: Finding = {
 			kind = "base_moved",
@@ -434,23 +456,24 @@ local function freshness(config: Config, host: Host): { Finding }
 	end
 	if config.lock ~= nil then
 		local lock = config.lock
-		if lockStale(lock, host) ~= nil then
+		local stale = lockStale(lock, host)
+		if stale ~= nil then
 			local finding: Finding = {
 				kind = "lock_changed",
 				subject = lock.path,
-				detail = "dependency cache was not synced to the current lock",
+				detail = stale,
 				remedy = table.concat(lock.sync, " "),
 			}
 			table.insert(findings, finding)
 		end
 	end
 	if config.lfs then
-		local pointers: { string } = lfsPointers(host) or {}
-		for _, path in pointers do
+		local pointers, problem = lfsPointers(host)
+		for _, path in pointers or { "git lfs ls-files" } do
 			local finding: Finding = {
 				kind = "lfs_pointer",
 				subject = path,
-				detail = "file is an LFS pointer, not its content",
+				detail = problem or "file is an LFS pointer, not its content",
 				remedy = "git lfs pull",
 			}
 			table.insert(findings, finding)
@@ -468,12 +491,13 @@ local function freshness(config: Config, host: Host): { Finding }
 			table.insert(findings, finding)
 		end
 	end
-	for _, path in staleManifests(config, host) do
+	local stale, problem = staleManifests(config, host)
+	for _, path in if problem then { "generated manifests" } else stale do
 		local finding: Finding = {
 			kind = "stale_manifest",
 			subject = path,
-			detail = "generated manifest is not declared by the current sources",
-			remedy = "delete it; setup removes it",
+			detail = problem or "generated manifest is not declared by the current sources",
+			remedy = if problem then "fix Git, then rerun setup" else "delete it; setup removes it",
 		}
 		table.insert(findings, finding)
 	end

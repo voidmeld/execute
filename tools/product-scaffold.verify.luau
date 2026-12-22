@@ -100,6 +100,12 @@ return function(suite: Verify.Harness)
 		expect(files["AGENTS.md"]):toContain("[policy](tools/agentic.policy) |")
 	end)
 
+	test.it("reads the Roblox definitions from the release that the type checker is pinned at", function()
+		local pinned = assert(fs.readFileToString("rokit.toml"):match('luau%-lsp@([%d.]+)"'))
+		local lock = fs.readFileToString("templates/product/ecosystem/tools/roblox-types.lock.luau.template")
+		expect(lock):toContain("/luau-lsp/" .. pinned .. "/")
+	end)
+
 	test.it("keeps every scaffolded pin within the formatter's width at a full commit", function()
 		local commit = string.rep("b", 40)
 		for _, ecosystem in { false, true } do

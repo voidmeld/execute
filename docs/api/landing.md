@@ -188,7 +188,7 @@ Build `landing.Policy` from these five functions.
 
 | Function | Return value |
 | --- | --- |
-| `config(home, lane, reason)` | A `Lanes.Landing`. For ordinary landings, set `release` to `{"git", "merge", "--ff-only"}` to advance the primary checkout. For a release reason, supply the publication command. Execute appends the reviewed commit. |
+| `config(home, lane, reason)` | A `Landing.Config`: `{ repo, worktree, branch, main, remote, setup, check, release? }`. Its `repo` is the coordinating checkout, and `setup` and `check` are argument arrays. For ordinary landings, set `release` to `{"git", "merge", "--ff-only"}` to advance the primary checkout. For a release reason, supply the publication command. Execute appends the reviewed commit. |
 | `lock(repo)` | The shared landing and direct-push lock path. |
 | `queue(repo)` | The queue directory, also used by the tick at `stateDir/land-queue`. |
 | `commands(config)` | The result of `land-host.new` with the project's command timeouts, diagnostic summary, release-in-progress probe and release log path. |

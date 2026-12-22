@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./lib/command-result")
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
 local fs = require("@std/fs")
@@ -32,7 +33,7 @@ local behind: { string }, moved: { string } = {}, {}
 for _, name in names do
 	local pin = Pins[name]
 	local listed = process.run({ "git", "ls-remote", "--tags", pin.source, "v*" })
-	assert(listed.ok, "ecosystem-pins: could not list tags of " .. pin.source .. "\n" .. listed.stderr)
+	assert(Command.passed(listed), "ecosystem-pins: could not list tags of " .. pin.source .. "\n" .. listed.stderr)
 	local audit, problem = Repin.audit(pin, listed.stdout, not commitsOnly)
 	if not audit then
 		error("ecosystem-pins: " .. tostring(problem), 0)
@@ -45,7 +46,7 @@ for _, name in names do
 	end
 	if audit.behind then
 		table.insert(behind, ("%s: %s pins %s and the latest release is %s"):format(path, name, pin.rev, audit.rev))
-		text = Repin.rewrite(text, { name = name, from = pin.rev, to = audit.rev })
+		text = Repin.rewrite(text, { name = name, from = pin.rev, to = audit.rev, commit = audit.commit })
 	end
 	text = text:gsub(pin.commit, audit.commit)
 end

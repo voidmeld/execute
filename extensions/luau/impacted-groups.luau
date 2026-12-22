@@ -1,7 +1,8 @@
 --!strict
 
 export type Group = { name: string, entries: { string }, reads: { string }? }
-export type Source = { read: (string) -> string?, aliases: { [string]: string } }
+export type Links = (path: string) -> { string }
+export type Source = { read: (string) -> string?, aliases: { [string]: string }, links: Links? }
 
 local function normalize(path: string): string?
 	local parts: { string } = {}
@@ -80,7 +81,37 @@ local function resolve(
 	return candidates
 end
 
+local function under(paths: { string }, target: string): string?
+	if target:sub(-1) == "/" then
+		for _, path in paths do
+			if path:sub(1, #target) == target then
+				return path
+			end
+		end
+	end
+	return nil
+end
+
 local Impacted = {}
+
+function Impacted.linked(source: Source, links: { Links }): Source
+	local all = table.clone(links)
+	if source.links then
+		table.insert(all, 1, source.links)
+	end
+	return {
+		read = source.read,
+		aliases = source.aliases,
+		links = function(path)
+			local found: { string } = {}
+			for _, link in all do
+				local targets = link(path)
+				table.move(targets, 1, #targets, #found + 1, found)
+			end
+			return found
+		end,
+	}
+end
 
 function Impacted.select(paths: { string }, groups: { Group }, source: Source): ({ string }, { [string]: string })
 	local folded = aliases(source)
@@ -119,6 +150,10 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 				end
 			end
 		end
+		if source.links then
+			local linked = source.links(path)
+			table.move(linked, 1, #linked, #found + 1, found)
+		end
 		edges[path] = found
 		return found
 	end
@@ -147,9 +182,8 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 			local path = table.remove(pending)
 			if path and not seen[path] then
 				seen[path] = true
-				if changed[path] then
-					cause = path
-				else
+				cause = if changed[path] then path else under(paths, path)
+				if not cause then
 					local targets = dependencies(path)
 					table.move(targets, 1, #targets, #pending + 1, pending)
 				end

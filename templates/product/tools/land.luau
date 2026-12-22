@@ -39,7 +39,6 @@ local policy: Landing.Policy = {
 			setup = Lanes.setup,
 			check = { "lute", "run", "tools/check.luau" },
 			release = { "git", "merge", "--ff-only" },
-			otherPids = {},
 		}
 	end,
 	lock = function()

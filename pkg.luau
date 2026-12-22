@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.56.0",
+		version = "0.57.0",
 		files = {
 			"/.github/pull_request_template.md",
 			"/rokit.toml",
@@ -27,6 +27,7 @@ return {
 			"/tools/lib/repin.luau",
 			"/tools/check-no-any.luau",
 			"/tools/lib/check-result.luau",
+			"/tools/lib/command-result.luau",
 			"/tools/check-links.luau",
 			"/tools/check-agentic.luau",
 			"/tools/package-skills.luau",
@@ -36,8 +37,6 @@ return {
 			"/tools/lib/markdown-destination.luau",
 			"/tools/agentic.policy",
 			"/docs/AGENTIC-STANDARD.md",
-			"/tools/supervise-lanes.luau",
-			"/tools/tick-lanes.luau",
 			"/tools/lib/lane*.luau",
 			"/tools/lib/land*.luau",
 			"/tools/lib/operator-*.luau",
@@ -73,7 +72,7 @@ return {
 			repository = "https://github.com/voidmeld/execute",
 			exports = {
 				CallScanner = "extensions/luau/call-scanner.luau",
-				Lanes = "extensions/luau/lanes.luau",
+				Lanes = "tools/lib/lane-operations.luau",
 				RegisterLimit = "extensions/luau/register-limit.luau",
 				ScopedChecks = "extensions/luau/scoped-checks.luau",
 				SilentFallbacks = "extensions/luau/silent-fallbacks.luau",
@@ -90,8 +89,6 @@ return {
 				Repin = "tools/repin.luau",
 				PackageSkills = "tools/package-skills.luau",
 				PackageNotices = "tools/package-notices.luau",
-				SuperviseLanes = "tools/supervise-lanes.luau",
-				TickLanes = "tools/tick-lanes.luau",
 				ChecklistBurndown = "tools/checklist-burndown.luau",
 				CheckFeatures = "tools/check-features.luau",
 				ScaffoldProduct = "tools/scaffold-product.luau",
@@ -103,7 +100,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "v0.20.0",
+				rev = "v0.21.1",
 			},
 		},
 	},

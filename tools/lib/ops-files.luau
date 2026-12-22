@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./command-result")
 local crypto = require("@lute/crypto")
 local fs = require("@std/fs")
 local json = require("@std/json")
@@ -45,10 +46,10 @@ function Files.processState(pid: number, utc: boolean?): (string?, string?)
 	local command = { "/bin/ps", "-p", tostring(pid), "-o", "stat=,lstart=" }
 	local result =
 		process.run(if utc then { "/usr/bin/env", "LC_ALL=C", "TZ=UTC0", table.unpack(command) } else command)
-	if result.exitcode == 1 and result.stderr == "" and not result.stdout:find("%S") then
+	if Command.code(result) == 1 and result.stderr == "" and not result.stdout:find("%S") then
 		return nil, nil
 	end
-	assert(result.ok, "process identity: " .. result.stderr)
+	assert(Command.passed(result), "process identity: " .. result.stderr)
 	local state, start = result.stdout:match("^%s*(%S+)%s+(.-)%s*$")
 	assert(state and start and start ~= "", "missing process identity for PID " .. pid)
 	return if state:sub(1, 1) == "Z" then nil else start, state

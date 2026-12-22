@@ -72,6 +72,7 @@ return function(suite: Verify.Harness)
 			local clock = { now = 1000 }
 			local store, files = memory(clock)
 			local records: PassRecords.Records = { store = store, root = "/passes", keepSeconds = 100 }
+			store.write("/passes/abc123/ui", "runtime-1")
 			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(false)
 			PassRecords.record(records, "abc123", "ui", "runtime-1")
 			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(true)

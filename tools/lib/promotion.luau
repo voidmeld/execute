@@ -2,10 +2,20 @@
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
+local Command = require("./command-result")
 
 local Promotion = {}
+local PROGRESS_SECONDS = 30
+local ON_STALL_SECONDS = 60
 
-export type Result = { exitcode: number, stdout: string, stderr: string }
+export type Result = {
+	exitcode: number,
+	stdout: string,
+	stderr: string,
+	read ok: boolean?,
+	read signal: string?,
+	read timedOut: boolean?,
+}
 export type Outcome = { ok: boolean, lines: { string } }
 export type Beat = { pid: number, at: number, phase: string, budget: number }
 export type Sequence = {
@@ -33,6 +43,10 @@ export type Supervision = {
 	run: (command: { string }, options: process.ProcessRunOptions) -> Result,
 	killTree: (pid: number) -> (),
 	interrupted: (code: number) -> (),
+	pidPath: string?,
+	parentAlive: (() -> boolean?)?,
+	onStall: ((pid: number) -> ())?,
+	capture: boolean?,
 }
 export type ReadHost = {
 	label: string,
@@ -133,13 +147,60 @@ local function removeIfPresent(path: string)
 	end
 end
 
-function Promotion.supervise(command: { string }, supervision: Supervision): (Result, string?)
-	local parent = supervision.stopPath:match("^(.*)/[^/]+$")
-	if parent ~= nil then
-		fs.createDirectory(parent, { makeParents = true })
+function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: string) -> ())?): (T?, string?)
+	assert(seconds > 0, "expected a positive bound in seconds")
+	local state: { done: boolean, value: T?, problem: string? } = { done = false, value = nil, problem = nil }
+	local started = os.clock()
+	local worker = task.spawn(function()
+		local ok, value = pcall(call)
+		if ok then
+			state.value = value
+		else
+			state.problem = tostring(value)
+		end
+		state.done = true
+	end)
+	local reported = started
+	while not state.done do
+		local now = os.clock()
+		if now - started >= seconds then
+			pcall(task.cancel, worker)
+			return nil, ("bounded_timed_out:%gs"):format(seconds)
+		end
+		if log and now - reported >= PROGRESS_SECONDS then
+			reported = now
+			log(("still waiting after %.0fs (limit %gs)"):format(now - started, seconds))
+		end
+		task.wait(math.min(0.02, seconds - (now - started)))
 	end
-	removeIfPresent(supervision.stopPath)
-	removeIfPresent(supervision.beatPath)
+	return state.value, state.problem
+end
+
+local ANNOUNCE = 'printf %s "$$" >"$0" && exec "$@"'
+local STOPPED = 137
+local CAPTURE = 'exec "$@" >"$0.stdout" 2>"$0.stderr"'
+
+function Promotion.supervise(command: { string }, supervision: Supervision): (Result, string?)
+	local pidPath = supervision.pidPath
+	local beatPath = supervision.beatPath
+	local files = { supervision.stopPath, beatPath, beatPath .. ".stdout", beatPath .. ".stderr" }
+	if pidPath then
+		table.insert(files, pidPath)
+	end
+	for _, path in files do
+		local parent = path:match("^(.*)/[^/]+$")
+		if parent ~= nil then
+			fs.createDirectory(parent, { makeParents = true })
+		end
+		removeIfPresent(path)
+	end
+	local argv = command
+	if pidPath then
+		argv = table.move(command, 1, #command, 5, { "/bin/sh", "-c", ANNOUNCE, pidPath })
+	end
+	if supervision.capture then
+		argv = table.move(argv, 1, #argv, 5, { "/bin/sh", "-c", CAPTURE, beatPath })
+	end
 	local stopping = false
 	local function stop(code: number)
 		if stopping then
@@ -159,43 +220,100 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		end)
 		else nil
 	local latest: Beat = { pid = 0, at = os.time(), phase = "stage start", budget = supervision.budget }
-	local state: { stalled: string? } = { stalled = nil }
+	local state: { ended: string?, killing: boolean } = { ended = nil, killing = false }
+	local sampled: string? = nil
+	local handled: string? = nil
+	local function trees(): { number }
+		local text = if pidPath and fs.exists(pidPath) then fs.readFileToString(pidPath) else ""
+		local stage = tonumber(text) or 0
+		local pids: { number } = {}
+		for _, pid in { stage, latest.pid } do
+			if pid > 0 and not table.find(pids, pid) then
+				table.insert(pids, pid)
+			end
+		end
+		return pids
+	end
+	local function poll()
+		local text = if fs.exists(supervision.beatPath) then fs.readFileToString(supervision.beatPath) else nil
+		latest = Promotion.decodeBeat(text) or latest
+		local lost = false
+		if supervision.parentAlive then
+			local asked, alive = pcall(supervision.parentAlive)
+			lost = asked and alive == false
+		end
+		local reason = if lost then "parent_lost" else Promotion.stalled(latest, os.time()) or ""
+		if reason == "" then
+			return
+		elseif state.ended == nil then
+			state.ended = reason
+		end
+		local key = if lost then "parent_lost" else Promotion.encodeBeat(latest)
+		local pids = trees()
+		if handled == key or #pids == 0 then
+			return
+		end
+		state.killing = true
+		local onStall = supervision.onStall
+		if onStall and not lost and sampled ~= key then
+			sampled = key
+			Promotion.bounded(function()
+				onStall(pids[1])
+				return true
+			end, ON_STALL_SECONDS)
+		end
+		local killed = true
+		for _, pid in pids do
+			killed = pcall(supervision.killTree, pid) and killed
+		end
+		state.killing = false
+		handled = if killed then key else nil
+	end
 	local watcher = task.spawn(function()
 		local polled = os.clock()
 		while true do
 			if fs.exists(supervision.stopPath) then
 				stop(143)
 			end
-			if state.stalled == nil and os.clock() - polled >= 2 then
+			if os.clock() - polled >= 2 then
 				polled = os.clock()
-				local beat = Promotion.decodeBeat(
-					if fs.exists(supervision.beatPath) then fs.readFileToString(supervision.beatPath) else nil
-				)
-				if beat ~= nil then
-					latest = beat
-				end
-				state.stalled = Promotion.stalled(latest, os.time())
-				if state.stalled ~= nil and latest.pid > 0 then
-					pcall(supervision.killTree, latest.pid)
-				end
+				pcall(poll)
 			end
 			task.wait(0.05)
 		end
 	end)
-	local options: process.ProcessRunOptions =
-		{ stdio = "inherit", timeout = supervision.timeout, env = supervision.env }
-	local ok, result = pcall(supervision.run, command, options)
+	local options: process.ProcessRunOptions = {
+		stdio = if supervision.capture then "none" else "inherit",
+		timeout = supervision.timeout,
+		env = supervision.env,
+	}
+	local ok, result = pcall(supervision.run, argv, options)
+	while state.killing do
+		task.wait(0.05)
+	end
 	task.cancel(watcher)
 	interrupt:close()
 	if terminate ~= nil then
 		terminate:close()
 	end
-	removeIfPresent(supervision.stopPath)
-	removeIfPresent(supervision.beatPath)
+	local captured: { [string]: string } = {}
+	for _, path in files do
+		captured[path] = if supervision.capture and fs.exists(path) then fs.readFileToString(path) else ""
+		removeIfPresent(path)
+	end
 	if not ok then
 		error(tostring(result), 0)
 	end
-	return result, state.stalled
+	local settled = Command.settle(result)
+	if supervision.capture then
+		settled = table.clone(settled)
+		settled.stdout, settled.stderr = captured[beatPath .. ".stdout"], captured[beatPath .. ".stderr"]
+	end
+	if state.ended and Command.passed(settled) then
+		local stopped: Result = { exitcode = STOPPED, stdout = settled.stdout, stderr = settled.stderr, ok = false }
+		return stopped, state.ended
+	end
+	return settled, state.ended
 end
 
 function Promotion.boundedRead(read: (string) -> string?, path: string, host: ReadHost): string?
@@ -248,7 +366,9 @@ function Promotion.parallel(commands: { { string } }, run: ({ string }) -> Resul
 	for index, command in commands do
 		task.spawn(function()
 			local ok, result = pcall(run, command)
-			results[index] = if ok then result else { exitcode = 127, stdout = "", stderr = tostring(result) }
+			results[index] = if ok
+				then Command.settle(result)
+				else { exitcode = 127, stdout = "", stderr = tostring(result) }
 			finished += 1
 		end)
 	end

@@ -6,7 +6,6 @@ The examples use the `execute` alias from the [package install instructions](../
 
 ```luau
 local CallScanner = require("@execute/extensions/luau/call-scanner")
-local Lanes = require("@execute/extensions/luau/lanes")
 local OpenCloud = require("@execute/extensions/roblox/open-cloud")
 local RojoEndpoint = require("@execute/extensions/roblox/rojo-endpoint")
 local ScopedChecks = require("@execute/extensions/luau/scoped-checks")
@@ -18,7 +17,7 @@ local WorkerSetup = require("@execute/extensions/luau/worker-setup")
 
 Your code supplies the configuration and any functions that work with Git, the filesystem, the clock,
 or other processes. Before calling those functions, check what your project allows.
-Each type in a signature belongs to that module. A `CommandResult` contains `exitcode`, `stdout`, and `stderr`.
+Each type in a signature belongs to that module. A `CommandResult` contains `exitcode`, `stdout`, `stderr` and the optional `signal` and `timedOut`.
 
 Inspect each call's verdict or result before you continue. If a host function throws an error, it reaches
 the caller unless the entry below says the module catches it. An invalid Luau pattern can also raise an error.
@@ -190,11 +189,49 @@ Requires starting with `./` or `../` resolve from the requiring file's directory
 the first existing file among `.luau`, `.lua`, `/init.luau` and `/init.lua`. When none exists, all four count as reached,
 so deleting a required file selects the group. Other requires are ignored. Each file is read at most once per call.
 
+A `Source` may also supply `links(path)`, which returns what a file reaches besides its requires: another file, a directory that ends
+with `/`, or any other name that a changed path can carry. `ImpactedGroups.Links` is the type of that function. `select` follows links from every file, not only from Luau.
+
+### `ImpactedGroups.linked`
+
+`linked(source: Source, links: { ImpactedGroups.Links }) -> Source`
+
+`linked` returns the source with more links. The [impact inputs](#impact-inputs) below return such functions, and yours can add product knowledge, such as
+the project that a test helper starts.
+
 ### `ImpactedGroups.requires`
 
 `requires(text: string) -> { string }`
 
 `requires` returns the string arguments of `require` calls in source order.
+
+## Impact inputs
+
+These modules teach [impacted groups](#impacted-groups) and [unit reuse](#check-reuse) about inputs that no `require` shows.
+
+```luau
+local lock = assert(read("pkg.lock.luau"))
+local source = ImpactedGroups.linked(PinLinks.source(ConfigSource.new(read), lock), {
+	ProjectLinks.links(read, paths),
+	ScanRoots.links(read),
+})
+```
+
+| Input | How a check reaches it |
+| --- | --- |
+| Rojo project | `ProjectLinks.links(read, paths)` follows a `*.project.json` file to each file it mounts, and a Luau file to each project it names in quotes, from the repository root or from its own folder. |
+| Scanned directory | `ScanRoots.links(read)` follows a file to each directory in its `local SCAN_ROOTS = { "docs" }` list. |
+| Package | `PinLinks.source(source, lock, folders?)` follows a file to `pin:<alias>` for each package it requires. |
+
+`ProjectLinks.mounts(project, text, paths)` returns the mounted files of one project. It resolves `$path` from the project's folder, applies `globIgnorePaths` and follows nested projects.
+Pass every tracked path plus the changed ones as `paths`, so that a deleted file still selects its project. A mount without any file is linked by name, so its first file counts too.
+Both throw for a project they cannot read.
+
+`ScanRoots.declared(text)` returns the declared directories, or nil and `scan_roots_invalid` or `scan_root_invalid:<root>`. The list may hold only quoted paths inside the repository.
+`ScanRoots.problem(text, scanners)` is the lint for it. It returns `scan_roots_missing:<name>` for a file that calls one of your directory readers, such as `fs.listDirectory`, without a list.
+
+`PinLinks.changed(before, after)` compares two texts of the lock file and returns `pin:<alias>` for each direct package whose entry, or whose dependency's entry, changed. Add those names to the changed paths that you give to `select`.
+`PinLinks.values(lock)` returns the text behind each name. In `folders`, map a vendored folder to its alias, as in `{ ["packages/ui"] = "ui" }`.
 
 ## Check reuse
 
@@ -209,21 +246,43 @@ lists require aliases. It reads each path at most once, remembers missing ones, 
 
 `pass-records` reuses a whole group. `key(git, fresh)` is the tree id of a clean checkout, or nil when the checkout has
 changes or `fresh` is set. Pass `records = { store, root, keepSeconds }`. `hit(records, key, group, runtime)` is true
-only when the same group passed on the same tree with the same runtime string, and `record` stores a pass.
+only when the same group passed on the same tree with the same runtime string, and `record` stores a pass. A pass that a release before v0.57.0 recorded never counts, here, in `unit-reuse` or in a [background checkout check](release.md#join-a-background-checkout-check).
+Those releases could record a pass for a check that a signal ended.
 `prune(records, now)` removes tree records older than `keepSeconds` and leaves other directories under `root`.
 
 `unit-reuse` reuses one unit of a group, such as one scenario, after the tree changed. `commit(git, fresh, runtime)` is
 the head commit of a clean top-level checkout. `tree(source, kind, tracked, vendored?)` describes the checkout.
 Its `kind`, from `kind(top, probe)`, reports `file` or `dir` for paths under the listed top-level names. `tracked`
 comes from `tracked(git)`. `vendored = { prefix, pins }` makes a vendored file depend on the pin files, not its text.
-`dependencies(entries, tree)` collects a unit's entries, their require closure, the repository files and directories
-named in quoted literals, and the untracked generated files the closure reads. `plan(lookup)` takes `records` (with
-`keep`), `group`, `runtime`, `commit`, `rows`, `tree`, `git` and `hash`. It returns, per row
+
+`plan(lookup)` decides which units may skip. Before you use it, take on two duties that it cannot check. Break either one and it reuses a stale pass:
+
+- **Name each path that arrives as data.** A path read from a file, an environment variable or a command's output appears in no source text, and neither does a module that a computed `require` loads. Add it to the unit's `entries`, or return it from the source's `links`.
+- **Put each environment variable that a unit reads into `runtime`.** The same goes for any other outside input, such as a tool's version.
+
+`plan` takes `records` (with `keep`), `group`, `runtime`, `commit`, `rows`, `tree`, `git` and `hash`. It returns, per row
 `{ unit, entries, fixture? }`, the recorded commit to reuse in `skips`, the first changed dependency in `causes`, and
-the `stamps` to record after a pass. A unit is reused when a record with the same runtime and generated-file hashes
-(`hash(git, read, masks, inline)`) exists at a commit since which none of its dependencies changed. Rows that share a
-`fixture` run together or not at all. After a pass, `record(records, group, unit, commit, stamp, now)` keeps the newest
-`keep` records per unit within `keepSeconds`.
+the `stamps` to record after a pass. Rows that share a `fixture` run together or not at all. After a pass,
+`record(records, group, unit, commit, stamp, now)` keeps the newest `keep` records per unit within `keepSeconds`.
+
+A unit is reused when a record with the same fingerprint exists at a commit since which none of its dependencies changed.
+It depends on its entries, on everything they reach through requires and links, and on the paths that those Luau files name:
+
+| In the source text | The unit depends on |
+| --- | --- |
+| `"docs/guide.md"` | That file, also when it does not exist yet. The path counts from the root and from the file's own folder. |
+| `"docs/samples"` | Every file under that directory. |
+| `"docs"` | Every file under it when an entry says so. In any other file a single word is too often no path, so write `"docs/"` or add a link. |
+| `"docs/" .. name`, `` `docs/{name}.md` `` or `("notes-%s.md"):format(name)` | Every file that the literal parts can match. |
+| `"cat docs/guide.md"`, `"--config=docs/guide.md"` or a list with a path on each line | Each path in it, as if it stood alone. |
+| `"docs/*.md"` or a pattern such as `"^docs/.+%.md$"` | Every file under the last directory before the first wildcard. |
+| `root .. "/" .. path` or `name .. ".md"` | Nothing by itself. The caller that supplies `path` is scanned too, and names it there. |
+| `"."`, `"./"` or `"*.md"` | Nothing. Add an entry for what the unit reads there. |
+| `"lute run tools/check.luau"` | That script alone, not what it requires. Add the script to the unit's `entries` to follow it. |
+
+A file that only your `source` supplies, with no file on disk, adds its requires and links but no named paths.
+The fingerprint holds `runtime`, the set of links, the aliases that the unit requires through, and `hash(git, read, masks, inline)` of each untracked or ignored file that the unit reaches or names. Files in a top-level dot-directory count only when named one by one.
+A unit without entries, or with an entry that is no file, always runs.
 
 ## Register limit
 

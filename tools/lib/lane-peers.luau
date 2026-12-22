@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./command-result")
 local Load = require("./host-load")
 local Runner = require("./check-runner")
 local Files = require("./ops-files")
@@ -150,24 +151,27 @@ function Peers.real(policy: Policy, worktrees: string): Inventory
 		return process.run(args, { timeout = 60 })
 	end
 	local id = ps({ "/usr/bin/id", "-u" })
-	local user = assert(id.ok and id.stdout:match("^%s*(%d+)%s*$"), "could not identify the landing user")
+	local user = assert(Command.passed(id) and id.stdout:match("^%s*(%d+)%s*$"), "could not identify the landing user")
 	local physical: string? = nil
 	if fs.exists(worktrees) then
 		local result = ps({ "realpath", worktrees })
-		physical = assert(result.ok and result.stdout:match("^(/.-)%s*$"), "could not resolve " .. worktrees) .. "/"
+		physical = assert(
+			Command.passed(result) and result.stdout:match("^(/.-)%s*$"),
+			"could not resolve " .. worktrees
+		) .. "/"
 	end
 	return Peers.source(policy, worktrees, process.pid(), function()
 		local result = ps({ "/bin/ps", "-U", user, "-ww", "-o", "pid=,ppid=,stat=,lstart=,command=" })
-		assert(result.ok, "peer census: " .. result.stderr)
+		assert(Command.passed(result), "peer census: " .. result.stderr)
 		return result.stdout
 	end, function(pid)
 		local result = ps({ "lsof", "-a", "-p", tostring(pid), "-d", "cwd", "-Fn" })
-		assert(result.ok or result.exitcode == 1, "peer cwd: " .. result.stderr)
+		assert(Command.passed(result) or Command.code(result) == 1, "peer cwd: " .. result.stderr)
 		return result.stdout:match("\nn([^\n]+)")
 	end, function(pid)
 		return Files.processState(pid)
 	end, function(pid, signal)
-		return ps({ "kill", "-" .. signal, tostring(pid) }).ok
+		return Command.passed(ps({ "kill", "-" .. signal, tostring(pid) }))
 	end, physical)
 end
 

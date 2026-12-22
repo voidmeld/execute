@@ -1,12 +1,30 @@
 --!strict
 
-export type Row = { id: string, status: string, scenario: string, unscripted: boolean, file: string?, line: number? }
+export type Row = {
+	id: string,
+	status: string,
+	scenario: string,
+	unscripted: boolean,
+	file: string?,
+	line: number?,
+	mixed: boolean?,
+}
 export type Tally = { rows: number, counts: { [string]: number }, unscripted: number }
 export type File = { path: string, text: string }
 export type Index = { path: string, text: string, read: (path: string) -> string? }
 export type FeatureColumns = { id: string, acceptance: string, check: string, paths: { string } }
 export type Finding = { path: string, line: number, fact: string }
 export type FeatureMap = { features: number, unscripted: number, findings: { Finding } }
+export type Evaluator = { path: string, line: number, runner: string? }
+export type Known = { [string]: Evaluator }
+export type Registration = {
+	files: string,
+	calls: { string }?,
+	names: ((file: File) -> { string })?,
+	runner: string?,
+	reached: ((path: string) -> boolean)?,
+}
+export type Pins = { rows: number, unpinned: number, baseline: number, findings: { Finding } }
 
 local Checklist = {}
 
@@ -156,23 +174,176 @@ function Checklist.ledger(source: string | Index): { Row }
 	return rows
 end
 
-function Checklist.rows(text: string, idPattern: string): { Row }
+local CLAIMS: { [string]: boolean } = { pass = true, passed = true, passes = true, passing = true }
+
+local function mixed(cell: string, status: string): boolean
+	if status ~= "pass" then
+		local word = cell:lower():gsub("^%W*%[[ x]%]", ""):match("%w+")
+		return status == "other" and (if word then CLAIMS[word] == true else cell:find("✅", 1, true) ~= nil)
+	end
+	local value = " " .. cell:lower():gsub("[^%w]+", " ") .. " "
+	value = value:gsub(" 0 fail%a*", " "):gsub(" no fail%a*", " ")
+	for _, word in { "fail", "failed", "failing", "fails", "partial", "unmeasured", "unproven", "unproved", "blocked" } do
+		if value:find(" " .. word .. " ", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+function Checklist.rows(text: string, idPattern: string, path: string?): { Row }
 	local out: { Row } = {}
-	for line in string.gmatch(text, "[^\r\n]+") do
+	for number, line in lines(text) do
 		if string.sub(line, 1, 1) == "|" then
 			local row = cells(line)
 			if #row >= 3 and string.match(row[1], "^" .. idPattern .. "$") then
 				local scenario = row[#row - 1]
+				local status = Checklist.status(row[#row])
 				table.insert(out, {
 					id = row[1],
-					status = Checklist.status(row[#row]),
+					status = status,
 					scenario = scenario,
 					unscripted = scenario == "" or string.find(scenario, "new:", 1, true) ~= nil,
+					file = path,
+					line = if path then number else nil,
+					mixed = if mixed(row[#row], status) then true else nil,
 				})
 			end
 		end
 	end
 	return out
+end
+
+function Checklist.citations(cell: string): ({ string }, boolean)
+	local marker = cell:lower():find("new:", 1, true)
+	local built = if marker then cell:sub(1, marker - 1) else cell
+	local names: { string } = {}
+	for name in built:gmatch("`([^`]+)`") do
+		table.insert(names, name)
+	end
+	if #names == 0 then
+		for part in built:gmatch("[^,;]+") do
+			local name = part:match("^%s*([%w][%w_%.%-/]*)%s*$")
+			if name and name:lower() ~= "none" then
+				table.insert(names, name)
+			end
+		end
+	end
+	return names, marker ~= nil
+end
+
+local function literal(argument: string?): string?
+	local text = (argument or ""):match("^%s*(.-)%s*$") or ""
+	return text:match('^"([^"\\]*)"$') or text:match("^'([^'\\]*)'$")
+end
+
+function Checklist.evaluators(files: { File }, registrations: { Registration }): Known
+	local known: Known = {}
+	for _, registration in registrations do
+		local function add(file: File, name: string, line: number)
+			local runner = registration.runner
+			if registration.reached and not registration.reached(file.path) then
+				runner = nil
+			end
+			local current = known[name]
+			if not current or (runner and not current.runner) then
+				known[name] = { path = file.path, line = line, runner = runner }
+			end
+		end
+		for _, file in files do
+			local captured = file.path:match(registration.files)
+			if not captured then
+				continue
+			end
+			for _, call in registration.calls or {} do
+				local CallScanner = require("../../extensions/luau/call-scanner")
+				for _, found in CallScanner.findCalls(file.text, call) do
+					local name = literal(found.args[1])
+					if name then
+						add(file, name, CallScanner.lineOf(file.text, found.start))
+					end
+				end
+			end
+			if registration.names then
+				for _, name in registration.names(file) do
+					add(file, name, 1)
+				end
+			elseif not registration.calls then
+				add(file, captured, 1)
+			end
+		end
+	end
+	return known
+end
+
+function Checklist.pins(rows: { Row }, known: Known, baseline: number): Pins
+	assert(baseline >= 0 and baseline % 1 == 0, "expected a nonnegative whole number of unpinned rows")
+	local findings: { Finding } = {}
+	local open: { string } = {}
+	local unpinned = 0
+	for _, row in rows do
+		local names, unbuilt = Checklist.citations(row.scenario)
+		local problem: string? = if #names == 0 then "names no scenario or check" else nil
+		for _, name in names do
+			local evaluator = known[name]
+			if not evaluator then
+				problem = ("cites %s, which nothing evaluates"):format(name)
+				break
+			elseif not evaluator.runner then
+				problem = ("cites %s, which %s:%d defines and nothing runs"):format(
+					name,
+					evaluator.path,
+					evaluator.line
+				)
+				break
+			end
+		end
+		local unread = row.status == "other" and row.mixed == true
+		local passing = row.status == "pass" or unread
+		if problem then
+			unpinned += 1
+			if not passing then
+				table.insert(open, row.id)
+			end
+		end
+		if unread then
+			problem = "does not start its status with the word pass"
+		elseif not problem and passing and unbuilt then
+			problem = "still lists a new: scenario that is not built"
+		elseif not problem and passing and row.mixed then
+			problem = "has a passing status that also names a failure or a gap"
+		end
+		if passing and problem then
+			table.insert(findings, {
+				path = row.file or "ledger",
+				line = row.line or 1,
+				fact = ("%s passes but %s"):format(row.id, problem),
+			})
+		end
+	end
+	if unpinned > baseline then
+		local first: Row? = rows[1]
+		table.insert(findings, {
+			path = if first and first.file then first.file else "ledger",
+			line = 1,
+			fact = ("%d rows cite nothing that runs, above the baseline %d%s"):format(
+				unpinned,
+				baseline,
+				if #open > 0 then ": " .. table.concat(open, ", ") else ""
+			),
+		})
+	end
+	return { rows = #rows, unpinned = unpinned, baseline = baseline, findings = findings }
+end
+
+function Checklist.pinLine(label: string, pins: Pins): string
+	return ("%s: %d of %d rows cite nothing that runs, baseline %d, findings %d"):format(
+		label,
+		pins.unpinned,
+		pins.rows,
+		pins.baseline,
+		#pins.findings
+	)
 end
 
 function Checklist.tally(rows: { Row }): Tally

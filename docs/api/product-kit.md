@@ -89,6 +89,8 @@ Keep the names repository-relative and preserve every relevant change.
 | Policy fields | How they select evidence |
 | --- | --- |
 | `visible`, `interface`, `motion`, `exclude` | Lists of Luau path patterns. Any of the first three selects a path. Exclusions win. |
+| `interfaceExclude` | Optional path patterns inside `interface` that are not interface changes, such as generated tokens. Such a path still needs the usual evidence when `visible` or `motion` selects it. |
+| `waivers` | Optional limits on [evidence waivers](#evidence-waivers). |
 | `motionWords` | Lowercase word prefixes in selected paths and added or removed lines. Separate words with spaces. The check splits camel case and punctuation. |
 | `devices`, `interfaceDevices`, `motionDevices` | Require the base list plus each applicable extra list. Omit `motionDevices` to require just the usual frames and a clip for motion. |
 | `reviews` | Each interface result needs one nonempty `<field>: <result>` line in the first eight lines. |
@@ -104,9 +106,29 @@ Matching ignores case and accepts a hyphen in place of an underscore. A motion c
 For a motion match with no changed motion value, write `Clips: none (no motion value changed: <why>)` within the first eight lines. This excuses only the clip.
 Outside interface changes, `Frames: none (tooling-only: <why>)` or `Frames: none (text-only: "<changed text>")` excuses capture.
 The data-field exception allows only the tooling reason. Inspect the content and reasons during review. The check verifies file names and sizes.
+
+#### Evidence waivers
+
+A waiver is a `Frames: none (...)` line that the rules above accept. Without `waivers` in the policy, any lane may use both kinds on any path outside the interface.
+Set `waivers` to say which waivers a project accepts. Every field is optional.
+
+| Field | What it limits |
+| --- | --- |
+| `allow` | The kinds a report may use, from `tooling-only` and `text-only`. An empty list accepts none. |
+| `toolingExclude` | Path patterns that a tooling-only waiver never covers. |
+| `textLiterals` | When true, a text-only waiver covers a path only if every changed line differs just inside quoted text. |
+| `refusedLanes` | Lane name patterns that may not waive frames, nor excuse a clip with `Clips: none`. |
+
+A refused waiver is ignored, and the refusal names the reason and the path before the missing evidence.
+The literal check compares each hunk with its quoted text removed. A changed `{expression}` inside backticks counts as code.
+So do a changed `require` path, a literal that starts with a URI scheme, and a line of a string that spans several lines.
+In `.luau` and `.lua` files it also reads long brackets and ignores line comments.
+A binary or empty diff is never text-only. The check cannot tell shown text from an identifier in quotes, so review still reads the words.
+
 Correct missing evidence and retry `lute run tools/land.luau enqueue <lane>` under the project's landing authority.
 
-For a custom diff source, `Evidence.problem(policy, report, paths, changes, files, folder)` returns the first evidence problem or nil.
+For a custom diff source, `Evidence.problem(policy, report, paths, changes, files, folder, lane)` returns the first evidence problem or nil.
+The lane name is optional unless the policy sets `refusedLanes`.
 Validate the summary separately. Supply a zero-context Git diff for `changes(selectedPaths)` and, for `files()`,
 the paths of nonempty regular files relative to the evidence folder, with `/` between folder names.
 
@@ -136,6 +158,40 @@ The burn-down checks the form of a citation. It does not open the directory.
 Run `lute run .lpm/execute@<rev>/tools/checklist-burndown.luau --check ACCEPTANCE.md` for the same check without the wrapper.
 The [general command](../../tools/checklist-burndown.luau) still accepts `[--id=<pattern>] <file>...` for ordinary checklists.
 That form counts status labels without validating evidence. Both forms count `source-pass` separately.
+
+#### Pinning rows to checks that run
+
+A scenario cell is only a name. `Checklist.pins(rows, known, baseline)` checks that each cited name belongs to something that runs.
+Build `known` from registrations, never from a text search: a comment, a string or a design note that contains the name does not count.
+
+```luau
+local Host = require("@execute/tools/lib/checklist-host")
+local process = require("@std/process")
+
+process.exit(Host.pins(".", {
+	ledger = "ACCEPTANCE.md",
+	baseline = "tools/unpinned-rows.txt",
+	registrations = {
+		{ files = "^scenarios/(.+)%.scenario%.luau$", runner = "lute run tools/scenarios.luau" },
+		{ files = "%.verify%.luau$", calls = { ".it(" }, runner = "lute run tools/check.luau" },
+	},
+}, process.args[2] == "--write", "lute run tools/pins.luau"))
+```
+
+| Registration field | What it declares |
+| --- | --- |
+| `files` | A path pattern. Its first capture is the cited name when the entry has neither `calls` nor `names`. |
+| `calls` | [Call prefixes](checks.md#call-scanner) whose first argument is the name, when that argument is one plain quoted string. |
+| `names(file)` | Your own reader for another format. It returns the names that the file defines. |
+| `runner` | The command that evaluates them. Leave it out for a definition that nothing runs. |
+| `reached(path)` | Optional. Return false for a file that the runner skips, for example one missing from its manifest. |
+
+A row cites the names in backticks, or else each single word between commas or semicolons, up to a `new:` marker.
+A `pass` row is refused when it cites no name, a name nothing runs, or a `new:` scenario that is still unbuilt.
+In an ordinary checklist it is also refused when its status cell names a failure or a gap, as in `pass on desktop, phone unmeasured`, or says that it passed in any form other than a leading `pass`.
+Any other row may stay unpinned, but the count of unpinned rows may only fall. The baseline file holds that count, and a missing file means zero.
+`--write` in the example lowers the file after a run with no findings, and never raises it.
+Set `idPattern` in the policy to read an ordinary checklist instead of the five-column ledger.
 
 Lanes that change different rows of one table already merge cleanly under the [row merge driver](checks.md#row-merge-driver).
 Register it and mark the ledger `merge=rows` when concurrent edits are the only concern.

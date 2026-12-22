@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local Peers = require("./lane-peers")
@@ -8,9 +9,10 @@ local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
 local Load = require("./host-load")
 local waitForLane = require("./lane-wait")
-local Lanes = require("../../extensions/luau/lanes")
+local Hygiene = require("../../extensions/luau/lane-hygiene")
 local Objectives = require("./lane-objectives")
 local Reports = require("./lane-reports")
+local Scoped = require("../../extensions/luau/scoped-checks")
 local PackageSkills = require("./package-skills")
 local task = require("@std/task")
 
@@ -39,6 +41,9 @@ export type Policy = {
 	lightSlots: (() -> number)?,
 	helperSlots: ((stateDirectory: string) -> number?)?,
 	reportedIdleSeconds: number?,
+	reportedIdleChildren: { string }?,
+	landingPause: LandingPause?,
+	pruneContinuations: ("landed" | "missing")?,
 	unreadSeconds: number?,
 	unresolvedSeconds: number?,
 	landingFirst: boolean?,
@@ -63,6 +68,7 @@ export type Policy = {
 	maxWaitingLandings: number?,
 	relane: { landing: string, hold: string }?,
 }
+export type LandingPause = { keep: number, spare: { string }? }
 export type Caps = { minimum: number, maximum: number, open: number? }
 export type Idle = { id: string, message: string }
 export type ResourceProcess = { pid: number, age: number, path: string? }
@@ -123,8 +129,10 @@ type Brief = {
 	model: string,
 	effort: string?,
 }
+export type Status = "running" | "reported" | "exited without a report" | "over the cap"
+export type Observation = { startedAt: number, reported: boolean, alive: boolean }
 type Run = {
-	lane: Lanes.Run,
+	lane: { name: string, startedAt: number, report: string, pid: number?, status: Status },
 	resource: boolean,
 	cap: number,
 	identity: string?,
@@ -140,9 +148,10 @@ export type Deps = {
 	bootTime: (() -> number?)?,
 	land: LandQueue.Land,
 	now: () -> number,
-	hygiene: (Lanes.Hygiene, (string) -> boolean, (string) -> ()) -> (),
+	hygiene: (Hygiene.Config, (string) -> boolean, (string) -> ()) -> (),
 	identity: (number) -> string?,
 	cpuTime: ((number) -> string?)?,
+	tree: ((number) -> { LaneProcess.Entry })?,
 	idle: (() -> { Idle })?,
 	helpers: (trees: string) -> { [string]: boolean },
 	primary: NativeHarness,
@@ -166,6 +175,18 @@ export type Deps = {
 	stacked: ((repo: string, branch: string, trunk: string, prefix: string) -> { string })?,
 	branchCreated: ((repo: string, branch: string) -> number?)?,
 }
+
+function Queue.classify(lane: Observation, now: number, capSeconds: number): Status
+	assert(capSeconds > 0 and capSeconds < math.huge, "expected a positive time cap in seconds")
+	if lane.reported then
+		return "reported"
+	elseif not lane.alive then
+		return "exited without a report"
+	elseif now - lane.startedAt >= capSeconds then
+		return "over the cap"
+	end
+	return "running"
+end
 
 local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
 	local rule = policy.premise
@@ -587,13 +608,30 @@ local function launch(
 	}
 end
 
-local function reapReported(root: string, run: Run, limit: number, deps: Deps)
+local function idleSample(policy: Policy, pid: number, deps: Deps): (string?, { LaneProcess.Entry })
+	if deps.cpuTime then
+		return deps.cpuTime(pid), {}
+	end
+	local entries = if deps.tree then deps.tree(pid) else {}
+	local allowed = policy.reportedIdleChildren
+	local used: { string } = {}
+	for _, entry in entries do
+		if allowed and entry.pid ~= pid and not Scoped.matches(entry.command, allowed) then
+			return nil, {}
+		end
+		table.insert(used, entry.pid .. "=" .. entry.cpu)
+	end
+	table.sort(used)
+	return if #used > 0 then table.concat(used, " ") else nil, entries
+end
+
+local function reapReported(policy: Policy, root: string, run: Run, limit: number, deps: Deps)
 	local pid, identity = run.lane.pid, run.identity
-	if not pid or not identity or not deps.cpuTime or not deps.signal then
+	if not pid or not identity or not deps.signal or not (deps.cpuTime or deps.tree) then
 		return
 	end
 	local file = root .. "/reports/" .. run.lane.name .. ".cpu"
-	local cpu = deps.cpuTime(pid)
+	local cpu, entries = idleSample(policy, pid, deps)
 	local last, sample = (Files.readFile(file) or ""):match("^(%d+)\n(.*)$")
 	local now = deps.now()
 	local key = if cpu then table.concat({ tostring(pid), identity, tostring(run.lane.startedAt), cpu }, "\t") else nil
@@ -601,19 +639,236 @@ local function reapReported(root: string, run: Run, limit: number, deps: Deps)
 		if last then
 			fs.remove(file)
 		end
+		return
 	elseif key ~= sample or now < (tonumber(last) or now) then
 		Files.writeFile(file, tostring(now) .. "\n" .. key)
-	elseif now - assert(tonumber(last)) >= limit and deps.identity(pid) == identity and deps.signal(pid, "TERM") then
-		deps.print(
-			("ENDING %s: reported helper PID %d used no CPU for %ds"):format(
-				run.lane.name,
-				pid,
-				now - assert(tonumber(last))
-			)
-		)
-		if deps.identity(pid) == identity then
-			terminate({ { pid = pid, identity = identity } }, deps)
+		return
+	elseif now - assert(tonumber(last)) < limit then
+		return
+	end
+	local closing: { Closing } = {}
+	for _, entry in entries do
+		if entry.pid ~= pid then
+			table.insert(closing, { pid = entry.pid, identity = deps.identity(entry.pid) })
 		end
+	end
+	if deps.identity(pid) ~= identity or not deps.signal(pid, "TERM") then
+		return
+	end
+	deps.print(
+		("ENDING %s: reported helper PID %d%s used no CPU for %ds"):format(
+			run.lane.name,
+			pid,
+			if #closing > 0 then (" and its %d child processes"):format(#closing) else "",
+			now - assert(tonumber(last))
+		)
+	)
+	table.insert(closing, 1, { pid = pid, identity = identity })
+	for _, entry in closing do
+		if entry.identity and deps.identity(entry.pid) == entry.identity then
+			terminate(closing, deps)
+			return
+		end
+	end
+end
+
+local function pruneContinuations(policy: Policy, trees: string, root: string, runs: { Run }, deps: Deps)
+	local rule = policy.pruneContinuations
+	if not rule or not fs.exists(trees) then
+		return
+	end
+	local latest: { [string]: Run } = {}
+	for _, run in runs do
+		latest[run.lane.name] = run
+	end
+	local settled = LandQueue.enqueuedOrLanded(root .. "/land-queue")
+	local notices: { string } = {}
+	for name, run in latest do
+		local pid = run.lane.pid
+		if
+			not run.requested
+			or fs.exists(trees .. "/" .. name)
+			or (pid and run.identity and deps.identity(pid) == run.identity)
+		then
+			continue
+		end
+		local reason: string? = nil
+		local successor = name
+		for _ = 0, 8 do
+			if settled[successor] == "landed" then
+				reason = (if successor == name then "it" else successor) .. " landed"
+				break
+			end
+			successor = Queue.relaneName(successor)
+		end
+		if not reason and rule == "missing" and not fs.exists(root .. "/queue/" .. name .. ".txt") then
+			reason = "its brief is gone too"
+		end
+		if reason then
+			run.requested = nil
+			table.insert(notices, ("PRUNED %s continuation: it has no worktree and %s"):format(name, reason))
+		end
+	end
+	if #notices == 0 then
+		return
+	end
+	saveRuns(root, runs)
+	table.sort(notices)
+	for _, line in notices do
+		deps.print(line)
+	end
+end
+
+type Pause = { lane: string, pid: number, identity: string }
+
+local function readPauses(root: string): { Pause }
+	local pauses: { Pause } = {}
+	for line in (Files.readFile(root .. "/landing-pauses") or ""):gmatch("[^\n]+") do
+		local lane, pid, identity = line:match("^([^\t]+)\t(%d+)\t(.+)$")
+		assert(lane and pid and identity, "invalid landing pause: " .. line)
+		table.insert(pauses, { lane = lane, pid = LaneProcess.parsePid(pid), identity = identity })
+	end
+	return pauses
+end
+
+local function savePauses(root: string, pauses: { Pause })
+	local file = root .. "/landing-pauses"
+	local lines: { string } = {}
+	for _, pause in pauses do
+		table.insert(lines, ("%s\t%d\t%s\n"):format(pause.lane, pause.pid, pause.identity))
+	end
+	if #lines > 0 then
+		Files.writeFile(file, table.concat(lines))
+	elseif fs.exists(file) then
+		fs.remove(file)
+	end
+end
+
+local function yielding(
+	policy: Policy,
+	root: string,
+	rule: LandingPause,
+	deps: Deps
+): { { lane: string, entry: LaneProcess.Entry } }
+	local tree = assert(deps.tree, "supply a tree function to pause helpers during a landing")
+	local runs = readRuns(root, policy.legacyHarness or deps.primary.engine)
+	local latest: { [string]: Run } = {}
+	for _, run in runs do
+		latest[run.lane.name] = run
+	end
+	local found: { { lane: string, entry: LaneProcess.Entry } } = {}
+	local working = 0
+	for _, run in runs do
+		local pid, report = run.lane.pid, run.lane.report
+		if
+			latest[run.lane.name] ~= run
+			or not pid
+			or not run.identity
+			or (LaneProcess.reported(report) and fs.metadata(report).size > 0)
+			or deps.identity(pid) ~= run.identity
+		then
+			continue
+		end
+		working += 1
+		if working <= rule.keep then
+			continue
+		end
+		local spared: { [number]: boolean } = {}
+		local entries = tree(pid)
+		for _, entry in entries do
+			if entry.pid == process.pid() then
+				entries = {}
+				break
+			end
+		end
+		for _, entry in entries do
+			if
+				spared[entry.parent]
+				or (entry.pid ~= pid and rule.spare ~= nil and Scoped.matches(entry.command, rule.spare))
+			then
+				spared[entry.pid] = true
+			else
+				table.insert(found, { lane = run.lane.name, entry = entry })
+			end
+		end
+	end
+	return found
+end
+
+local function yieldToLanding(policy: Policy, root: string, deps: Deps)
+	local rule = policy.landingPause
+	local held = readPauses(root)
+	if not rule and #held == 0 then
+		return
+	end
+	local signal = assert(deps.signal, "supply a signal function to pause helpers during a landing")
+	local sample = if deps.load then deps.load() else nil
+	local landing = LandQueue.inspect(root .. "/land-queue", deps.identity).alive
+	local wanted = if rule and landing and Load.high(sample) then yielding(policy, root, rule, deps) else {}
+	local wants: { [number]: boolean } = {}
+	for _, item in wanted do
+		wants[item.entry.pid] = true
+	end
+	local kept: { Pause } = {}
+	local owned: { [number]: boolean } = {}
+	local resumed: { [string]: boolean } = {}
+	for index = #held, 1, -1 do
+		local pause = held[index]
+		if deps.identity(pause.pid) ~= pause.identity then
+			continue
+		elseif wants[pause.pid] or not signal(pause.pid, "CONT") then
+			table.insert(kept, 1, pause)
+			owned[pause.pid] = true
+			if not wants[pause.pid] then
+				deps.print(("HELD %s: could not resume PID %d; the next tick retries"):format(pause.lane, pause.pid))
+			end
+		else
+			resumed[pause.lane] = true
+		end
+	end
+	local stopping: { Pause } = {}
+	local paused: { [string]: number } = {}
+	for _, item in wanted do
+		local pid = item.entry.pid
+		if item.entry.stopped then
+			continue
+		end
+		local identity = deps.identity(pid)
+		if identity then
+			local pause: Pause = { lane = item.lane, pid = pid, identity = identity }
+			table.insert(stopping, pause)
+			if not owned[pid] then
+				table.insert(kept, pause)
+			end
+		end
+	end
+	savePauses(root, kept)
+	for _, pause in stopping do
+		if deps.identity(pause.pid) == pause.identity and signal(pause.pid, "STOP") then
+			paused[pause.lane] = (paused[pause.lane] or 0) + 1
+		end
+	end
+	local lines: { string } = {}
+	for lane, count in paused do
+		table.insert(
+			lines,
+			("PAUSED %s: landing running, %s; %d processes stopped"):format(lane, Load.describe(sample), count)
+		)
+	end
+	for lane in resumed do
+		if not paused[lane] then
+			table.insert(
+				lines,
+				("RESUMED %s: %s"):format(
+					lane,
+					if landing and rule then Load.describe(sample) else "no landing is running"
+				)
+			)
+		end
+	end
+	table.sort(lines)
+	for _, line in lines do
+		deps.print(line)
 	end
 end
 
@@ -783,6 +1038,7 @@ local function cycle(
 	end
 	if tick then
 		resumeClaims(policy, repo, trees, root, runs, anchors, deps)
+		pruneContinuations(policy, trees, root, runs, deps)
 	end
 	local latest: { [string]: Run } = {}
 	local deadlines: { [string]: number } = {}
@@ -840,13 +1096,13 @@ local function cycle(
 		local incomplete = lastMessage ~= nil
 			and hasReport
 			and Reports.summaryProblem(Files.readFile(lane.report)) ~= nil
-		local status = Lanes.classify({
+		local status = Queue.classify({
 			startedAt = deadlines[lane.name] - run.cap,
 			alive = alive,
 			reported = hasReport and not incomplete,
 		}, now, run.cap)
 		if tick and alive and lane.pid and status == "reported" and policy.reportedIdleSeconds then
-			reapReported(root, run, policy.reportedIdleSeconds, deps)
+			reapReported(policy, root, run, policy.reportedIdleSeconds, deps)
 			alive = deps.identity(lane.pid) == run.identity
 		end
 		if
@@ -1122,6 +1378,13 @@ local function cycle(
 		elseif reason and #pending > 0 then
 			table.insert(listing, waitingLine(deps.primary, reason, {}))
 		end
+		local paused: { [string]: number } = {}
+		for _, pause in readPauses(root) do
+			paused[pause.lane] = (paused[pause.lane] or 0) + 1
+		end
+		for name, count in paused do
+			table.insert(listing, ("%s\tpaused for a landing\t%d stopped"):format(name, count))
+		end
 		if fs.exists(root .. "/next") then
 			for _, entry in fs.listDirectory(root .. "/next") do
 				local lane = entry.name:match("^(.*)%.txt$")
@@ -1164,7 +1427,10 @@ local function cycle(
 		not helperSlots or (helperSlots >= 0 and helperSlots % 1 == 0),
 		"expected a nonnegative whole number of helper slots"
 	)
-	local helpersRemaining = helperSlots or math.huge
+	local rule = policy.landingPause
+	local yields = rule ~= nil and not solo and LandQueue.inspect(root .. "/land-queue", deps.identity).alive
+	local helperLimit = math.min(helperSlots or math.huge, if rule and yields then rule.keep else math.huge)
+	local helpersRemaining = helperLimit
 	for _, active in known do
 		if active then
 			helpersRemaining -= 1
@@ -1174,12 +1440,18 @@ local function cycle(
 		if helpersRemaining > 0 then
 			return false
 		end
-		deps.print(("HELD %s: total helper cap (%d) reached"):format(name, assert(helperSlots)))
+		deps.print(
+			("HELD %s: total helper cap (%d) reached%s"):format(
+				name,
+				helperLimit,
+				if helperLimit == helperSlots then "" else " while a landing runs"
+			)
+		)
 		return true
 	end
 	local slots = policy.slots()
 	local reserved = 0
-	local rule = policy.memory
+	local memory = policy.memory
 	local open: { [string]: boolean } = {}
 	local owners: { [string]: string } = {}
 	if deps.resourceInventory then
@@ -1189,7 +1461,7 @@ local function cycle(
 	local function demand(file: string): (number, number, { string })
 		local body = Files.readFile(file) or ""
 		local keys = if policy.resourceKeys then policy.resourceKeys(body) else {}
-		local units = if rule and rule.units then rule.units(body) else 1
+		local units = if memory and memory.units then memory.units(body) else 1
 		local warm = 0
 		for _, key in keys do
 			if open[key] then
@@ -1230,7 +1502,7 @@ local function cycle(
 	end
 	local interval = policy.startInterval or (if policy.landingFirst == false then 0 else 60)
 	local last = tonumber(Files.readFile(root .. "/last-start") or "") or -math.huge
-	local busy = if #pending > 0 and not solo then pressure(policy, repo, root, deps) else nil
+	local busy: string? = if #pending > 0 and not solo then pressure(policy, repo, root, deps) else nil
 	for _, brief in pending do
 		local name = brief.name
 		if
@@ -1246,7 +1518,7 @@ local function cycle(
 			continue
 		end
 		if busy or (not solo and now - last < interval) then
-			deps.print("HELD " .. name .. ": " .. (busy or "helper start interval"))
+			deps.print(("HELD %s: %s"):format(name, busy or "helper start interval"))
 			continue
 		end
 		if holdForHelpers(name) then
@@ -1280,21 +1552,21 @@ local function cycle(
 			deps.print("HELD " .. brief.name .. ": " .. slotHolders(resourceHolders))
 			continue
 		end
-		if rule then
+		if memory then
 			local sample = if deps.memory then deps.memory() else nil
-			local required = math.max(1, reserved + cost - warm) * rule.minimumBytes
+			local required = math.max(1, reserved + cost - warm) * memory.minimumBytes
 			local refusal: string? = nil
 			if not sample then
 				refusal = "host memory unknown"
 			elseif sample.hold then
 				refusal = sample.hold
-			elseif sample.swapFraction > rule.maximumSwap then
-				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, rule.maximumSwap * 100)
+			elseif sample.swapFraction > memory.maximumSwap then
+				refusal = ("swap %.1f%% exceeds %.1f%%"):format(sample.swapFraction * 100, memory.maximumSwap * 100)
 			elseif sample.availableBytes < required then
 				refusal = ("available memory %.0f bytes below %.0f required"):format(sample.availableBytes, required)
 			end
 			if refusal then
-				deps.print("HELD " .. brief.name .. ": " .. refusal)
+				deps.print(("HELD %s: %s"):format(brief.name, refusal))
 				continue
 			end
 		end
@@ -1785,6 +2057,16 @@ function Queue.run(
 	local caps = policy.caps
 	assert(not policy.reportedIdleSeconds or policy.reportedIdleSeconds > 0, "expected positive reported idle interval")
 	assert(
+		not policy.landingPause or (policy.landingPause.keep >= 0 and policy.landingPause.keep % 1 == 0),
+		"expected a nonnegative whole number of helpers to keep during a landing"
+	)
+	assert(
+		policy.pruneContinuations == nil
+			or policy.pruneContinuations == "landed"
+			or policy.pruneContinuations == "missing",
+		"expected pruneContinuations to be landed or missing"
+	)
+	assert(
 		caps.minimum >= 60 and caps.minimum <= caps.maximum and caps.maximum < math.huge,
 		"expected lane cap bounds of at least one minute"
 	)
@@ -1946,12 +2228,19 @@ function Queue.run(
 			deps.print(relane(policy, repo, trees, root, assert(target, USAGE), deps))
 			return
 		end
-		drainLandings(if policy.restack
-			then function(lane: string, reason: string?)
-				restackAfterConflict(policy, repo, trees, root, lane, deps, reason)
-			end
-			else nil)
-		cycle(policy, repo, trees, root, action, deps)
+		local ticked, failure = pcall(function()
+			drainLandings(if policy.restack
+				then function(lane: string, reason: string?)
+					restackAfterConflict(policy, repo, trees, root, lane, deps, reason)
+				end
+				else nil)
+			cycle(policy, repo, trees, root, action, deps)
+		end)
+		local yielded, refusal = pcall(yieldToLanding, policy, root, deps)
+		assert(yielded or ticked, tostring(failure) .. "\n" .. tostring(refusal))
+		if not ticked or not yielded then
+			error(if ticked then tostring(refusal) else tostring(failure), 0)
+		end
 	end)
 	local starting = Files.readFile(lock .. "/starting")
 	if starting then
@@ -2001,7 +2290,7 @@ function Queue.host(config: HostConfig): Deps
 		load = Load.probe(capture),
 		bootTime = function()
 			local result = capture({ "sysctl", "-n", "kern.boottime" })
-			return if result.ok then tonumber(result.stdout:match("sec = (%d+)") or "") else nil
+			return if Command.passed(result) then tonumber(result.stdout:match("sec = (%d+)") or "") else nil
 		end,
 		primary = config.primary,
 		secondary = config.secondary,
@@ -2012,10 +2301,10 @@ function Queue.host(config: HostConfig): Deps
 		resources = config.resources,
 		realpath = function(directory)
 			local result = capture({ "realpath", directory })
-			return if result.ok then (result.stdout:gsub("\n$", "")) else nil
+			return if Command.passed(result) then (result.stdout:gsub("\n$", "")) else nil
 		end,
 		signal = function(pid, signal)
-			return capture({ "kill", "-" .. signal, tostring(pid) }).ok
+			return Command.passed(capture({ "kill", "-" .. signal, tostring(pid) }))
 		end,
 		wait = function(seconds)
 			task.wait(seconds)
@@ -2030,22 +2319,22 @@ function Queue.host(config: HostConfig): Deps
 		end,
 		behind = function(repo, revision, trunk)
 			local onTrunk = capture({ "git", "merge-base", "--is-ancestor", revision, trunk }, { cwd = repo })
-			if not onTrunk.ok then
+			if not Command.passed(onTrunk) then
 				return nil
 			end
 			local count = capture({ "git", "rev-list", "--count", revision .. ".." .. trunk }, { cwd = repo })
-			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
 		end,
 		ahead = function(repo, branch, trunk)
 			local count = capture(
 				{ "git", "rev-list", "--count", trunk .. "..refs/heads/" .. branch, "--" },
 				{ cwd = repo }
 			)
-			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
 		end,
 		revision = function(repo, ref)
 			local result = capture({ "git", "rev-parse", "--verify", "--quiet", ref .. "^{commit}" }, { cwd = repo })
-			return if result.ok then result.stdout:match("^(%x+)%s*$") else nil
+			return if Command.passed(result) then result.stdout:match("^(%x+)%s*$") else nil
 		end,
 		stacked = function(repo, branch, trunk, prefix)
 			local listed = capture(
@@ -2053,11 +2342,13 @@ function Queue.host(config: HostConfig): Deps
 				{ cwd = repo }
 			)
 			local found: { string } = {}
-			if not listed.ok then
+			if not Command.passed(listed) then
 				return found
 			end
 			local function contains(ancestor: string, descendant: string): boolean
-				return capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo }).ok
+				return Command.passed(
+					capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo })
+				)
 			end
 			local own = "refs/heads/" .. branch
 			for ref in listed.stdout:gmatch("[^\n]+") do
@@ -2072,9 +2363,8 @@ function Queue.host(config: HostConfig): Deps
 		now = function()
 			return os.time()
 		end,
-		cpuTime = function(pid)
-			local result = capture({ "ps", "-p", tostring(pid), "-o", "time=" })
-			return if result.ok then result.stdout:match("^%s*([%d:.%-]+)%s*$") else nil
+		tree = function(pid)
+			return LaneProcess.processes(pid, capture)
 		end,
 		identity = function(pid)
 			return (Files.processState(pid))
@@ -2085,7 +2375,7 @@ function Queue.host(config: HostConfig): Deps
 		print = print,
 		run = function(argv, cwd)
 			local result = capture(argv, { cwd = cwd, timeout = 900 })
-			assert(result.ok, argv[1] .. ": " .. result.stderr)
+			assert(Command.passed(result), argv[1] .. ": " .. result.stderr)
 			return result.stdout
 		end,
 		land = function(repo, entries, output)
@@ -2116,7 +2406,7 @@ done
 				table.insert(argv, entry.reason or "")
 			end
 			local result = capture(argv, { cwd = repo })
-			assert(result.ok, result.stderr)
+			assert(Command.passed(result), result.stderr)
 			return LaneProcess.parsePid(result.stdout:match("^%s*(%d+)%s*$") or "")
 		end,
 	}

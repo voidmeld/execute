@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rokit
@@ -31,13 +31,14 @@ jobs:
           rokit authenticate github --token "$GH_TOKEN" --skip-verify
           trap 'rokit authenticate github --remove' EXIT
           rokit install --no-trust-check
-      - name: Install SDK types
-        run: lute setup
+          rokit authenticate github --remove
+          trap - EXIT
       - name: Compare the pins with the latest releases
         run: |
-          if ! lute run tools/check-ecosystem-pins.luau > "$RUNNER_TEMP/pins.txt"; then
-            { echo "### Ecosystem pins are behind"; echo; echo '```'; cat "$RUNNER_TEMP/pins.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/pins.txt"
-            exit 1
-          fi
+          status=0
+          lute run tools/check-ecosystem-pins.luau > "$RUNNER_TEMP/pins.txt" 2>&1 || status=$?
           cat "$RUNNER_TEMP/pins.txt"
+          if test "$status" -ne 0; then
+            { echo "### Ecosystem pins need attention"; echo; echo '```'; cat "$RUNNER_TEMP/pins.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"

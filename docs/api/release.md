@@ -19,9 +19,28 @@ Run each stage in a child process with `promotion.supervise(command, supervision
 The child writes heartbeats to `beatPath` with `encodeBeat({ pid, at, phase, budget })`, naming the process
 tree that owns the current phase and how long that phase may stay silent. The supervisor kills that tree
 through `killTree` once the phase stays silent past its budget and returns the child's result with the
-stall reason, so the caller can print where to resume. Creating `stopPath`, `SIGINT` or, when `terminate`
+stall reason, so the caller can print where to resume. A stage that it found silent never returns exit code 0. Creating `stopPath`, `SIGINT` or, when `terminate`
 is set, `SIGTERM` calls `interrupted(code)` and exits with 143 or 130 while the child keeps running for
 reconciliation.
+
+A heartbeat names a process only once the stage writes one. Set `pidPath` to a scratch file, and the supervisor starts
+the command through `/bin/sh`, which records the stage's own process ID there. A stall then ends the stage's
+whole tree as well as the phase's, even when the stage never wrote a heartbeat. Use
+[`LaneProcess.killTree`](modules.md#toolsliblane-processluau) as `killTree` on a POSIX host. A failed kill is tried again
+every two seconds. These options are off by default:
+
+| Option | What it adds |
+| --- | --- |
+| `pidPath` | A scratch file for the stage's process ID, so any command can be ended. |
+| `parentAlive()` | Asked every two seconds. `false` ends the trees and returns `parent_lost` as the reason, so no stage outlives the process that wanted it. `nil` or an error means unknown and changes nothing. |
+| `onStall(pid)` | Runs once before a silent tree is killed, for example to save process samples. It gets the stage's process ID when `pidPath` is set and the phase's otherwise. It has 60 seconds, and an error in it does not stop the kill. |
+| `capture` | Returns the child's output in the result, up to the point it ended, instead of passing it through. The output goes to files beside `beatPath` meanwhile, so a process that outlives the stage cannot delay the result. |
+
+Limit one call with `bounded(call, seconds, log)`. It returns the call's value, `nil` and the error text, or `nil` and
+`bounded_timed_out:<seconds>s`. It cancels a call that is still waiting at the limit, so its later steps never run.
+A request already sent may still complete, so read the destination back after a timed-out write. A child process the
+call started keeps running; give that command its own timeout. `log` gets a line every 30 seconds while it waits.
+A call that never yields, such as a busy loop, cannot be interrupted.
 
 The module also covers smaller parts of a promotion. `boundedRead` retries a file read that returns
 nothing within `stallSeconds`. `parallel` runs commands together and keeps a runner that throws as exit
@@ -44,6 +63,26 @@ version for a person; if not, the upload never landed and may be retried.
 
 Retain successful releases with [journal retention](#journal-retention) and
 read automated release checks with [release verdicts](#release-verdicts).
+
+## Release candidates
+
+A release should upload the files that were checked. `release-candidate` freezes a checkout and reports the first thing that moved.
+Give the candidate to a [place transaction](roblox.md#publish-several-places-as-one-transaction), which checks it once and then uploads only the bytes that it retained.
+
+```luau
+local ReleaseCandidate = require("@execute/tools/lib/release-candidate")
+local reader = ReleaseCandidate.reader(checkout, process.run, digestFile)
+local candidate, problem = ReleaseCandidate.freeze(reader, { "build/lobby.rbxl" })
+```
+
+| Function | What it does |
+| --- | --- |
+| `ReleaseCandidate.reader(root, run, digest) -> Reader` | Reads the checkout at `root` with Git. `digest(path)` returns the digest of a file, or nil when it is missing. |
+| `ReleaseCandidate.freeze(reader, paths) -> (Candidate?, string?)` | Returns the commit and the digest of each path, or nil and a reason. List ignored files that the release uses, such as built places. Git covers the rest. |
+| `ReleaseCandidate.problem(candidate, reader) -> string?` | Returns nil while the checkout still matches, or the first of the reasons below. |
+
+The reasons are `candidate_checkout_unreadable`, `candidate_commit_changed:<commit>`, `candidate_checkout_dirty`, `candidate_file_missing:<path>` and `candidate_file_changed:<path>`.
+A checkout is dirty when Git lists any change or untracked file, or when a file is marked `assume-unchanged` or `skip-worktree`, which hides its changes. `ReleaseCandidate.Candidate` is `{ commit, files }`, `ReleaseCandidate.Reader` is `{ commit, clean, digest }`, and `ReleaseCandidate.Run` has the type of `process.run`.
 
 ## Journal retention
 
@@ -195,15 +234,16 @@ In the Execute source checkout, see `tools/phase-timing.verify.luau` for the exe
 
 ## Ship example
 
-Two runnable examples compose these parts with in-memory fakes, so they publish nothing and leave no files.
+Two runnable examples compose these parts with fakes, so they publish nothing and leave no files.
 From an Execute checkout, run `lute run examples/ship.luau` or `lute run examples/release-single-place.luau`.
 
 The [ship example](../../examples/ship.luau) writes a plan, then times build, checks and scenario proof and
 records each as a gate. `Promotion.sequence` then moves the commit through two
 [publish targets](roblox.md#publish-targets), publishing and [smoke testing](roblox.md#post-publish-smoke)
-each one in its stage. Its `admit` returns the plan's problem or an earlier target's smoke refusal. It also
-builds the `Promotion.Supervision` table a real stage would pass to `Promotion.supervise`, without starting a
-child process. The example is a pattern to adapt, and the adopter still owns commands, thresholds and authority.
+each one in its stage. Its `admit` returns the plan's problem or an earlier target's smoke refusal.
+Each stage runs under `Promotion.supervise` as a real child process: the same file with a `stage` argument, which writes
+its heartbeat, publishes through a fake host and records the journal that the parent then reads.
+The example is a pattern to adapt, and the adopter still owns commands, thresholds and authority.
 
 The [single-place example](../../examples/release-single-place.luau) follows one place from plan to proof.
 It writes the plan and the pending record, calls `PlacePublication.run`, records the outcome in the journal and

@@ -11,7 +11,6 @@ local Queue = require("./lib/land-queue")
 local Conflicts = require("./lib/land-conflicts")
 local Peers = require("./lib/lane-peers")
 local LandHost = require("./lib/land-host")
-local Lanes = require("../extensions/luau/lanes")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
@@ -713,7 +712,7 @@ return function(suite: Verify.Harness)
 		end)
 		test.it("summarizes a failed release log through the host policy", function()
 			Temporary.run(Temporary.root(), "release-summary", function(dir)
-				local config: Lanes.Landing = {
+				local config: Landing.Config = {
 					repo = dir .. "/repo",
 					worktree = dir .. "/lane",
 					branch = "work/lane",
@@ -722,7 +721,6 @@ return function(suite: Verify.Harness)
 					setup = { "true" },
 					check = { "true" },
 					release = { "publish", "reason" },
-					otherPids = {},
 				}
 				local function host(summary: string?): Peers.Commands
 					return LandHost.new(
@@ -825,7 +823,6 @@ return function(suite: Verify.Harness)
 							release = if reason
 								then { "/bin/sh", "-c", 'test "$0" != Refused && echo "$0" >>../released', reason }
 								else { "git", "merge", "--ff-only" },
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -903,6 +900,100 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
+		test.it(
+			"pushes nothing when setup or the check changes the lane, the check is killed or a push fails",
+			function()
+				Temporary.run(Temporary.root(), "landing-refusals", function(home)
+					local function git(cwd: string, ...: string): string
+						local result = process.run({ "git", ... }, { cwd = cwd })
+						assert(result.ok, result.stderr)
+						return (result.stdout:gsub("%s+$", ""))
+					end
+					local origin, repo, lane = home .. "/origin.git", home .. "/repo", home .. "/lane"
+					git(home, "init", "-q", "--bare", "-b", "main", origin)
+					git(home, "clone", "-q", origin, repo)
+					git(repo, "config", "user.name", "Fixture")
+					git(repo, "config", "user.email", "fixture@example.invalid")
+					git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+					git(repo, "push", "-q", "origin", "HEAD:main")
+					git(repo, "worktree", "add", "-q", "-b", "work/lane", lane, "main")
+					git(lane, "commit", "-q", "--allow-empty", "-m", "change")
+					local reviewed, trunk = git(lane, "rev-parse", "HEAD"), git(origin, "rev-parse", "main")
+					local setup, check = "true", "true"
+					local policy: Landing.Policy = {
+						config = function()
+							return {
+								repo = repo,
+								worktree = lane,
+								branch = "work/lane",
+								main = "main",
+								remote = "origin",
+								setup = { "/bin/sh", "-c", setup },
+								check = { "/bin/sh", "-c", check },
+								release = { "git", "merge", "--ff-only" },
+							}
+						end,
+						lock = function()
+							return home .. "/land.lock"
+						end,
+						queue = function()
+							return home .. "/queue"
+						end,
+						commands = function()
+							error("unexpected host")
+						end,
+						peers = function()
+							error("unexpected peers")
+						end,
+					}
+					local function land(): Landing.Outcome
+						return Landing.run(policy, home, { { name = "lane" } }, {
+							run = function(argv, cwd)
+								return process.run(argv, { cwd = cwd })
+							end,
+							releaseRunning = function()
+								return false
+							end,
+							waitForPoll = function() end,
+						}, {
+							processes = function()
+								return {}
+							end,
+							pause = function()
+								return nil
+							end,
+						})
+					end
+					local function refused(problem: string)
+						local outcome = land()
+						test.expect(outcome.landed):toEqual({})
+						test.expect(outcome.failed.lane):toContain(problem)
+						test.expect(git(origin, "rev-parse", "main")):toBe(trunk)
+						test.expect(git(lane, "symbolic-ref", "--short", "HEAD")):toBe("work/lane")
+					end
+					setup = "echo stray >stray"
+					refused("worktree has changes")
+					fs.remove(lane .. "/stray")
+					setup, check = "true", "git commit -q --allow-empty -m unchecked"
+					refused("check changed the batch commit")
+					git(lane, "reset", "-q", "--hard", reviewed)
+					check = "kill -KILL $$"
+					refused("ended by signal 9")
+					check = "true"
+					local hooks = home .. "/closed"
+					fs.createDirectory(hooks)
+					fs.writeStringToFile(hooks .. "/pre-receive", "#!/bin/sh\necho closed >&2\nexit 1\n")
+					assert(process.run({ "chmod", "+x", hooks .. "/pre-receive" }).ok)
+					git(origin, "config", "core.hooksPath", hooks)
+					refused("closed")
+					test.expect(git(lane, "rev-parse", "HEAD")):toBe(reviewed)
+					git(origin, "config", "--unset", "core.hooksPath")
+					test.expect(land().landed):toEqual({ "lane" })
+					test.expect(git(origin, "rev-parse", "main")):toBe(reviewed)
+					return true
+				end)
+			end
+		)
 		test.it("keeps the fetched trunk tip when another fetch rewrites FETCH_HEAD mid-batch", function()
 			Temporary.run(Temporary.root(), "landing-fetch-head-race", function(home)
 				local function git(cwd: string, ...: string): string
@@ -973,7 +1064,6 @@ return function(suite: Verify.Harness)
 							setup = { "true" },
 							check = { "true" },
 							release = { "git", "merge", "--ff-only" },
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1070,7 +1160,6 @@ return function(suite: Verify.Harness)
 								setup = { "true" },
 								check = { "true" },
 								release = { "git", "merge", "--ff-only" },
-								otherPids = {},
 							}
 						end,
 						lock = function()
@@ -1186,7 +1275,6 @@ return function(suite: Verify.Harness)
 							setup = { "true" },
 							check = { "true" },
 							release = { "git", "merge", "--ff-only" },
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1302,7 +1390,6 @@ return function(suite: Verify.Harness)
 							setup = { "true" },
 							check = { "true" },
 							release = { "git", "merge", "--ff-only" },
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1498,7 +1585,6 @@ return function(suite: Verify.Harness)
 							remote = "origin",
 							setup = {},
 							check = {},
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1602,7 +1688,6 @@ return function(suite: Verify.Harness)
 							remote = "origin",
 							setup = {},
 							check = {},
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1699,7 +1784,6 @@ return function(suite: Verify.Harness)
 							remote = "origin",
 							setup = {},
 							check = {},
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -1840,7 +1924,6 @@ return function(suite: Verify.Harness)
 								release = if reason
 									then { "ship", "sequence", reason }
 									else { "git", "merge", "--ff-only" },
-								otherPids = {},
 							}
 						end,
 						lock = function()
