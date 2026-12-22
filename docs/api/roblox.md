@@ -169,6 +169,59 @@ local status, reason, fields, version = Publication.run(request, host)
 recordDisposition(status, reason, fields, version)
 ```
 
+## Publish several places as one transaction
+
+Use a place transaction when one release uploads more than one place, or when a crash must never leave you guessing.
+It retains the exact bytes first, then uploads, reads back and records each place in order. Run the same call again after a
+crash or a refusal: it skips every place that its records prove and continues with the rest.
+
+```luau
+local PlaceTransaction = require("@execute/extensions/roblox/place-transaction")
+local transaction = PlaceTransaction.new({ name = "production", directory = "ops/publish" }, store, sha256)
+local problem = transaction.prepare({
+	id = commit, commit = commit, candidate = candidate,
+	places = { { name = "lobby", universeId = "1", placeId = "2", root = true, artifact = bytes } },
+})
+assert(problem == nil, problem)
+local outcome = transaction.run(commit, host)
+assert(outcome.ok, outcome.reason)
+```
+
+| Function | What it does |
+| --- | --- |
+| `PlaceTransaction.new(contract, store, digest)` | Returns the four functions below. `store` is a `ReleaseJournal.Store`, whose `write` must replace a file atomically, as `OpsFiles.writeFile` does. |
+| `prepare(plan) -> string?` | Retains each artifact, makes this the current transaction and records the plan once. Returns nil, or a reason with nothing uploaded. |
+| `run(id, host) -> Outcome` | Uploads what is left from the retained bytes. `versions` holds each known version. On a stop, `reason` and usually `place` say why. |
+| `state(id) -> State` | Reads the journal only. Returns the status of the transaction and of each place. |
+| `retention(place) -> Target` | Returns a target for [journal retention](release.md#journal-retention). Pass `PlaceTransaction.identify` as the policy's `identify`. |
+
+Run one transaction at a time under the release writer's lock. A damaged record throws an error that names its file.
+
+| `State.status` | What is true after a crash |
+| --- | --- |
+| `missing` | The plan was not recorded and nothing was uploaded. Prepare it again. |
+| `prepared` | Every artifact is retained and no upload landed. |
+| `partial` | Some places are published, and no upload is in doubt. |
+| `uncertain` | One place has an upload whose result is not proven. |
+| `uploaded` | Every place is published, but the last check of the checkout has not passed. |
+| `published` | Everything is proven. A repeated run changes nothing. |
+
+Before each upload, the transaction records its intent with the place's `updateTime`. When the result was lost, the next run compares that time.
+A changed time means that the upload landed with an unknown version, and the run stops with `published_unknown_version`.
+Set `unknownVersion = "republish"` in the contract to upload the same bytes again and learn a version. An edit of the place's settings
+also changes the time, so this answer errs on the side of caution.
+An unchanged time means that nothing landed. The run trusts that only after `settleSeconds`, 120 by default, and returns `publish_unsettled:<seconds>s` before then, because a slow upload can still arrive.
+
+A newer transaction takes over from an unfinished one. It first settles each place that the older one left in doubt, so old bytes cannot arrive after new ones.
+The older one then answers `transaction_superseded:<id>`. To publish an earlier commit again, prepare it under a new `id`.
+
+`PlaceTransaction.Contract` is `{ name, directory, settleSeconds?, unknownVersion? }`. `PlaceTransaction.Plan` is `{ id, commit, places, candidate? }`. Each `PlaceTransaction.Place` is `{ name, universeId, placeId, root, artifact }`.
+`PlaceTransaction.Host` supplies `key(place)`, `now()` in epoch seconds, an optional `log`, `place` as the host of [one publication](#issue-one-journaled-place-publication), and `checkout` when the plan has a [release candidate](release.md#release-candidates).
+`PlaceTransaction.Outcome` is `{ ok, reason, place?, versions }`. `PlaceTransaction.State` is `{ status, current, places }`, and each `PlaceTransaction.PlaceState` is `{ name, status, attempt, version? }`.
+`PlaceTransaction.Status` and `PlaceTransaction.PlaceStatus` name the two status sets.
+
+In the Execute source checkout, `extensions/roblox/place-transaction.verify.luau` stops a release before and after every write and upload, and then finishes it.
+
 ## Read retained place receipts
 
 Use the receipt decoder before resuming a publication. It checks the destination, disposition and the evidence fields required at that stage. Supply a validator for the source, artifact and operator bindings in your receipt format. The validator can allow additional fields for a specific disposition.

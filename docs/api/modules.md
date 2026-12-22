@@ -19,8 +19,10 @@ These packaged modules have a full entry for every export on their topical page 
 | `extensions/luau/source-scan.luau` | `SourceScan` | [Source scan](checks.md#source-scan) |
 | `extensions/luau/worker-setup.luau` | `WorkerSetup` | [Worker setup](lanes.md#worker-setup) |
 | `extensions/roblox/open-cloud.luau` | `OpenCloud` | [Open Cloud](roblox.md#open-cloud) |
+| `extensions/roblox/place-transaction.luau` | `PlaceTransaction` | [Place transactions](roblox.md#publish-several-places-as-one-transaction) |
 | `extensions/roblox/publish-targets.luau` | `PublishTargets` | [Publish targets](roblox.md#publish-targets) |
 | `extensions/roblox/publish-smoke.luau` | `PublishSmoke` | [Post-publish smoke](roblox.md#post-publish-smoke) |
+| `tools/lib/release-candidate.luau` | `ReleaseCandidate` | [Release candidates](release.md#release-candidates) |
 | `tools/lib/release-plan.luau` | `ReleasePlan` | [Release plan](release.md#release-plan) |
 | `tools/lib/phase-timing.luau` | `PhaseTiming` | [Phase timing](release.md#phase-timing) |
 
@@ -33,7 +35,7 @@ A product normally calls a small set of entry points and lets them call the rest
 | Product kit | `ProductScaffold.plan`, `ProductLint.audit`, `ProductSeat.sources`, `ChecklistHost.burndown` and `ChecklistHost.features` |
 | Lanes | `LaneOperations.run` with `LaneOperations.host` |
 | Landing | `Landing.command`, with `LandHost.new` to build its command host |
-| Release | `Promotion.sequence`, `Promotion.supervise`, `ReleaseJournal.record` and `OpsRetention.run` |
+| Release | `PlaceTransaction.new`, `Promotion.sequence`, `Promotion.supervise`, `ReleaseJournal.record` and `OpsRetention.run` |
 | Operator | `OperatorBrief.compose` fed by `ProductSeat.sources` |
 | Checks | `Runner.check` and the function `CheckResult(name, findings)` |
 

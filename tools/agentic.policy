@@ -125,6 +125,10 @@ target tools/repin.luau
 target tools/lib/repin.luau
 target tools/repin.verify.luau
 target tools/lib/release-plan.luau
+target tools/lib/release-candidate.luau
+target tools/release-candidate.lute.verify.luau
+target extensions/roblox/place-transaction.luau
+target extensions/roblox/place-transaction.verify.luau
 target tools/lib/phase-timing.luau
 target examples/ship.luau
 target examples/release-single-place.luau

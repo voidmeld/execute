@@ -13,6 +13,7 @@ Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
   - Through v0.45.0, a setup, group or precheck command that reached its time limit also counted as a pass.
   - Reusable pass records written before this release are ignored, because a killed check could write one. Each cached check runs once more.
   - [Find past landings it let through](docs/UPGRADING.md#find-landings-that-passed-by-mistake).
+- `extensions/roblox/place-transaction.luau` publishes several places as one transaction that can resume after a crash at any point. `state` says what is proven, and a repeated run uploads only what is left. `tools/lib/release-candidate.luau` freezes the checkout that the transaction verifies before the first upload and after the last.
 - `Promotion.bounded(call, seconds, log?)` limits any call that waits and cancels it at the limit. `Promotion.supervise` can record the stage's own process ID (`pidPath`), end the stage when its parent is gone (`parentAlive`), run a callback before it kills a silent tree (`onStall`) and return the child's output (`capture`).
 - `LaneProcess.tree`, `processes` and `killTree` read and end a whole process tree, and `tools/lib/exit-code.luau` reads a command result the way a shell does.
 - `land-evidence` accepts `interfaceExclude`, for paths that are not interface changes, and `waivers`, which says which waivers a project accepts, on which paths, for which lanes, and whether a text-only waiver must change quoted text alone.
