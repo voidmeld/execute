@@ -4,6 +4,13 @@ local Reports = require("./lane-reports")
 
 local Evidence = {}
 
+export type Waiver = "tooling-only" | "text-only"
+export type Waivers = {
+	allow: { Waiver }?,
+	toolingExclude: { string }?,
+	textLiterals: boolean?,
+	refusedLanes: { string }?,
+}
 export type Policy = {
 	reports: string,
 	folder: string,
@@ -11,6 +18,7 @@ export type Policy = {
 	upstream: string,
 	visible: { string },
 	interface: { string },
+	interfaceExclude: { string }?,
 	motion: { string },
 	exclude: { string },
 	devices: { string },
@@ -20,6 +28,7 @@ export type Policy = {
 	motionWords: { string },
 	dataFields: { string }?,
 	dataFieldsExclude: { string }?,
+	waivers: Waivers?,
 	paths: ((string, { string }, string, string) -> { string })?,
 }
 
@@ -106,12 +115,145 @@ local function field(block: { string }, key: string): string?
 	return result
 end
 
-local function exempt(block: { string }, dataOnly: boolean): boolean
+local function claimed(block: { string }): Waiver?
 	local frames = field(block, "Frames") or ""
 	local reason = frames:match("^none%s*%((.-)%)$") or frames
+	if reason:match("^tooling[- ]only:%s*%S") then
+		return "tooling-only"
+	end
 	local text = reason:match("^text[- ]only:%s*(.*)$")
 	local quote = if text then text:match('"([^"]+)"') or text:match("“(.-)”") or "" else ""
-	return reason:match("^tooling[- ]only:%s*%S") ~= nil or (not dataOnly and quote:find("%S") ~= nil)
+	return if quote:find("%S") then "text-only" else nil
+end
+
+local function interpolated(line: string, at: number): (string?, number)
+	local kept = "`"
+	while at <= #line do
+		local character = line:sub(at, at)
+		if character == "\\" then
+			at += 2
+		elseif character == "`" then
+			return kept .. "`", at + 1
+		elseif character == "{" then
+			local expression = line:match("^%b{}", at)
+			if not expression then
+				return nil, at
+			end
+			kept ..= expression
+			at += #expression
+		else
+			at += 1
+		end
+	end
+	return nil, at
+end
+
+local function shape(line: string, luau: boolean): string
+	local kept = ""
+	local at = 1
+	while at <= #line do
+		local character = line:sub(at, at)
+		local literal: string? = nil
+		local after = at
+		if character == '"' or character == "'" then
+			local close = at + 1
+			while close <= #line and line:sub(close, close) ~= character do
+				close += if line:sub(close, close) == "\\" then 2 else 1
+			end
+			if close > #line then
+				return line
+			end
+			literal, after = line:sub(at + 1, close - 1), close + 1
+		elseif character == "`" then
+			local text, following = interpolated(line, at + 1)
+			if not text then
+				return line
+			end
+			kept ..= text
+			at = following
+			continue
+		elseif luau and line:match("^%-%-", at) then
+			if line:match("^%-%-%[=*%[", at) then
+				return line
+			end
+			break
+		elseif luau and line:match("^%[=*%[", at) then
+			local equals = line:match("^%[(=*)%[", at) or ""
+			local first = at + #equals + 2
+			local close, last = line:find("]" .. equals .. "]", first, true)
+			if not close or not last then
+				return line
+			end
+			literal, after = line:sub(first, close - 1), last + 1
+		end
+		if literal then
+			local code = kept:match("%f[%w_]require%s*%(?%s*$") or literal:match("^%a[%w+.-]*://")
+			kept ..= if code then '"' .. literal .. '"' else '""'
+			at = after
+		else
+			kept ..= character
+			at += 1
+		end
+	end
+	return kept
+end
+
+local function literalsOnly(diff: string, path: string): boolean
+	local luau = path:match("%.luau?$") ~= nil
+	local hunk, compared, same = false, false, true
+	local removed, added = "", ""
+	local function settle()
+		same = same and removed == added
+		removed, added = "", ""
+	end
+	for line in diff:gmatch("[^\n]+") do
+		if line:match("^diff %-%-git ") then
+			hunk = false
+		elseif line:match("^@@ ") then
+			settle()
+			hunk = true
+		elseif hunk and line:match("^[+-]") then
+			compared = true
+			local code = shape(line:sub(2), luau):gsub("%s+", " "):gsub(" ?([^%w_]) ?", "%1")
+			if line:sub(1, 1) == "+" then
+				added ..= code
+			else
+				removed ..= code
+			end
+		end
+	end
+	settle()
+	return compared and same
+end
+
+local function refusedLane(policy: Policy, lane: string?): boolean
+	local lanes = if policy.waivers then policy.waivers.refusedLanes else nil
+	return lanes ~= nil and matches(assert(lane, "name the lane to apply refusedLanes"), lanes)
+end
+
+local function waiverRefusal(
+	policy: Policy,
+	waiver: Waiver,
+	lane: string?,
+	selected: { string },
+	changes: ({ string }) -> string
+): string?
+	local rule = policy.waivers
+	if not rule then
+		return nil
+	elseif refusedLane(policy, lane) then
+		return "lane " .. tostring(lane) .. " may not waive evidence"
+	elseif rule.allow and not table.find(rule.allow, waiver) then
+		return "this project accepts no " .. waiver .. " waiver"
+	end
+	for _, path in selected do
+		if waiver == "tooling-only" and matches(path, rule.toolingExclude or {}) then
+			return "a tooling-only waiver does not cover " .. path
+		elseif waiver == "text-only" and rule.textLiterals and not literalsOnly(changes({ path }), path) then
+			return "a text-only waiver does not cover " .. path .. ", which changes more than quoted text"
+		end
+	end
+	return nil
 end
 
 local function frames(policy: Policy, interface: boolean, moving: boolean, files: { string }): ({ string }, boolean)
@@ -166,20 +308,24 @@ function Evidence.problem(
 	paths: { string },
 	changes: ({ string }) -> string,
 	files: () -> { string },
-	folder: string
+	folder: string,
+	lane: string?
 ): string?
 	local block = Reports.summary(report)
 	local interface: string? = nil
 	local source: { string } = {}
+	local selected: { string } = {}
 	local moving, dataOnly = false, false
 	for _, path in paths do
 		if matches(path, policy.exclude) then
 			continue
 		end
-		local ui, animation = matches(path, policy.interface), matches(path, policy.motion)
+		local ui = matches(path, policy.interface) and not matches(path, policy.interfaceExclude or {})
+		local animation = matches(path, policy.motion)
 		if not ui and not animation and not matches(path, policy.visible) then
 			continue
 		end
+		table.insert(selected, path)
 		moving = moving or animation or motion(path, policy.motionWords)
 		if
 			ui
@@ -200,8 +346,16 @@ function Evidence.problem(
 			interface = interface or path
 		end
 	end
-	if not interface and ((#source == 0 and not dataOnly) or exempt(block, dataOnly)) then
+	if #selected == 0 then
 		return nil
+	end
+	local waiver = if interface then nil else claimed(block)
+	local refused: string? = nil
+	if waiver and not (dataOnly and waiver == "text-only") then
+		refused = waiverRefusal(policy, waiver, lane, selected, changes)
+		if not refused then
+			return nil
+		end
 	end
 	if not moving and #source > 0 and #policy.motionWords > 0 then
 		local _, motionChanged = inspect(changes(source), policy.motionWords)
@@ -209,12 +363,20 @@ function Evidence.problem(
 	end
 	local missing, clip = frames(policy, interface ~= nil, moving, files())
 	local clips = field(block, "Clips") or ""
-	if moving and not clip and not clips:match("^none%s*%(no motion value changed:%s*%S.-%)$") then
-		table.insert(missing, "motion clip (.mp4 or .mov)")
+	if moving and not clip then
+		local excused = clips:match("^none%s*%(no motion value changed:%s*%S.-%)$") ~= nil
+		if excused and refusedLane(policy, lane) then
+			refused = refused or "lane " .. tostring(lane) .. " may not waive evidence"
+			excused = false
+		end
+		if not excused then
+			table.insert(missing, "motion clip (.mp4 or .mov)")
+		end
 	end
 	local gate = if interface then "interface change in " .. interface .. ": " else "visible evidence: "
 	if #missing > 0 then
 		return gate
+			.. (if refused then refused .. "; " else "")
 			.. "missing "
 			.. table.concat(missing, " and ")
 			.. " in "
@@ -292,7 +454,8 @@ function Evidence.report(policy: Policy, run: Run, disk: Disk): (string, string)
 			if selectPaths then selectPaths(repo, paths, base, tip) else paths,
 			changes,
 			files,
-			folder
+			folder,
+			lane
 		)
 		if refusal then
 			error(refusal, 0)

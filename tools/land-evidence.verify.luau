@@ -170,4 +170,119 @@ return function(suite: Verify.Harness)
 		expect(land("ui/designs/Panel.luau")):toContain("interface change in ui/designs/Panel.luau")
 		expect(land("ui/designs/Panel.luau")):toContain("tv frame")
 	end)
+
+	test.describe("path and waiver policy", function()
+		local function rules(change: (Evidence.Policy) -> ()): Evidence.Policy
+			local own = table.clone(policy)
+			change(own)
+			return own
+		end
+		local function judge(own: Evidence.Policy, report: string, diffs: { [string]: string }, lane: string?): string?
+			local paths: { string } = {}
+			for path in diffs do
+				table.insert(paths, path)
+			end
+			table.sort(paths)
+			return Evidence.problem(own, report, paths, function(selected)
+				local text: { string } = {}
+				for _, path in selected do
+					table.insert(text, diffs[path])
+				end
+				return table.concat(text)
+			end, function()
+				return {}
+			end, "captures/work", lane)
+		end
+
+		test.it("does not count excluded paths as interface changes and still asks for visible evidence", function()
+			local own = rules(function(value)
+				value.interface = { "^panels/", "^app/" }
+				value.interfaceExclude = { "^panels/tokens/", "^app/world/" }
+			end)
+			expect(judge(own, summary, { ["panels/tokens/color.luau"] = "" })):toBeNil()
+			expect(judge(own, summary, { ["app/world/tree.luau"] = "" })):toBe(
+				"visible evidence: missing tablet frame and wide frame in captures/work. Add the evidence and retry."
+			)
+			expect(judge(own, tooling, { ["app/world/tree.luau"] = "" })):toBeNil()
+			expect(judge(own, tooling, { ["app/menu.luau"] = "", ["app/world/tree.luau"] = "" })):toContain(
+				"interface change in app/menu.luau"
+			)
+		end)
+
+		test.it("accepts only the waivers a project allows, on the paths and lanes it allows", function()
+			local own = rules(function(value)
+				value.waivers = {
+					allow = { "tooling-only" },
+					toolingExclude = { "^app/play/" },
+					refusedLanes = { "%-strict$" },
+				}
+			end)
+			local tools = { ["app/build.luau"] = "" }
+			expect(judge(own, tooling, tools, "lane")):toBeNil()
+			expect(judge(own, wording, tools, "lane")):toContain(
+				"this project accepts no text-only waiver; missing tablet"
+			)
+			expect(judge(own, tooling, { ["app/build.luau"] = "", ["app/play/hit.luau"] = "" }, "lane")):toContain(
+				"a tooling-only waiver does not cover app/play/hit.luau; missing tablet frame"
+			)
+			expect(judge(own, tooling, tools, "fix-strict")):toContain("lane fix-strict may not waive evidence")
+			local clip = summary .. "Clips: none (no motion value changed: name only)"
+			local moving = { ["sequences/one.luau"] = "" }
+			expect(judge(own, clip, moving, "lane")).never:toContain("motion clip")
+			expect(judge(own, clip, moving, "fix-strict")):toContain("motion clip")
+			expect(pcall(judge, own, tooling, tools, nil)):toBe(false)
+			own.waivers = { allow = {} }
+			expect(judge(own, tooling, tools)):toContain("accepts no tooling-only waiver")
+		end)
+
+		test.it("limits a text-only waiver to changes inside quoted text when the project asks for it", function()
+			local own = rules(function(value)
+				value.motionWords = {}
+				value.waivers = { textLiterals = true }
+			end)
+			local function covered(before: string, after: string, path: string?): boolean
+				local diff = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@ function\n"
+				for line in before:gmatch("[^\n]+") do
+					diff ..= "-" .. line .. "\n"
+				end
+				for line in after:gmatch("[^\n]+") do
+					diff ..= "+" .. line .. "\n"
+				end
+				return judge(own, wording, { [path or "app/a.luau"] = diff }) == nil
+			end
+			local text: { [string]: string } = {
+				['title = "Old"'] = 'title = "New -- now"',
+				["title = 'It\\'s old'"] = "title = 'It\\'s new'",
+				["title = `Old {count}`"] = "title = `New {count} left`",
+				["title = [[Old]]"] = "title = [[New]]",
+				['show("Old")'] = 'show(\n\t"A much longer line"\n)',
+				['title = "Old" -- why'] = 'title = "New"',
+			}
+			for before, after in text do
+				expect(covered(before, after)):toBe(true)
+			end
+			local code: { [string]: string } = {
+				['title = "Old"'] = 'title = "New", color = red',
+				['show("Old")'] = 'hide("New")',
+				["title = `Old {count}`"] = "title = `New {total}`",
+				["x = 'a\"b' .. one() .. 'c\"d'"] = "x = 'a\"b' .. two() .. 'c\"d'",
+				['x = require("./old")'] = 'x = require("./new")',
+				['image = "asset://1"'] = 'image = "asset://2"',
+				["old text of a long string"] = "new text of a long string",
+				['title = "Old'] = 'title = "New',
+				['--[[ a ]] one("x")'] = '--[[ a ]] two("x")',
+				['one("a")\ntwo("b")'] = 'two("a")\none("b")',
+				['title = "Old"' .. "\n"] = "",
+			}
+			for before, after in code do
+				expect(covered(before, after)):toBe(false)
+			end
+			expect(covered('a = "x" -- one', 'a = "x" -- two', "app/a.js")):toBe(false)
+			expect(judge(own, wording, { ["app/a.png"] = "Binary files a/x and b/x differ\n" })):toContain(
+				"a text-only waiver does not cover app/a.png, which changes more than quoted text"
+			)
+			own.waivers = nil
+			expect(covered("one()", "two()")):toBe(true)
+		end)
+	end)
 end
