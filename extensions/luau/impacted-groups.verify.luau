@@ -59,6 +59,21 @@ return function(suite: Verify.Harness)
 			expect(causes.server):toBe("data/rows.json")
 		end)
 
+		it("follows the links that a source adds, to files, directories and names", function()
+			local first: Impacted.Links = function(path)
+				return if path == "src/ui/Text.luau" then { "data/labels.json" } else {}
+			end
+			local second: Impacted.Links = function(path)
+				return if path == "data/labels.json" then { "text/", "pin:fonts" } else {}
+			end
+			local linked = Impacted.linked(Impacted.linked(source, { first }), { second })
+			for _, path in { "data/labels.json", "text/en.txt", "pin:fonts" } do
+				expect((Impacted.select({ path }, { groups[1] }, linked))):toEqual({ "ui" })
+				expect((Impacted.select({ path }, { groups[1] }, source))):toEqual({})
+			end
+			expect((Impacted.select({ "texts/en.txt" }, { groups[1] }, linked))):toEqual({})
+		end)
+
 		it("keeps declaration order and reads each file once", function()
 			local reads: { [string]: number } = {}
 			local counted: Impacted.Source = {

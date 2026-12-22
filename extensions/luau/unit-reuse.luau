@@ -32,6 +32,13 @@ export type Lookup = {
 	git: Git,
 	hash: Hash,
 }
+export type Content = {
+	tree: Tree,
+	git: Git,
+	revision: string,
+	hash: Hash,
+	digest: (text: string) -> string,
+}
 export type Plan = { skips: { [number]: string }, causes: { [number]: string }, stamps: { [number]: string } }
 
 function UnitReuse.commit(git: Git, fresh: boolean, runtime: string?): string?
@@ -125,7 +132,7 @@ function UnitReuse.hash(git: Git, read: (path: string) -> string?, masks: { stri
 		local blobs: { string } = {}
 		for _, path in paths do
 			local text = read(path)
-			if text and #text <= inline then
+			if text and (#text <= inline or path:find(":", 1, true)) then
 				for _, id in masks do
 					assert(id:match("^%x+$"), "invalid checkout id: " .. id)
 					text = text:gsub(id, "<checkout>")
@@ -165,6 +172,10 @@ function UnitReuse.edges(file: string, tree: Tree): { string }
 		end,
 	}
 	Impacted.select({}, { { name = file, entries = { file } } }, stub)
+	if tree.source.links then
+		local linked = tree.source.links(file)
+		table.move(linked, 1, #linked, #probed + 1, probed)
+	end
 	tree.edges[file] = probed
 	return probed
 end
@@ -214,15 +225,26 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 	end
 	while #pending > 0 do
 		local file = table.remove(pending)
-		if file and file:match("%.luau?$") and tree.source.read(file) then
-			note(file)
+		local source = file ~= nil and file:match("%.luau?$") ~= nil and tree.source.read(file) ~= nil
+		if file and (source or tree.source.links) then
+			if source or tree.kind(file) == "file" or (file:find(":", 1, true) and tree.source.read(file)) then
+				note(file)
+			end
 			for _, target in UnitReuse.edges(file, tree) do
-				if not queued[target] then
+				local directory = target:match("^(.+)/$")
+				if directory then
+					if not listed[target] then
+						listed[target] = true
+						table.insert(directories, directory)
+					end
+				elseif not queued[target] then
 					queued[target] = true
 					paths[target] = true
 					table.insert(pending, target)
 				end
 			end
+		end
+		if file and source then
 			local direct = table.find(entries, file) ~= nil
 			local key = if direct then "entry:" .. file else file
 			local found = tree.named[key] or named(file, direct, tree)
@@ -267,6 +289,73 @@ function UnitReuse.stamp(runtime: string, dependencies: Dependencies, hashes: { 
 		table.insert(lines, hash .. " " .. path)
 	end
 	return table.concat(lines, "\n")
+end
+
+local function computes(text: string): boolean
+	for prior, argument in (" " .. text):gmatch("([^%w_])require%f[^%w_]%s*([^\n]*)") do
+		local literal = argument
+			and (argument:match("^[\"'][^\"']*[\"']") or argument:match("^%(%s*[\"'][^\"']*[\"']%s*%)"))
+		if not literal and prior ~= "." and prior ~= ":" then
+			return true
+		end
+	end
+	return false
+end
+
+function UnitReuse.keys(rows: { Row }, content: Content): { [string]: string }
+	local tree = content.tree
+	local ok, output = content.git({ "ls-tree", "-r", "-t", "-z", content.revision })
+	assert(ok, "cannot list the files of " .. content.revision)
+	local values: { [string]: string } = {}
+	local modules: { string } = {}
+	for row in output:gmatch("[^%z]+") do
+		local object, path = row:match("^%d+ %w+ (%x+)\t(.+)$")
+		assert(object and path, "cannot read the files of " .. content.revision)
+		values[path] = object
+		if path:match("%.luau?$") then
+			table.insert(modules, path .. " " .. object)
+		end
+	end
+	local every = "every module " .. content.digest(table.concat(modules, "\n"))
+	local inputs: { [string]: { string } } = {}
+	local open: { [string]: boolean } = {}
+	local wanted: { string } = {}
+	local asked: { [string]: boolean } = {}
+	for _, row in rows do
+		local dependencies = UnitReuse.dependencies(row.entries, tree)
+		local paths = table.clone(dependencies.directories)
+		for path in dependencies.paths do
+			table.insert(paths, path)
+			local text = if path:match("%.luau?$") and tree.tracked[path] then tree.source.read(path) else nil
+			open[row.unit] = open[row.unit] or (text ~= nil and computes(text))
+			if values[path] == nil and not asked[path] then
+				asked[path] = true
+				if tree.source.read(path) or tree.kind(path) == "file" then
+					table.insert(wanted, path)
+				elseif tree.kind(path) == nil then
+					values[path] = "absent"
+				end
+			end
+		end
+		inputs[row.unit] = paths
+	end
+	for path, hash in content.hash(wanted) do
+		values[path] = hash
+	end
+	local keys: { [string]: string } = {}
+	for unit, paths in inputs do
+		local lines = { "unit " .. unit, if open[unit] then every else "" }
+		local known = true
+		for _, path in paths do
+			known = known and values[path] ~= nil
+			table.insert(lines, path .. " " .. (values[path] or ""))
+		end
+		if known then
+			table.sort(lines)
+			keys[unit] = content.digest(table.concat(lines, "\n"))
+		end
+	end
+	return keys
 end
 
 local function folder(records: Records, group: string, unit: string): string

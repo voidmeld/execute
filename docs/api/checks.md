@@ -189,11 +189,49 @@ Requires starting with `./` or `../` resolve from the requiring file's directory
 the first existing file among `.luau`, `.lua`, `/init.luau` and `/init.lua`. When none exists, all four count as reached,
 so deleting a required file selects the group. Other requires are ignored. Each file is read at most once per call.
 
+A `Source` may also supply `links(path)`, which returns what a file reaches besides its requires: another file, a directory that ends
+with `/`, or any other name that a changed path can carry. `ImpactedGroups.Links` is the type of that function. `select` follows links from every file, not only from Luau.
+
+### `ImpactedGroups.linked`
+
+`linked(source: Source, links: { ImpactedGroups.Links }) -> Source`
+
+`linked` returns the source with more links. The [impact inputs](#impact-inputs) below return such functions, and yours can add product knowledge, such as
+the project that a test helper starts.
+
 ### `ImpactedGroups.requires`
 
 `requires(text: string) -> { string }`
 
 `requires` returns the string arguments of `require` calls in source order.
+
+## Impact inputs
+
+These modules teach [impacted groups](#impacted-groups) and [content keys](#content-keys) about inputs that no `require` shows.
+
+```luau
+local lock = assert(read("pkg.lock.luau"))
+local source = ImpactedGroups.linked(PinLinks.source(ConfigSource.new(read), lock), {
+	ProjectLinks.links(read, paths),
+	ScanRoots.links(read),
+})
+```
+
+| Input | How a check reaches it |
+| --- | --- |
+| Rojo project | `ProjectLinks.links(read, paths)` follows a `*.project.json` file to each file it mounts, and a Luau file to each project it names in quotes. |
+| Scanned directory | `ScanRoots.links(read)` follows a file to each directory in its `local SCAN_ROOTS = { "docs" }` list. |
+| Package | `PinLinks.source(source, lock, folders?)` follows a file to `pin:<alias>` for each package it requires. |
+
+`ProjectLinks.mounts(project, text, paths)` returns the mounted files of one project. It resolves `$path` from the project's folder, applies `globIgnorePaths` and follows nested projects.
+Pass every tracked path plus the changed ones as `paths`, so that a deleted file still selects its project. A mount without any file is linked by name, so its first file counts too.
+Both throw for a project they cannot read.
+
+`ScanRoots.declared(text)` returns the declared directories, or nil and `scan_roots_invalid` or `scan_root_invalid:<root>`. The list may hold only quoted paths inside the repository.
+`ScanRoots.problem(text, scanners)` is the lint for it. It returns `scan_roots_missing:<name>` for a file that calls one of your directory readers, such as `fs.listDirectory`, without a list.
+
+`PinLinks.changed(before, after)` compares two texts of the lock file and returns `pin:<alias>` for each direct package whose entry, or whose dependency's entry, changed. Add those names to the changed paths that you give to `select`.
+`PinLinks.values(lock)` returns the text behind each name. In `folders`, map a vendored folder to its alias, as in `{ ["packages/ui"] = "ui" }`.
 
 ## Check reuse
 
@@ -224,6 +262,20 @@ the `stamps` to record after a pass. A unit is reused when a record with the sam
 (`hash(git, read, masks, inline)`) exists at a commit since which none of its dependencies changed. Rows that share a
 `fixture` run together or not at all. After a pass, `record(records, group, unit, commit, stamp, now)` keeps the newest
 `keep` records per unit within `keepSeconds`.
+
+### Content keys
+
+A tree key changes with every commit. A content key changes only with the files that one check reads, so an unrelated commit does not run the check again.
+
+`unit-reuse.keys(rows, content)` returns a key per row, from its [dependencies](#check-reuse) at a revision. `content` is `{ tree, git, revision, hash, digest }`, with the same `tree` and `hash` as `plan` and a hexadecimal `digest(text)`, such as `OpsFiles.sha256`.
+Tracked inputs count by their Git object, and generated ones by `hash`. A row without a key has an input whose content is unknown, such as a generated directory.
+If a tracked file requires a computed path, the key covers every tracked Luau file.
+
+Set `keys(cwd, tree, names)` on the [check runner's](modules.md#toolslibcheck-runnerluau) cache to use them there, and so in landing prechecks. A check without a key falls back to the tree.
+The runner reads the keys again after a check. It records a pass only when they are unchanged, so an input that moved during the run is never credited.
+A check that reads other inputs, such as a directory or the runner's own files, needs a [link](#impact-inputs) or an entry for each.
+
+`tools/content-keys.lute.verify.luau` in the source checkout runs this against a real repository.
 
 ## Register limit
 

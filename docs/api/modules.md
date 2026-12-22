@@ -13,13 +13,16 @@ These packaged modules have a full entry for every export on their topical page 
 | `extensions/luau/attribute-access.luau` | `AttributeAccess` | [Attribute access](checks.md#attribute-access) |
 | `extensions/luau/call-scanner.luau` | `CallScanner` | [Call scanner](checks.md#call-scanner) |
 | `extensions/luau/impacted-groups.luau` | `ImpactedGroups` | [Impacted groups](checks.md#impacted-groups) |
+| `extensions/luau/pin-links.luau` | `PinLinks` | [Impact inputs](checks.md#impact-inputs) |
 | `extensions/luau/register-limit.luau` | `RegisterLimit` | [Register limit](checks.md#register-limit) |
 | `extensions/luau/scoped-checks.luau` | `ScopedChecks` | [Scoped checks](checks.md#scoped-checks) |
+| `extensions/luau/scan-roots.luau` | `ScanRoots` | [Impact inputs](checks.md#impact-inputs) |
 | `extensions/luau/silent-fallbacks.luau` | `SilentFallbacks` | [Silent fallbacks](checks.md#silent-fallbacks) |
 | `extensions/luau/source-scan.luau` | `SourceScan` | [Source scan](checks.md#source-scan) |
 | `extensions/luau/worker-setup.luau` | `WorkerSetup` | [Worker setup](lanes.md#worker-setup) |
 | `extensions/roblox/open-cloud.luau` | `OpenCloud` | [Open Cloud](roblox.md#open-cloud) |
 | `extensions/roblox/place-transaction.luau` | `PlaceTransaction` | [Place transactions](roblox.md#publish-several-places-as-one-transaction) |
+| `extensions/roblox/project-links.luau` | `ProjectLinks` | [Impact inputs](checks.md#impact-inputs) |
 | `extensions/roblox/publish-targets.luau` | `PublishTargets` | [Publish targets](roblox.md#publish-targets) |
 | `extensions/roblox/publish-smoke.luau` | `PublishSmoke` | [Post-publish smoke](roblox.md#post-publish-smoke) |
 | `tools/lib/release-candidate.luau` | `ReleaseCandidate` | [Release candidates](release.md#release-candidates) |
@@ -225,7 +228,7 @@ Runs a check with pass reuse and one retry under load. Referred to as `Runner`. 
 | `Runner.detail(result) -> string` | Joins standard output and standard error, with `timed out` or `ended by signal <n>` first when that ended the command. |
 | `Runner.retryable(result) -> boolean` | True only for a timeout or a typechecker limit with no named failing case and no other failure line. |
 
-Types: `Runner.Result` is `{ exitcode, stdout, stderr, timedOut?, signal? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh? }`.
+Types: `Runner.Result` is `{ exitcode, stdout, stderr, timedOut?, signal? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh?, keys? }`, where `keys` returns [content keys](checks.md#content-keys).
 
 ### `tools/lib/host-load.luau`
 
@@ -287,12 +290,13 @@ Reuses one unit of a group after the tree changed. Referred to as `UnitReuse`. S
 | `UnitReuse.tree(source, kind, tracked, vendored?) -> Tree` | Bundles those inputs with empty caches. |
 | `UnitReuse.tracked(git) -> { [string]: boolean }?` | Returns the set of tracked files from `git ls-files -z`, or nil when Git fails. |
 | `UnitReuse.hash(git, read, masks, inline) -> Hash` | Returns a function that hashes paths. Text up to `inline` bytes is kept inline with each mask replaced, and other files get their Git blob ID. |
-| `UnitReuse.edges(file, tree) -> { string }` | Returns the paths that the file's requires probe, cached per tree. |
+| `UnitReuse.edges(file, tree) -> { string }` | Returns the paths that the file's requires probe and its links, cached per tree. |
 | `UnitReuse.dependencies(entries, tree) -> Dependencies` | Collects the entries, their require closure, the files and directories they name, and the untracked generated files among them. |
 | `UnitReuse.cause(changed, dependencies) -> string?` | Returns the first changed path that is a dependency or lies in a dependency directory, or nil. |
 | `UnitReuse.stamp(runtime, dependencies, hashes) -> string?` | Returns the runtime and each generated file's hash as lines. Returns nil when a generated file has no hash. |
 | `UnitReuse.recorded(records, group, unit, stamp) -> ({ string }, boolean)` | Returns the recorded commits whose stamp matches, newest first, and whether the unit has any record. |
 | `UnitReuse.record(records, group, unit, commit, stamp, now)` | Stores the stamp under the commit. It then removes older records beyond `keep` or older than `keepSeconds`. |
+| `UnitReuse.keys(rows, content) -> { [string]: string }` | Returns a [content key](checks.md#content-keys) per unit, leaving out a unit with an input whose content is unknown. |
 | `UnitReuse.plan(lookup) -> Plan` | Returns `skips`, `causes` and `stamps` keyed by row index. Rows that share a fixture are skipped only when all of them can be. |
 
 | Type | Meaning |
@@ -308,6 +312,7 @@ Reuses one unit of a group after the tree changed. Referred to as `UnitReuse`. S
 | `UnitReuse.Tree` | The checkout description that `tree` returns. |
 | `UnitReuse.Dependencies` | `{ paths, directories, generated }`. |
 | `UnitReuse.Lookup` | The argument of `plan`. |
+| `UnitReuse.Content` | The second argument of `keys`. |
 | `UnitReuse.Plan` | `{ skips, causes, stamps }`. |
 
 ### `extensions/luau/config-source.luau`

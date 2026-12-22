@@ -13,6 +13,7 @@ export type Cache = {
 	git: (cwd: string) -> Pass.Git,
 	runtime: string,
 	fresh: boolean?,
+	keys: ((cwd: string, tree: string, names: { string }) -> { [string]: string })?,
 }
 export type Result = {
 	exitcode: number,
@@ -98,10 +99,14 @@ end
 function Runner.plan(cache: Cache?, cwd: string, names: { string })
 	local git = if cache then cache.git(cwd) else nil
 	local tree = if cache and git then Pass.key(git, cache.fresh == true) else nil
+	local function contents(checks: { string }): { [string]: string }
+		return if tree and cache and cache.keys and #checks > 0 then cache.keys(cwd, tree, checks) else {}
+	end
+	local contentKeys = contents(names)
 	local pending: { string } = {}
 	local hits: { string } = {}
 	for _, name in names do
-		if tree and cache and Pass.hit(cache.records, tree, key(name), cache.runtime) then
+		if tree and cache and Pass.hit(cache.records, contentKeys[name] or tree, key(name), cache.runtime) then
 			table.insert(hits, name)
 		else
 			table.insert(pending, name)
@@ -109,9 +114,12 @@ function Runner.plan(cache: Cache?, cwd: string, names: { string })
 	end
 	local function passed(completed: { string })
 		if tree and cache and git and Pass.key(git, false) == tree then
+			local current = contents(completed)
 			for _, name in completed do
 				assert(table.find(pending, name), "unexpected passing check " .. name)
-				Pass.record(cache.records, tree, key(name), cache.runtime)
+				if current[name] == contentKeys[name] then
+					Pass.record(cache.records, contentKeys[name] or tree, key(name), cache.runtime)
+				end
 			end
 		end
 	end
@@ -220,7 +228,11 @@ function Runner.check(
 		assert(expectedTree == plan.tree, "checkout does not match the requested tree")
 	end
 	if #plan.hits > 0 then
-		options.log(name .. " passed on tree " .. assert(plan.tree) .. " already")
+		options.log(
+			if cache and cache.keys
+				then name .. " passed with the same inputs already"
+				else name .. " passed on tree " .. assert(plan.tree) .. " already"
+		)
 		return { exitcode = 0, stdout = "", stderr = "" }, true
 	end
 	local result = Runner.run(options)
