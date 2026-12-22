@@ -4,7 +4,7 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
-## Unreleased
+## 0.57.0
 
 Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
 
