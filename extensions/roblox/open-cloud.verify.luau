@@ -412,7 +412,7 @@ return function(suite: Verify.Harness)
 				OpenCloud.liveVersion("fixture", function(): OpenCloud.Response
 					return refusal(403, "{}")
 				end, "7")
-			)):toBe("unauthorized")
+			)):toBe("unauthorized:asset:read")
 		end)
 	end)
 

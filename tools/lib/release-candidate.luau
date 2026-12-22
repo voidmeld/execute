@@ -22,7 +22,9 @@ function Candidate.reader(root: string, run: Run, digest: (path: string) -> stri
 			return git("rev-parse", "--verify", "HEAD^{commit}")
 		end,
 		clean = function()
-			return git("status", "--porcelain", "--untracked-files=all") == ""
+			local marks = git("ls-files", "-v")
+			local hidden = marks == nil or ("\n" .. marks):find("\n[%lS]") ~= nil
+			return not hidden and git("status", "--porcelain", "--untracked-files=all") == ""
 		end,
 		digest = function(path)
 			return digest(root .. "/" .. path)

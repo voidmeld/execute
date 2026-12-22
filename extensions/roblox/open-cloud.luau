@@ -786,7 +786,7 @@ function OpenCloud.liveVersion(apiKey: string, request: Request, placeId: string
 	)
 	local fields, problem = exchange(request, url, "GET", apiKey, nil)
 	if not fields then
-		return nil, problem
+		return nil, if problem == "unauthorized" then "unauthorized:asset:read" else problem
 	end
 	local rows = if fields.assetVersions == nil then {} else sequence(fields.assetVersions)
 	if rows == nil then

@@ -67,7 +67,7 @@ read automated release checks with [release verdicts](#release-verdicts).
 ## Release candidates
 
 A release should upload the files that were checked. `release-candidate` freezes a checkout and reports the first thing that moved.
-Give the candidate to a [place transaction](roblox.md#publish-several-places-as-one-transaction), which verifies it once before the first upload and once after the last.
+Give the candidate to a [place transaction](roblox.md#publish-several-places-as-one-transaction), which checks it once and then uploads only the bytes that it retained.
 
 ```luau
 local ReleaseCandidate = require("@execute/tools/lib/release-candidate")
@@ -82,7 +82,7 @@ local candidate, problem = ReleaseCandidate.freeze(reader, { "build/lobby.rbxl" 
 | `ReleaseCandidate.problem(candidate, reader) -> string?` | Returns nil while the checkout still matches, or the first of the reasons below. |
 
 The reasons are `candidate_checkout_unreadable`, `candidate_commit_changed:<commit>`, `candidate_checkout_dirty`, `candidate_file_missing:<path>` and `candidate_file_changed:<path>`.
-A checkout is dirty when Git lists any change or untracked file. `ReleaseCandidate.Candidate` is `{ commit, files }`, `ReleaseCandidate.Reader` is `{ commit, clean, digest }`, and `ReleaseCandidate.Run` has the type of `process.run`.
+A checkout is dirty when Git lists any change or untracked file, or when a file is marked `assume-unchanged` or `skip-worktree`, which hides its changes. `ReleaseCandidate.Candidate` is `{ commit, files }`, `ReleaseCandidate.Reader` is `{ commit, clean, digest }`, and `ReleaseCandidate.Run` has the type of `process.run`.
 
 ## Journal retention
 

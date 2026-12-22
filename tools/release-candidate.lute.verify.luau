@@ -65,6 +65,16 @@ return function(suite: Verify.Harness)
 			git("commit", "--quiet", "-m", "two")
 			expect(Candidate.problem(candidate, reader) or ""):toContain("candidate_commit_changed:")
 
+			candidate = assert(Candidate.freeze(reader, {}))
+			for _, mark in { "assume-unchanged", "skip-worktree" } do
+				git("update-index", "--" .. mark, "source")
+				fs.writeStringToFile(root .. "/source", "edited")
+				expect(Candidate.problem(candidate, reader)):toBe("candidate_checkout_dirty")
+				fs.writeStringToFile(root .. "/source", "one")
+				git("update-index", "--no-" .. mark, "source")
+				expect(Candidate.problem(candidate, reader)):toBeNil()
+			end
+
 			local gone = Candidate.reader(root .. "/absent", process.run, digest)
 			expect(Candidate.problem(candidate, gone)):toBe("candidate_checkout_unreadable")
 			return true
@@ -85,7 +95,10 @@ return function(suite: Verify.Harness)
 						Files.writeFile(root .. "/" .. path, bytes)
 					end,
 				},
-				Files.sha256
+				Files.sha256,
+				function(): (number?, string?)
+					return version, nil
+				end
 			)
 			local host: Transaction.Host = {
 				key = function(): string?
@@ -96,9 +109,6 @@ return function(suite: Verify.Harness)
 				end,
 				lock = function(work)
 					return work()
-				end,
-				liveVersion = function(): number?
-					return version
 				end,
 				place = {
 					readPlace = function(): unknown
@@ -145,11 +155,26 @@ return function(suite: Verify.Harness)
 			}
 			expect(Retention.run(root, policy, true).files):toBe(6)
 			Retention.run(root, policy, false)
-			for index = 1, 4 do
-				local id = "r" .. index
-				expect(fs.exists(root .. "/journal/release@lobby." .. id .. ".rbxl")):toBe(index > 2)
-				expect(transaction.state(id).status):toBe("complete")
+			local function retained(): { string }
+				local found: { string } = {}
+				for id in known do
+					expect(transaction.state(id).status):toBe("complete")
+					if fs.exists(root .. "/journal/release@lobby." .. id .. ".rbxl") then
+						table.insert(found, id)
+					end
+				end
+				table.sort(found)
+				return found
 			end
+			expect(retained()):toEqual({ "r3", "r4" })
+			policy.keep = 1
+			local pointer = root .. "/journal/transaction@release.json"
+			fs.writeStringToFile(pointer, (fs.readFileToString(pointer):gsub("r4", "r3")))
+			Retention.run(root, policy, false)
+			expect(retained()):toEqual({ "r3", "r4" })
+			fs.writeStringToFile(pointer, (fs.readFileToString(pointer):gsub("r3", "r4")))
+			Retention.run(root, policy, false)
+			expect(retained()):toEqual({ "r4" })
 			return true
 		end)
 	end)
