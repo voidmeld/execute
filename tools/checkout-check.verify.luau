@@ -44,6 +44,38 @@ return function(suite: Verify.Harness)
 			record.exitcode = 1
 			expect(Check.join(reader, "receipt", record)):toEqual(record)
 		end)
+		it("runs again instead of joining a result that an earlier release recorded", function()
+			local record: Check.Record = {
+				state = "done",
+				source = "aa",
+				tree = "bb",
+				root = "/workspace",
+				owner = 12,
+				checkout = "cc",
+				last = "",
+				log = "",
+				exitcode = 0,
+			}
+			local bytes = "done\naa\nbb\n/workspace\n12\ncc\n0\n\n\nrecorded\n"
+			local reader: Check.Reader = {
+				read = function()
+					return bytes
+				end,
+				alive = function()
+					return false
+				end,
+				wait = function()
+					error("a complete old record needs no wait")
+				end,
+				checkout = function()
+					return "cc"
+				end,
+				passLine = "",
+			}
+			expect(Check.join(reader, "receipt", record)):toBeNil()
+			bytes = Check.encode(record)
+			expect(Check.join(reader, "receipt", record)):toEqual(record)
+		end)
 		it("retries a release check once at high failure load and preserves a real failing case", function()
 			local lines: { string } = {}
 			local calls, probes, alone = 0, 0, false
@@ -115,7 +147,7 @@ return function(suite: Verify.Harness)
 						return { exitcode = 1, stdout = diagnostic, stderr = "", timedOut = timedOut }
 					end,
 				})
-				expect(result.exitcode):toBe(1)
+				expect(result.exitcode):toBe(if timedOut then 124 else 1)
 				return count
 			end
 			expect(attempts(4, "", true)):toBe(1)

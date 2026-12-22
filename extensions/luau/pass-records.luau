@@ -12,6 +12,10 @@ export type Store = {
 }
 export type Records = { store: Store, root: string, keepSeconds: number }
 
+function PassRecords.sealed(proof: string): string
+	return RULE .. proof
+end
+
 function PassRecords.name(kind: string, value: string): string
 	assert(value:match("^[%w][%w_%.%-]*$") ~= nil, ("invalid %s name: %s"):format(kind, value))
 	return value
@@ -38,11 +42,11 @@ local function path(records: Records, key: string, group: string): string
 end
 
 function PassRecords.hit(records: Records, key: string, group: string, runtime: string): boolean
-	return records.store.read(path(records, key, group)) == RULE .. runtime
+	return records.store.read(path(records, key, group)) == PassRecords.sealed(runtime)
 end
 
 function PassRecords.record(records: Records, key: string, group: string, runtime: string)
-	records.store.write(path(records, key, group), RULE .. runtime)
+	records.store.write(path(records, key, group), PassRecords.sealed(runtime))
 end
 
 function PassRecords.prune(records: Records, now: number)

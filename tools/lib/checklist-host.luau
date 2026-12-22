@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./command-result")
 local Checklist = require("./checklist")
 local Files = require("./ops-files")
 local fs = require("@std/fs")
@@ -104,7 +105,7 @@ function Host.evaluators(root: string, registrations: { Checklist.Registration }
 		{ "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard" },
 		{ cwd = root }
 	)
-	assert(listed.ok, "could not list files in " .. root .. ": " .. listed.stderr)
+	assert(Command.passed(listed), "could not list files in " .. root .. ": " .. listed.stderr)
 	local files: { Checklist.File } = {}
 	for path in listed.stdout:gmatch("[^%z]+") do
 		for _, registration in registrations do

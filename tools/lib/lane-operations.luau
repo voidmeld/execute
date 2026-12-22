@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local Peers = require("./lane-peers")
@@ -2289,7 +2290,7 @@ function Queue.host(config: HostConfig): Deps
 		load = Load.probe(capture),
 		bootTime = function()
 			local result = capture({ "sysctl", "-n", "kern.boottime" })
-			return if result.ok then tonumber(result.stdout:match("sec = (%d+)") or "") else nil
+			return if Command.passed(result) then tonumber(result.stdout:match("sec = (%d+)") or "") else nil
 		end,
 		primary = config.primary,
 		secondary = config.secondary,
@@ -2300,10 +2301,10 @@ function Queue.host(config: HostConfig): Deps
 		resources = config.resources,
 		realpath = function(directory)
 			local result = capture({ "realpath", directory })
-			return if result.ok then (result.stdout:gsub("\n$", "")) else nil
+			return if Command.passed(result) then (result.stdout:gsub("\n$", "")) else nil
 		end,
 		signal = function(pid, signal)
-			return capture({ "kill", "-" .. signal, tostring(pid) }).ok
+			return Command.passed(capture({ "kill", "-" .. signal, tostring(pid) }))
 		end,
 		wait = function(seconds)
 			task.wait(seconds)
@@ -2318,22 +2319,22 @@ function Queue.host(config: HostConfig): Deps
 		end,
 		behind = function(repo, revision, trunk)
 			local onTrunk = capture({ "git", "merge-base", "--is-ancestor", revision, trunk }, { cwd = repo })
-			if not onTrunk.ok then
+			if not Command.passed(onTrunk) then
 				return nil
 			end
 			local count = capture({ "git", "rev-list", "--count", revision .. ".." .. trunk }, { cwd = repo })
-			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
 		end,
 		ahead = function(repo, branch, trunk)
 			local count = capture(
 				{ "git", "rev-list", "--count", trunk .. "..refs/heads/" .. branch, "--" },
 				{ cwd = repo }
 			)
-			return if count.ok then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
 		end,
 		revision = function(repo, ref)
 			local result = capture({ "git", "rev-parse", "--verify", "--quiet", ref .. "^{commit}" }, { cwd = repo })
-			return if result.ok then result.stdout:match("^(%x+)%s*$") else nil
+			return if Command.passed(result) then result.stdout:match("^(%x+)%s*$") else nil
 		end,
 		stacked = function(repo, branch, trunk, prefix)
 			local listed = capture(
@@ -2341,11 +2342,13 @@ function Queue.host(config: HostConfig): Deps
 				{ cwd = repo }
 			)
 			local found: { string } = {}
-			if not listed.ok then
+			if not Command.passed(listed) then
 				return found
 			end
 			local function contains(ancestor: string, descendant: string): boolean
-				return capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo }).ok
+				return Command.passed(
+					capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo })
+				)
 			end
 			local own = "refs/heads/" .. branch
 			for ref in listed.stdout:gmatch("[^\n]+") do
@@ -2372,7 +2375,7 @@ function Queue.host(config: HostConfig): Deps
 		print = print,
 		run = function(argv, cwd)
 			local result = capture(argv, { cwd = cwd, timeout = 900 })
-			assert(result.ok, argv[1] .. ": " .. result.stderr)
+			assert(Command.passed(result), argv[1] .. ": " .. result.stderr)
 			return result.stdout
 		end,
 		land = function(repo, entries, output)
@@ -2403,7 +2406,7 @@ done
 				table.insert(argv, entry.reason or "")
 			end
 			local result = capture(argv, { cwd = repo })
-			assert(result.ok, result.stderr)
+			assert(Command.passed(result), result.stderr)
 			return LaneProcess.parsePid(result.stdout:match("^%s*(%d+)%s*$") or "")
 		end,
 	}

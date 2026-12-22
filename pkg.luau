@@ -27,7 +27,7 @@ return {
 			"/tools/lib/repin.luau",
 			"/tools/check-no-any.luau",
 			"/tools/lib/check-result.luau",
-			"/tools/lib/exit-code.luau",
+			"/tools/lib/command-result.luau",
 			"/tools/check-links.luau",
 			"/tools/check-agentic.luau",
 			"/tools/package-skills.luau",

@@ -229,6 +229,35 @@ return function(suite: Verify.Harness)
 			test.expect(plan({ aaa111 = "" }, {}, "a.luau").stamps[1]):toBeNil()
 		end)
 
+		test.it("never reuses a pass that an earlier release recorded", function()
+			local clock = { now = 1000 }
+			local records: UnitReuse.Records = { store = memory(clock), root = "/reuse", keep = 4, keepSeconds = 3600 }
+			local function plan(): UnitReuse.Plan
+				return UnitReuse.plan({
+					records = records,
+					group = "ui",
+					runtime = "runtime-1",
+					commit = "beef01",
+					rows = { { unit = "01-a.check", entries = { "a.verify.luau" } } },
+					tree = UnitReuse.tree(
+						source({ ["a.verify.luau"] = "return true" }),
+						kinds({}),
+						set({ "a.verify.luau" })
+					),
+					git = git("", "", { aaa111 = "" }),
+					hash = function(): { [string]: string }
+						return {}
+					end,
+				})
+			end
+			local stamp = assert(plan().stamps[1])
+			records.store.write("/reuse/ui/01-a.check/aaa111", stamp)
+			test.expect(plan().skips):toEqual({})
+			test.expect(plan().causes):toEqual({ UnitReuse.STALE })
+			UnitReuse.record(records, "ui", "01-a.check", "aaa111", stamp, clock.now)
+			test.expect(plan().skips):toEqual({ "aaa111" })
+		end)
+
 		test.it("fingerprints small generated files without checkout ids and large ones by blob", function()
 			local generated = {
 				["build/identity.luau"] = 'return { commit = "beef01", tree = "cafe02" }',

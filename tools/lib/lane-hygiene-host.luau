@@ -5,11 +5,11 @@ local path = require("@std/path")
 local process = require("@std/process")
 local Hygiene = require("../../extensions/luau/lane-hygiene")
 local WorkerSetup = require("../../extensions/luau/worker-setup")
-local exitCode = require("./exit-code")
+local Command = require("./command-result")
 
 local function output(argv: { string }): string
 	local result = process.run(argv, { timeout = 60 })
-	assert(result.ok, argv[1] .. ": " .. result.stderr)
+	assert(Command.passed(result), argv[1] .. ": " .. result.stderr)
 	return result.stdout
 end
 
@@ -141,14 +141,14 @@ local function hygiene(config: Hygiene.Config, active: (name: string) -> boolean
 				{ "git", "init", "--bare", "--template=", "--object-format=" .. format, directory },
 				{ env = mergeEnv }
 			)
-			assert(init.ok, init.stderr)
+			assert(Command.passed(init), init.stderr)
 			fs.createDirectory(directory .. "/info", { makeParents = true })
 			fs.writeStringToFile(directory .. "/info/attributes", "* !merge\n")
 			fs.writeStringToFile(directory .. "/objects/info/alternates", objects)
 		end
 		local result =
 			process.run(argv, { cwd = cwd, env = if argv[2] == "merge-tree" then mergeEnv else env, timeout = 120 })
-		return { exitcode = exitCode(result), stdout = result.stdout, stderr = result.stderr }
+		return { exitcode = Command.code(result), stdout = result.stdout, stderr = result.stderr }
 	end
 	local ok, problem = pcall(Hygiene.run, config, {
 		run = run,

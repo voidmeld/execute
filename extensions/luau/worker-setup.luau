@@ -1,6 +1,6 @@
 --!strict
 
-local exitCode = require("../../tools/lib/exit-code")
+local Command = require("../../tools/lib/command-result")
 
 export type StepStatus = "PASS" | "SKIP" | "WARN" | "FAIL"
 
@@ -86,11 +86,11 @@ local function commandStep(name: string, command: { string }, run: ({ string }) 
 		return { name = name, status = "FAIL", detail = tostring(result) }
 	end
 	local completed = result
-	if exitCode(completed) ~= 0 then
+	if not Command.passed(completed) then
 		return {
 			name = name,
 			status = "FAIL",
-			detail = ("exit %d: %s"):format(exitCode(completed), detailOf(completed)),
+			detail = ("exit %d: %s"):format(Command.code(completed), detailOf(completed)),
 		}
 	end
 	return { name = name, status = "PASS", detail = firstLine(completed.stdout) }
@@ -122,7 +122,7 @@ local function dirtyPaths(statusOutput: string): { string }
 end
 
 local function cleanTreeStep(name: string, result: CommandResult, warning: (string) -> string): StepOutcome
-	if exitCode(result) ~= 0 then
+	if not Command.passed(result) then
 		return {
 			name = name,
 			status = "WARN",
@@ -189,7 +189,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	if host.exists(spec.path .. "/.git") then
 		local head = git(host, { "rev-parse", "--abbrev-ref", "HEAD" }, spec.path)
 		local current = trimmed(head.stdout)
-		if exitCode(head) == 0 and current == spec.branch then
+		if Command.passed(head) and current == spec.branch then
 			return { name = name, status = "SKIP", detail = ("reused on branch %s"):format(spec.branch) }
 		end
 		return {
@@ -205,11 +205,11 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 		}
 	end
 	local exists = git(host, { "rev-parse", "--verify", "--quiet", "refs/heads/" .. spec.branch }, spec.repo)
-	local command = if exitCode(exists) == 0
+	local command = if Command.passed(exists)
 		then { "worktree", "add", spec.path, spec.branch }
 		else { "worktree", "add", "-b", spec.branch, spec.path, spec.base }
 	local added = git(host, command, spec.repo)
-	if exitCode(added) ~= 0 then
+	if not Command.passed(added) then
 		return {
 			name = name,
 			status = "FAIL",
@@ -219,7 +219,7 @@ local function ensureWorktree(spec: WorktreeSpec, host: Host): StepOutcome
 	return {
 		name = name,
 		status = "PASS",
-		detail = if exitCode(exists) == 0
+		detail = if Command.passed(exists)
 			then ("created for existing branch %s"):format(spec.branch)
 			else ("created on new branch %s from %s"):format(spec.branch, spec.base),
 	}
@@ -227,7 +227,7 @@ end
 
 local function lfsPointers(host: Host): ({ string }?, string?)
 	local listed = git(host, { "lfs", "ls-files" })
-	if exitCode(listed) ~= 0 then
+	if not Command.passed(listed) then
 		return nil, detailOf(listed)
 	end
 	local pointers: { string } = {}
@@ -249,7 +249,7 @@ local function lfsStep(name: string, host: Host): StepOutcome
 		return { name = name, status = "SKIP", detail = "no LFS pointer files" }
 	end
 	local pulled = git(host, { "lfs", "pull" })
-	if exitCode(pulled) ~= 0 then
+	if not Command.passed(pulled) then
 		return { name = name, status = "FAIL", detail = "git lfs pull: " .. detailOf(pulled) }
 	end
 	local remaining = lfsPointers(host)
@@ -267,7 +267,7 @@ end
 
 local function lockHash(lock: Lock, host: Host): string?
 	local hashed = git(host, { "hash-object", lock.path })
-	return if exitCode(hashed) == 0 then trimmed(hashed.stdout) else nil
+	return if Command.passed(hashed) then trimmed(hashed.stdout) else nil
 end
 
 local function lockStale(lock: Lock, host: Host): string?
@@ -422,7 +422,7 @@ end
 local function freshness(config: Config, host: Host): { Finding }
 	local findings: { Finding } = {}
 	local behind = git(host, { "rev-list", "--count", "HEAD.." .. config.base })
-	local count = if exitCode(behind) == 0 then tonumber(trimmed(behind.stdout)) else nil
+	local count = if Command.passed(behind) then tonumber(trimmed(behind.stdout)) else nil
 	if count == nil then
 		local finding: Finding = {
 			kind = "base_moved",

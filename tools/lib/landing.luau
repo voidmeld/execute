@@ -13,7 +13,7 @@ local Slots = require("./ops-slots")
 local fs = require("@std/fs")
 local io = require("@std/io")
 local json = require("@std/json")
-local exitCode = require("./exit-code")
+local Command = require("./command-result")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
@@ -192,7 +192,7 @@ local function step(
 			return host.run(argv, cwd, peers)
 		end,
 	})
-	if result.exitcode ~= 0 then
+	if not Command.passed(result) then
 		local detail = line .. ": " .. Runner.detail(result)
 		progress(("failed %s: %s"):format(label, Failure.brief(detail)))
 		error(detail, 0)
@@ -232,7 +232,7 @@ local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	local host, peers = policy.commands(config), policy.peers(config)
 	local function run(argv: { string }, cwd: string): string
 		local result = host.run(argv, cwd, peers)
-		if exitCode(result) ~= 0 then
+		if not Command.passed(result) then
 			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
@@ -259,7 +259,7 @@ local function landBatch(
 	end
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
-		if exitCode(result) ~= 0 then
+		if not Command.passed(result) then
 			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
@@ -400,7 +400,7 @@ local function landBatch(
 						for _, command in commands do
 							progress("retry group " .. name)
 							last = host.run(command, cwd, peers)
-							if exitCode(last) ~= 0 then
+							if not Command.passed(last) then
 								return last
 							end
 						end
@@ -410,7 +410,7 @@ local function landBatch(
 			end,
 		}
 		local ran, result = pcall(Runner.run, options)
-		if ran and result.exitcode == 0 then
+		if ran and Command.passed(result) then
 			progress("passed " .. label)
 			return
 		end
@@ -667,7 +667,7 @@ function Land.push(policy: Policy, config: Config, commands: Peers.Commands?): s
 		end
 		local function run(argv: { string }): string
 			local result = host.run(argv, config.repo)
-			assert(exitCode(result) == 0, table.concat(argv, " ") .. ": " .. result.stderr)
+			assert(Command.passed(result), table.concat(argv, " ") .. ": " .. result.stderr)
 			return (result.stdout:gsub("[\r\n]+$", ""))
 		end
 		local main = "refs/heads/" .. config.main

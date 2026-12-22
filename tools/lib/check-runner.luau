@@ -4,7 +4,7 @@ local process = require("@std/process")
 local Files = require("./ops-files")
 local Failure = require("./land-failure")
 local Load = require("./host-load")
-local exitCode = require("./exit-code")
+local Command = require("./command-result")
 local Pass = require("../../extensions/luau/pass-records")
 local Runner = {}
 
@@ -81,7 +81,7 @@ function Runner.host(
 		git = function(cwd)
 			return function(args: { string })
 				local result = capture({ "git", table.unpack(args) }, { cwd = cwd })
-				return result.ok, result.stdout
+				return Command.passed(result), result.stdout
 			end
 		end,
 	}
@@ -123,10 +123,8 @@ function Runner.detail(result: Result): string
 		then result.stdout
 		elseif result.stdout == "" then result.stderr
 		else result.stdout .. "\n" .. result.stderr
-	return if result.timedOut
-		then "timed out\n" .. out
-		elseif result.signal then ("ended by signal %s\n"):format(result.signal) .. out
-		else out
+	local interruption = Command.interruption(result)
+	return if interruption then interruption .. "\n" .. out else out
 end
 
 function Runner.retryable(result: Result): boolean
@@ -134,7 +132,7 @@ function Runner.retryable(result: Result): boolean
 	if #Failure.names(detail).cases > 0 then
 		return false
 	end
-	local timeout, limit = result.timedOut == true or result.exitcode == 124, false
+	local timeout, limit = Command.timedOut(result), false
 	for line in detail:lower():gmatch("[^\r\n]+") do
 		local diagnostic = line:match("typeerror:%s*(.*)$")
 			or line:match("^%s*new error:%s*(.*)$")
@@ -187,19 +185,14 @@ function Runner.run(options: Options): Result
 		end
 		sample("start")
 		local ok, result = pcall(work)
-		if ok and exitCode(result) == 0 then
+		if ok and Command.passed(result) then
 			return result, false
 		end
 		local high = sample("failure")
 		if not ok then
 			error(result, 0)
 		end
-		if result.exitcode == 0 then
-			local truthful = table.clone(result)
-			truthful.exitcode = exitCode(result)
-			return truthful, high
-		end
-		return result, high
+		return Command.settle(result), high
 	end
 	local result, high = attempt(options.run)
 	if high and Runner.retryable(result) then
@@ -231,7 +224,7 @@ function Runner.check(
 		return { exitcode = 0, stdout = "", stderr = "" }, true
 	end
 	local result = Runner.run(options)
-	if result.exitcode == 0 then
+	if Command.passed(result) then
 		plan.passed(plan.pending)
 	end
 	return result, false

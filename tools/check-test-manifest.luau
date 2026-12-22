@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./lib/command-result")
 local Checks = require("@verify/src/checks")
 local Config = require("./checks-config")
 local Finish = require("./lib/check-result")
@@ -18,7 +19,7 @@ Finish(
 		entries = if write then nil else require("./test-manifest"),
 		format = function(path)
 			local result = process.run({ "stylua", path })
-			assert(result.ok, result.stderr)
+			assert(Command.passed(result), result.stderr)
 		end,
 	})
 )

@@ -298,7 +298,7 @@ function UnitReuse.recorded(records: Records, group: string, unit: string, stamp
 	local commits: { string } = {}
 	local found = entries(records, folder(records, group, unit))
 	for _, entry in found do
-		if records.store.read(entry.file) == stamp then
+		if records.store.read(entry.file) == PassRecords.sealed(stamp) then
 			table.insert(commits, entry.commit)
 		end
 	end
@@ -308,7 +308,7 @@ end
 function UnitReuse.record(records: Records, group: string, unit: string, commit: string, stamp: string, now: number)
 	assert(commit:match("^%x+$"), "invalid commit: " .. commit)
 	local directory = folder(records, group, unit)
-	records.store.write(directory .. "/" .. commit, stamp)
+	records.store.write(directory .. "/" .. commit, PassRecords.sealed(stamp))
 	local kept = 1
 	for _, entry in entries(records, directory) do
 		if entry.commit ~= commit then

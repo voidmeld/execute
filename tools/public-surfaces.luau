@@ -71,7 +71,7 @@ local tables: { { string } } = {
 }
 local functions: { { string } } = {
 	{ "CheckResult", "tools/lib/check-result" },
-	{ "ExitCode", "tools/lib/exit-code" },
+	{ "CommandResult", "tools/lib/command-result" },
 	{ "LandBatch", "tools/lib/land-batch" },
 	{ "LandPrecheck", "tools/lib/land-precheck" },
 	{ "LaneHygieneHost", "tools/lib/lane-hygiene-host" },

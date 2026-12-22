@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./lib/command-result")
 local fs = require("@std/fs")
 local Destination = require("./lib/markdown-destination")
 local process = require("@std/process")
@@ -10,7 +11,7 @@ end
 
 local function run(arguments: { string }): string
 	local result = process.run(arguments)
-	if not result.ok then
+	if not Command.passed(result) then
 		fail(("command failed: %s\n%s"):format(table.concat(arguments, " "), result.stderr))
 	end
 	return result.stdout

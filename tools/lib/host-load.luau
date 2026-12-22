@@ -1,4 +1,5 @@
 --!strict
+local Command = require("./command-result")
 local process = require("@std/process")
 local Load = {}
 export type Sample = { average: number, cores: number }
@@ -14,7 +15,7 @@ function Load.probe(capture: ({ string }, process.ProcessRunOptions?) -> process
 		end
 		local cores = tonumber(count.stdout)
 		local average = tonumber(uptime.stdout:match("load averages?:%s*([%d.]+)") or "")
-		if count.ok and uptime.ok and cores and cores > 0 and average then
+		if Command.passed(count) and Command.passed(uptime) and cores and cores > 0 and average then
 			return { average = average, cores = cores }
 		end
 		return nil

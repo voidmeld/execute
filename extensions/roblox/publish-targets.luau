@@ -1,5 +1,5 @@
 --!strict
-local exitCode = require("../../tools/lib/exit-code")
+local Command = require("../../tools/lib/command-result")
 
 export type Row = { name: string, universeId: string, placeId: string, project: string, output: string? }
 export type Target = { name: string, universeId: string, placeId: string, project: string, output: string }
@@ -112,9 +112,9 @@ function PublishTargets.build(targets: { Target }, run: (command: { string }) ->
 		local build: Build
 		if not ran then
 			build = { target = target, ok = false, detail = "build_threw:" .. tostring(result) }
-		elseif exitCode(result) ~= 0 then
+		elseif not Command.passed(result) then
 			local detail = lastLine(result.stderr) or lastLine(result.stdout) or "no output"
-			build = { target = target, ok = false, detail = ("build_exit_%d:%s"):format(exitCode(result), detail) }
+			build = { target = target, ok = false, detail = ("build_exit_%d:%s"):format(Command.code(result), detail) }
 		else
 			build = { target = target, ok = true, detail = "built " .. target.output }
 		end

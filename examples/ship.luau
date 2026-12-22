@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("../tools/lib/command-result")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
@@ -205,7 +206,7 @@ local function stage(channel: string): Promotion.Outcome
 		local command = { tostring(process.execPath()), "run", process.args[1], "stage", channel, root }
 		return Promotion.supervise(command, supervision)
 	end)
-	if stalled or result.exitcode ~= 0 then
+	if stalled or not Command.passed(result) then
 		return { ok = false, lines = { ("%s HOLD %s %s"):format(channel, stalled or "stage_failed", result.stderr) } }
 	end
 	print("stage said:", (result.stdout:gsub("%s+$", "")))

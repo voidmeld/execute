@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./lib/command-result")
 local process = require("@std/process")
 
 local fs = require("@std/fs")
@@ -14,7 +15,7 @@ end
 
 if #flags == 0 then
 	local status = process.run({ "git", "status", "--porcelain" })
-	if not status.ok or string.match(status.stdout, "%S") ~= nil then
+	if not Command.passed(status) or string.match(status.stdout, "%S") ~= nil then
 		print(
 			"gate: full candidate requires a clean committed HEAD; use focused checks while editing, then commit before the full gate"
 		)
@@ -26,7 +27,7 @@ local inspecting = table.find(flags, "--list") ~= nil or table.find(flags, "--ex
 local installedByCaller = process.env.EXECUTE_PACKAGES_INSTALLED == "1" and fs.exists(".lpm")
 if not inspecting and not installedByCaller then
 	local installed = process.run({ "lute", "pkg", "install", "--vendor", "--locked" })
-	if not installed.ok then
+	if not Command.passed(installed) then
 		error(installed.stdout .. installed.stderr, 0)
 	end
 end
@@ -36,7 +37,7 @@ local Lute = require("@verify/src/lute")
 local Packages = require("./lib/packages")
 
 local listed = process.run({ "git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
-assert(listed.ok, listed.stderr)
+assert(Command.passed(listed), listed.stderr)
 local luauFiles: { string } = {}
 for path in string.gmatch(listed.stdout, "[^\r\n]+") do
 	if fs.exists(path) and path ~= "pkg.lock.luau" then
@@ -75,6 +76,7 @@ local producers: { Gate.ProducerDraft } = {
 	command("links", { "lute", "run", "tools/check-links.luau", "--all" }),
 	script("agentic", "tools/check-agentic.luau"),
 	script("type-policy", "tools/check-no-any.luau"),
+	script("command-results", "tools/check-command-results.luau"),
 	script("spec-style", "tools/check-spec-style.luau"),
 	command("types", analyze),
 	script("test-manifest", "tools/check-test-manifest.luau"),

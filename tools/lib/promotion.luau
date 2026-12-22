@@ -2,7 +2,7 @@
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
-local exitCode = require("./exit-code")
+local Command = require("./command-result")
 
 local Promotion = {}
 local PROGRESS_SECONDS = 30
@@ -132,16 +132,6 @@ function Promotion.stalled(beat: Beat?, now: number): string?
 		return nil
 	end
 	return ("phase=%q silent for %ds (limit %ds)"):format(beat.phase, now - beat.at, beat.budget)
-end
-
-local function settled(result: Result): Result
-	local code = exitCode(result)
-	if code == result.exitcode then
-		return result
-	end
-	local truthful = table.clone(result)
-	truthful.exitcode = code
-	return truthful
 end
 
 local function removeIfPresent(path: string)
@@ -294,7 +284,7 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 	if not ok then
 		error(tostring(result), 0)
 	end
-	return settled(result), state.ended
+	return Command.settle(result), state.ended
 end
 
 function Promotion.boundedRead(read: (string) -> string?, path: string, host: ReadHost): string?
@@ -347,7 +337,9 @@ function Promotion.parallel(commands: { { string } }, run: ({ string }) -> Resul
 	for index, command in commands do
 		task.spawn(function()
 			local ok, result = pcall(run, command)
-			results[index] = if ok then settled(result) else { exitcode = 127, stdout = "", stderr = tostring(result) }
+			results[index] = if ok
+				then Command.settle(result)
+				else { exitcode = 127, stdout = "", stderr = tostring(result) }
 			finished += 1
 		end)
 	end

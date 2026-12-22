@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./lib/command-result")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local fs = require("@std/fs")
 local process = require("@std/process")
@@ -19,7 +20,10 @@ end
 
 local function must(cwd: string, ...: string): string
 	local result = sh(cwd, ...)
-	assert(result.ok, table.concat({ ... }, " ") .. " failed in " .. cwd .. "\n" .. result.stdout .. result.stderr)
+	assert(
+		Command.passed(result),
+		table.concat({ ... }, " ") .. " failed in " .. cwd .. "\n" .. result.stdout .. result.stderr
+	)
 	return result.stdout
 end
 
@@ -27,7 +31,10 @@ local function install(cwd: string)
 	local env = table.clone(withheld)
 	env.GITHUB_TOKEN = token
 	local result = process.run({ lute, "pkg", "install", "--vendor" }, { cwd = cwd, env = env })
-	assert(result.ok, "lute pkg install --vendor failed in " .. cwd .. "\n" .. result.stdout .. result.stderr)
+	assert(
+		Command.passed(result),
+		"lute pkg install --vendor failed in " .. cwd .. "\n" .. result.stdout .. result.stderr
+	)
 end
 
 local function rejects(project: string, path: string, anchor: string, addition: string, message: string)
@@ -40,7 +47,7 @@ local function rejects(project: string, path: string, anchor: string, addition: 
 	fs.writeStringToFile(full, original)
 	local output = result.stdout .. result.stderr
 	assert(
-		not result.ok and output:find(message, 1, true),
+		not Command.passed(result) and output:find(message, 1, true),
 		"the scaffolded check accepted a broken " .. path .. "; expected " .. message .. "\n" .. output
 	)
 end

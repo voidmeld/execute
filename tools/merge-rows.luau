@@ -3,7 +3,7 @@
 local fs = require("@std/fs")
 local process = require("@std/process")
 local RowMerge = require("./lib/row-merge")
-local exitCode = require("./lib/exit-code")
+local Command = require("./lib/command-result")
 
 local base, ours, theirs, path = process.args[2], process.args[3], process.args[4], process.args[5]
 if not (base and ours and theirs) then
@@ -29,7 +29,7 @@ local function threeWay(baseText: string, ourText: string, theirText: string, wi
 		scratch .. "/theirs",
 	})
 	fs.removeDirectory(scratch, { recursive = true })
-	assert(exitCode(result) <= 127, "git merge-file did not finish: " .. result.stderr)
+	assert(Command.code(result) <= 127, "git merge-file did not finish: " .. result.stderr)
 	return result.stdout
 end
 

@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
@@ -27,7 +28,7 @@ function Slots.priority(trunk: string, releaseTrees: string, requested: boolean)
 		"--abbrev-ref",
 		"HEAD",
 	})
-	assert(git.ok, git.stderr)
+	assert(Command.passed(git), git.stderr)
 	local common, checkout, branch = git.stdout:gsub("\\", "/"):match("^([^\r\n]+)[\r\n]+([^\r\n]+)[\r\n]+([^\r\n]+)")
 	assert(common and checkout and branch, "cannot identify check checkout")
 	if common == checkout .. "/.git" then

@@ -5,7 +5,8 @@ local Files = require("./ops-files")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
 local Landing = require("./landing")
-local exitCode = require("./exit-code")
+local Command = require("./command-result")
+local Runner = require("./check-runner")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
@@ -96,17 +97,11 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 			end
 			options.env = env
 		end
-		local result = deps.run(command, options)
-		local code = exitCode(result)
-		if code ~= result.exitcode then
-			result = table.clone(result)
-			result.exitcode = code
-		end
-		return result
+		return Command.settle(deps.run(command, options))
 	end
 	local function checked(command: { string }, cwd: string): process.ProcessResult
 		local result = capture(command, cwd, policy.timeout(command))
-		assert(result.ok, table.concat(command, " ") .. ": " .. policy.summary(result.stdout .. "\n" .. result.stderr))
+		assert(Command.passed(result), table.concat(command, " ") .. ": " .. policy.summary(Runner.detail(result)))
 		return result
 	end
 
@@ -219,7 +214,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 					capture({ "/bin/sh", "-c", "( " .. script .. " ) </dev/null >/dev/null 2>&1 & echo $!" }, cwd, 60)
 				local pid = tonumber(spawned.stdout:match("^%s*(%d+)%s*$"))
 				assert(
-					spawned.ok and pid,
+					Command.passed(spawned) and pid,
 					"start release: " .. policy.summary(spawned.stdout .. "\n" .. spawned.stderr)
 				)
 				local commit = command[#command]
@@ -269,7 +264,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		if policy.releaseOutput then
 			policy.releaseOutput(log)
 		end
-		if not ship.ok then
+		if not Command.passed(ship) then
 			local summary = if policy.releaseHold then policy.releaseHold(log) else nil
 			error(("ship failed%s (log %s)"):format(if summary and summary ~= "" then ": " .. summary else "", log), 0)
 		end
@@ -287,7 +282,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 					return run({ "/usr/bin/env", "GIT_EDITOR=true", "git", "-c", "rerere.enabled=false", "rebase", ... })
 				end
 				local result = replay(table.unpack(command, 3))
-				while result.exitcode == 1 and Conflicts.resolve(policy.conflicts, cwd, run) do
+				while Command.code(result) == 1 and Conflicts.resolve(policy.conflicts, cwd, run) do
 					result = replay("--continue")
 				end
 				return result
@@ -304,7 +299,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 				end
 				local function check()
 					local result = capture(command, cwd, policy.timeout(command))
-					if result.ok and policy.checkOutput then
+					if Command.passed(result) and policy.checkOutput then
 						policy.checkOutput(result.stdout)
 					end
 					return result

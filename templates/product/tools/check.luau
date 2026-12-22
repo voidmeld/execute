@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("@execute/tools/lib/command-result")
 local Files = require("@execute/tools/lib/ops-files")
 local Policy = require("@execute/tools/lib/product-lint")
 local Repository = require("@verify/src/checks/repository")
@@ -53,7 +54,7 @@ local function run(argv: { string })
 	if result.stdout ~= "" then
 		print(result.stdout)
 	end
-	if not result.ok then
+	if not Command.passed(result) then
 		print(result.stderr)
 		error(argv[1] .. " failed", 0)
 	end
@@ -73,7 +74,9 @@ local function analyzeRuntime(runtime: { string })
 		read = fs.readFileToString,
 		sha256 = Files.sha256,
 		fetch = function(url: string, path: string): boolean
-			return execute({ "curl", "--fail", "--location", "--silent", "--create-dirs", "--output", path, url }).ok
+			return Command.passed(
+				execute({ "curl", "--fail", "--location", "--silent", "--create-dirs", "--output", path, url })
+			)
 		end,
 	})
 	assert(types, problem)

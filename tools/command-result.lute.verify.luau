@@ -1,12 +1,12 @@
 --!strict
 local Bdd = require("@verify/src/bdd")
+local Command = require("./lib/command-result")
 local Promotion = require("./lib/promotion")
 local PublishTargets = require("../extensions/roblox/publish-targets")
 local Runner = require("./lib/check-runner")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 local WorkerSetup = require("../extensions/luau/worker-setup")
-local exitCode = require("./lib/exit-code")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
@@ -20,13 +20,35 @@ return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	local expect = test.expect
 
-	test.it("gives a killed or timed out command a failing exit code", function()
-		expect(exitCode({ exitcode = 0 })):toBe(0)
-		expect(exitCode({ exitcode = 3, ok = false, signal = "9" })):toBe(3)
-		expect(exitCode({ exitcode = 0, ok = false })):toBe(1)
-		expect(exitCode(process.run({ "true" }))):toBe(0)
-		expect(exitCode(process.run(KILLED))):toBe(137)
-		expect(exitCode(process.run({ "sleep", "5" }, { timeout = 0.2 }))):toBe(124)
+	test.it("gives every ending of a real command one verdict", function()
+		local cases: { { script: string, code: number, interruption: string? } } = {
+			{ script = "exit 0", code = 0 },
+			{ script = "exit 3", code = 3 },
+			{ script = "kill -KILL $$", code = 137, interruption = "ended by signal 9" },
+			{ script = "exec sleep 5", code = 124, interruption = "timed out" },
+			{ script = "trap 'exit 0' TERM; sleep 5 & wait", code = 124, interruption = "timed out" },
+			{ script = "trap 'exit 1' TERM; sleep 5 & wait", code = 124, interruption = "timed out" },
+		}
+		for _, case in cases do
+			local raw = process.run({ "/bin/sh", "-c", case.script }, { timeout = 0.5 })
+			local settled = Command.settle(raw)
+			for _, result in { raw, settled, Command.settle(settled) } do
+				expect(Command.code(result)):toBe(case.code)
+				expect(Command.passed(result)):toBe(case.code == 0)
+				expect(Command.timedOut(result)):toBe(case.code == 124)
+				expect(Command.interruption(result)):toBe(case.interruption)
+			end
+			expect(settled.exitcode):toBe(case.code)
+			expect(settled.ok):toBe(case.code == 0)
+		end
+	end)
+
+	test.it("fails an ending that it cannot read", function()
+		expect(Command.code({ exitcode = 0 })):toBe(0)
+		expect(Command.code({ exitcode = 0, ok = false })):toBe(1)
+		expect(Command.code({ exitcode = 0, signal = "unknown" })):toBe(1)
+		expect(Command.code({ exitcode = 3, ok = false, signal = "9" })):toBe(137)
+		expect(Command.settle({ exitcode = 0, signal = "9" })):toEqual({ exitcode = 137, signal = "9" })
 	end)
 
 	test.it("never counts a killed command as a pass", function()

@@ -9,6 +9,9 @@ local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 
 local PASS = { "/bin/sh", "-c", "exit 0" }
+local KILLED = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
+local CRASHED = { "/bin/sh", "-c", "kill -SEGV $$; sleep 1" }
+local STUCK = "echo partial; trap 'exit 0' TERM; sleep 6 & wait"
 local QUIET: Peers.Source = {
 	processes = function()
 		return {}
@@ -28,7 +31,14 @@ local function git(cwd: string, ...: string): string
 	return (result.stdout:gsub("%s+$", ""))
 end
 
-type Case = { setup: { string }?, check: { string }?, group: { string }? }
+type Case = {
+	setup: { string }?,
+	check: { string }?,
+	group: { string }?,
+	beforeCheck: { string }?,
+	beforePush: { string }?,
+	install: { string }?,
+}
 
 local function land(directory: string, case: Case): (string?, boolean)
 	local root = if directory:sub(1, 1) == "/" then directory else tostring(process.cwd()) .. "/" .. directory
@@ -65,9 +75,14 @@ local function land(directory: string, case: Case): (string?, boolean)
 		commands = function()
 			return LandHost.new({
 				conflicts = {},
-				timeout = function()
-					return 60
+				timeout = function(command)
+					return if command[3] == STUCK then 0.5 else 60
 				end,
+				beforeCheck = if case.beforeCheck then { case.beforeCheck } else nil,
+				beforePush = function()
+					return case.beforePush or PASS
+				end,
+				install = if case.install then { paths = { "change" }, command = case.install } else nil,
 				summary = function(text)
 					return text
 				end,
@@ -98,7 +113,7 @@ local function land(directory: string, case: Case): (string?, boolean)
 			}
 			else nil,
 	}, root, { { name = "lane" } })
-	return outcome.failed.lane, git(origin, "rev-parse", "main") ~= base
+	return outcome.failed.lane or outcome.held, git(origin, "rev-parse", "main") ~= base
 end
 
 return function(suite: Verify.Harness)
@@ -106,27 +121,43 @@ return function(suite: Verify.Harness)
 	local expect = test.expect
 
 	test.describe("a landing whose command dies", function()
-		local function holds(label: string, case: Case, reason: string)
+		local function holds(label: string, case: Case, reason: string, lands: boolean?)
 			test.it(label, function()
 				Temporary.run(Temporary.root(), "killed-landing", function(directory)
 					local failure, pushed = land(directory, case)
-					expect(pushed):toBe(false)
+					expect(pushed):toBe(lands == true)
 					expect(failure or "landed"):toContain(reason)
 					return true
 				end)
 			end)
 		end
-		local killed = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
-		holds("does not push after the check is killed", { check = killed }, "ended by signal 9")
-		holds("does not push after a selected group is killed", { group = killed }, "ended by signal 9")
-		holds("does not push after setup is killed", { setup = killed }, "ended by signal 9")
-		holds("does not push after the check crashes", {
-			check = { "/bin/sh", "-c", "kill -SEGV $$; sleep 1" },
-		}, "ended by signal 11")
+		local endings: { { name: string, command: { string }, reason: string } } = {
+			{ name = "is killed", command = KILLED, reason = "ended by signal 9" },
+			{ name = "crashes", command = CRASHED, reason = "ended by signal 11" },
+			{
+				name = "exits 0 when its time limit ends it",
+				command = { "/bin/sh", "-c", STUCK },
+				reason = "timed out",
+			},
+		}
+		for _, ending in endings do
+			local command, reason = ending.command, ending.reason
+			holds("does not push after the check " .. ending.name, { check = command }, reason)
+			holds("does not push after a selected group " .. ending.name, { group = command }, reason)
+			holds("does not push after setup " .. ending.name, { setup = command }, reason)
+			holds("does not push after a step before the check " .. ending.name, { beforeCheck = command }, reason)
+			holds("does not push after a step before the push " .. ending.name, { beforePush = command }, reason)
+			holds("reports a package install that " .. ending.name, { install = command }, reason, true)
+		end
 
 		test.it("pushes the same lane when every command passes", function()
 			Temporary.run(Temporary.root(), "passing-landing", function(directory)
-				local failure, pushed = land(directory, { group = PASS })
+				local failure, pushed = land(directory, {
+					group = PASS,
+					beforeCheck = PASS,
+					beforePush = PASS,
+					install = PASS,
+				})
 				expect(failure):toBe(nil)
 				expect(pushed):toBe(true)
 				return true

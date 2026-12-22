@@ -208,7 +208,8 @@ lists require aliases. It reads each path at most once, remembers missing ones, 
 
 `pass-records` reuses a whole group. `key(git, fresh)` is the tree id of a clean checkout, or nil when the checkout has
 changes or `fresh` is set. Pass `records = { store, root, keepSeconds }`. `hit(records, key, group, runtime)` is true
-only when the same group passed on the same tree with the same runtime string, and `record` stores a pass. Records written before v0.57.0 never hit.
+only when the same group passed on the same tree with the same runtime string, and `record` stores a pass. A pass that a release before v0.57.0 recorded never counts, here, in `unit-reuse` or in a [background checkout check](release.md#join-a-background-checkout-check).
+Those releases could record a pass for a check that a signal ended.
 `prune(records, now)` removes tree records older than `keepSeconds` and leaves other directories under `root`.
 
 `unit-reuse` reuses one unit of a group, such as one scenario, after the tree changed. `commit(git, fresh, runtime)` is

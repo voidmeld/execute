@@ -1,7 +1,7 @@
 --!strict
 
 local WorkerSetup = require("./worker-setup")
-local exitCode = require("../../tools/lib/exit-code")
+local Command = require("../../tools/lib/command-result")
 
 export type Config = {
 	repo: string,
@@ -23,7 +23,7 @@ type Tree = { path: string, physical: string, ref: string?, head: string?, held:
 type Branch = { tip: string, date: number, tree: string }
 
 local function checked(argv: { string }, result: WorkerSetup.CommandResult): string
-	assert(exitCode(result) == 0, table.concat(argv, " ") .. ": " .. result.stderr)
+	assert(Command.passed(result), table.concat(argv, " ") .. ": " .. result.stderr)
 	return result.stdout
 end
 
@@ -177,7 +177,7 @@ local function hygiene(config: Config, host: Host)
 				ref.tip,
 			}
 			local result = host.run(args, repo)
-			landed = result.exitcode ~= 1 and checked(args, result):match("^([%x]+)\n$") == trunk.tree
+			landed = Command.code(result) ~= 1 and checked(args, result):match("^([%x]+)\n$") == trunk.tree
 		end
 		if dirty or not landed then
 			host.notify(("UNLANDED %s %d %ds"):format(name, count, math.max(0, host.now() - ref.date)))

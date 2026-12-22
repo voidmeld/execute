@@ -196,17 +196,21 @@ Ends a check command. The module returns one function, referred to as `CheckResu
 | --- | --- |
 | `CheckResult(name, findings)` | Prints every finding. With one or more findings it exits the process with code 1. With none it prints `<name>: ok` and returns. |
 
-### `tools/lib/exit-code.luau`
+### `tools/lib/command-result.luau`
 
-Tells a finished command from one that was cut short. The module returns one function, referred to as `ExitCode`.
-Lute reports exit code 0 for a command that a signal or a timeout ended, so a plain `exitcode == 0` test would count a killed check as a pass.
+Turns the result of a command into one verdict. Referred to as `CommandResult`.
+Lute reports exit code 0 for a command that a signal ended. It also reports `ok` for a command that reached its time limit and then exited 0. No single field of a result proves a pass, so every module of Execute asks this one, and a gate check rejects any other reader.
 
 | Export | What it does |
 | --- | --- |
-| `ExitCode(result) -> number` | Returns the exit code when it is not 0, 124 for a timeout, 128 plus the number for a signal, 1 for any other result whose `ok` is false, and otherwise 0. |
+| `CommandResult.code(result) -> number` | Returns 124 for a timeout, 128 plus the number for a signal, and otherwise the exit code. A result whose `ok` is false or whose signal has no number never gives 0. |
+| `CommandResult.passed(result) -> boolean` | True only when that code is 0. |
+| `CommandResult.timedOut(result) -> boolean` | True only when that code is 124. |
+| `CommandResult.interruption(result) -> string?` | Returns `timed out`, `ended by signal <n>`, or nil when the command ended by itself. |
+| `CommandResult.settle(result) -> result` | Returns a copy whose `exitcode` and `ok` agree with the verdict. Use it where a result leaves your own runner. |
 
-Type: `ExitCode.Ended` is `{ exitcode, ok?, signal?, timedOut? }`, which `process.run` returns.
-The modules that judge a command result read it this way. Pass the whole result through your own runner, not only `exitcode`, `stdout` and `stderr`.
+Type: `CommandResult.Ended` is `{ exitcode, ok?, signal?, timedOut? }`, which `process.run` returns.
+Pass the whole result through your own runner, not only `exitcode`, `stdout` and `stderr`.
 
 ### `tools/lib/check-runner.luau`
 
@@ -216,7 +220,7 @@ Runs a check with pass reuse and one retry under load. Referred to as `Runner`. 
 | --- | --- |
 | `Runner.host(root, runtime, capture, fresh?) -> Cache` | Builds a file-backed cache that keeps passes for two days. It throws unless `root` is absolute and `runtime` is not empty. |
 | `Runner.plan(cache, cwd, names) -> table` | Returns `tree`, `hits`, `pending` and `passed(completed)`. With a nil cache or a changed checkout every name is pending. `passed` records only while the tree is still the planned one. |
-| `Runner.run(options) -> Result` | Runs `options.run` and logs load at start and at failure. Under high load it retries a retryable failure once, inside `options.alone` when given. A timeout or a signal is returned with the exit code that [`ExitCode`](#toolslibexit-codeluau) gives it. |
+| `Runner.run(options) -> Result` | Runs `options.run` and logs load at start and at failure. Under high load it retries a retryable failure once, inside `options.alone` when given. A timeout or a signal is returned with the exit code that [`CommandResult.code`](#toolslibcommand-resultluau) gives it. |
 | `Runner.check(options, cache, cwd, name, expectedTree?) -> (Result, boolean)` | Returns an empty passing result and true on a cache hit. Otherwise it runs the check, records a pass when the exit code is 0, and returns false. It throws `checkout does not match the requested tree` on a tree mismatch. |
 | `Runner.detail(result) -> string` | Joins standard output and standard error, with `timed out` or `ended by signal <n>` first when that ended the command. |
 | `Runner.retryable(result) -> boolean` | True only for a timeout or a typechecker limit with no named failing case and no other failure line. |
@@ -265,6 +269,7 @@ Records that a check group passed on one tree. Referred to as `PassRecords`. See
 | `PassRecords.key(git, fresh) -> string?` | Returns the tree ID of a clean checkout. Returns nil when `fresh` is true, the checkout has changes, or Git fails. |
 | `PassRecords.hit(records, key, group, runtime) -> boolean` | True when the stored record for that tree and group equals `runtime`. It throws for a key that is not hexadecimal. |
 | `PassRecords.record(records, key, group, runtime)` | Stores `runtime` as the record for that tree and group. |
+| `PassRecords.sealed(proof) -> string` | Returns the text to store for a pass, which starts with the rule that decides a pass. Every store of Execute writes and compares that text, so a pass recorded under an older rule never counts. |
 | `PassRecords.prune(records, now)` | Removes tree directories under the root that are older than `keepSeconds`. |
 
 Types: `PassRecords.Git` is `(args) -> (boolean, string)`. `PassRecords.Listed` is `{ name, directory, modified }`. `PassRecords.Store` is `{ read, write, list, remove }`. `PassRecords.Records` is `{ store, root, keepSeconds }`.
@@ -733,8 +738,8 @@ Runs one background check of a checkout and lets another process join its result
 
 | Export | What it does |
 | --- | --- |
-| `CheckoutCheck.encode(record) -> string` | Encodes a record as nine lines followed by the line `recorded`. |
-| `CheckoutCheck.decode(bytes) -> Record?` | Decodes that text. Returns nil for nil bytes and for text that is incomplete or malformed. |
+| `CheckoutCheck.encode(record) -> string` | Encodes a record as nine lines and a closing line that names the pass rule. |
+| `CheckoutCheck.decode(bytes) -> Record?` | Decodes that text. Returns nil for nil bytes, for text that is incomplete or malformed, and for a record of a release before v0.57.0. |
 | `CheckoutCheck.bound(bytes, candidate) -> Record?` | Returns the decoded record only when its source, tree and root equal the candidate's. |
 | `CheckoutCheck.failed(record, passLine) -> boolean` | True for a `done` record whose exit code is not zero or whose last line is not `passLine`. |
 | `CheckoutCheck.join(reader, path, candidate) -> Record?` | Waits while a live owner is running, then returns a `done` record bound to the candidate. A passing record also needs an unchanged checkout fingerprint. Returns nil when the candidate has no root, the file is missing, 20 reads fail to decode, or the record is not bound. |

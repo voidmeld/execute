@@ -29,7 +29,7 @@ Commit `pkg.luau`, `pkg.lock.luau`, the skill pointers and the rewritten files t
 
 Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release changed.
 
-- A check, setup or build command that a signal or a timeout ended now fails. Upgrade for this fix first, then [look for landings it let through](#find-landings-that-passed-by-mistake). A custom runner should return the whole result, with `signal`, `timedOut` and `ok`, so the callers can tell. Use [`ExitCode`](api/modules.md#toolslibexit-codeluau) for your own checks of a command result.
+- A check, setup or build command that a signal or a timeout ended now fails. Upgrade for this fix first, then [look for landings it let through](#find-landings-that-passed-by-mistake). A custom runner should return the whole result, with `signal`, `timedOut` and `ok`, so the callers can tell. Use [`CommandResult.passed`](api/modules.md#toolslibcommand-resultluau) for your own checks of a command result.
 - `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are gone. The `Lanes` export of the package now names `tools/lib/lane-operations.luau`, so [replace what you used](#replace-the-old-lane-modules).
 - Remove `otherPids` and `pausePatterns` from a landing configuration. The standard landing never read them; `Landing.Policy.peers` names the processes a landing pauses.
 - `lane-operations.host` measures the CPU time of a helper's whole process tree and no longer returns `cpuTime`. A host that sets its own `cpuTime` keeps it.
@@ -45,8 +45,9 @@ The landing log never named the signal, so a false pass prints the same `passed`
 
 1. Compare the time between `run check:` and `passed check` with that check's usual time. Do the same for `setup`, `precheck` and `groups`. A much shorter time is the main sign.
 2. In logs from v0.45.0 or older, also look for a setup, group or precheck whose time equals its limit in `policy.timeout`.
-3. For each suspect, read the result that the check itself saved. A run that was killed has no final verdict.
-4. Look for the kill at that time: the kernel log for an out-of-memory kill on Linux, or a crash report on macOS.
+3. In logs from v0.8.0 on, look for a `beforeCheck`, `beforePush` or `install` command that ran for its whole limit. It counted as a pass if it then exited with code 0.
+4. For each suspect, read the result that the check itself saved. A run that was killed has no final verdict.
+5. Look for the kill at that time: the kernel log for an out-of-memory kill on Linux, or a crash report on macOS.
 
 A check can also die near its end, so a normal time does not prove a pass. Logs older than v0.35.0 have no `passed` lines.
 To be certain, run setup, the check and every group on the current main commit with the new release. If they pass, no earlier false pass still hides a failure there.

@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
@@ -14,10 +15,10 @@ end
 
 local function alive(pid: number): boolean
 	local result = process.run({ "ps", "-p", tostring(pid), "-o", "stat=" })
-	if result.exitcode == 1 and result.stderr == "" and not string.find(result.stdout, "%S") then
+	if Command.code(result) == 1 and result.stderr == "" and not string.find(result.stdout, "%S") then
 		return false
 	end
-	assert(result.ok, "could not inspect PID " .. pid .. ": " .. result.stderr)
+	assert(Command.passed(result), "could not inspect PID " .. pid .. ": " .. result.stderr)
 	local state = assert(string.match(result.stdout, "%S"), "missing process state for PID " .. pid)
 	return state ~= "Z"
 end
@@ -69,7 +70,7 @@ type Capture = ({ string }, process.ProcessRunOptions?) -> process.ProcessResult
 local function processes(root: number, capture: Capture?): { Entry }
 	local run: Capture = capture or process.run
 	local census = run(CENSUS, { timeout = 60 })
-	assert(census.ok, "could not list processes: " .. census.stderr)
+	assert(Command.passed(census), "could not list processes: " .. census.stderr)
 	return tree(census.stdout, root)
 end
 

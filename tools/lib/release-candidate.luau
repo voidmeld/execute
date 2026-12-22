@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./command-result")
 local process = require("@std/process")
 local Candidate = {}
 
@@ -14,7 +15,7 @@ export type Run = (command: { string }, options: process.ProcessRunOptions?) -> 
 function Candidate.reader(root: string, run: Run, digest: (path: string) -> string?): Reader
 	local function git(...: string): string?
 		local result = run({ "git", "-C", root, ... })
-		return if result.ok then (result.stdout:gsub("%s+$", "")) else nil
+		return if Command.passed(result) then (result.stdout:gsub("%s+$", "")) else nil
 	end
 	return {
 		commit = function()

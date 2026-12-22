@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("./lib/command-result")
 local Repin = require("./lib/repin")
 local fs = require("@std/fs")
 local process = require("@std/process")
@@ -35,11 +36,11 @@ local function fetch(source: string, ref: string): string?
 		return process.run({ "git", ... }, { cwd = scratch })
 	end
 	local found: string? = nil
-	if git("init", "-q", "--bare").ok and git("fetch", "-q", "--depth=1", source, ref).ok then
+	if Command.passed(git("init", "-q", "--bare")) and Command.passed(git("fetch", "-q", "--depth=1", source, ref)) then
 		local shown = git("show", "FETCH_HEAD:pkg.luau")
-		found = if shown.ok then shown.stdout else ""
+		found = if Command.passed(shown) then shown.stdout else ""
 		local named = git("rev-parse", "--verify", "FETCH_HEAD^{commit}")
-		commits[source .. " " .. ref] = if named.ok then named.stdout:match("^%x+") else nil
+		commits[source .. " " .. ref] = if Command.passed(named) then named.stdout:match("^%x+") else nil
 	end
 	fs.removeDirectory(scratch, { recursive = true })
 	return found
@@ -51,7 +52,7 @@ if latest then
 	for name, pin in pins do
 		if explicit[name] == nil and pin.source:match("^https://") then
 			local listed = process.run({ "git", "ls-remote", "--tags", "--refs", pin.source, "v*" })
-			assert(listed.ok, "repin: could not list tags of " .. pin.source .. "\n" .. listed.stderr)
+			assert(Command.passed(listed), "repin: could not list tags of " .. pin.source .. "\n" .. listed.stderr)
 			listings[name] = listed.stdout
 		end
 	end
@@ -103,7 +104,7 @@ for _, change in changes do
 	})
 end
 local listed = process.run({ "git", "ls-files", "--cached", "--others", "--exclude-standard" })
-assert(listed.ok, "repin: run inside a Git checkout\n" .. listed.stderr)
+assert(Command.passed(listed), "repin: run inside a Git checkout\n" .. listed.stderr)
 local written: { { path: string, text: string, total: number } } = {}
 local suffixes = { "%.luau$", "%.lua$", "%.md$", "%.json$", "%.toml$", "%.ya?ml$", "%.policy$" }
 for path in listed.stdout:gmatch("[^\r\n]+") do
