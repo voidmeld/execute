@@ -48,7 +48,8 @@ return function(suite: Verify.Harness)
 		expect(Command.code({ exitcode = 0, ok = false })):toBe(1)
 		expect(Command.code({ exitcode = 0, signal = "unknown" })):toBe(128)
 		expect(Command.code({ exitcode = 3, ok = false, signal = "9" })):toBe(137)
-		expect(Command.settle({ exitcode = 0, signal = "9" })):toEqual({ exitcode = 137, signal = "9" })
+		local killed: Command.Ended = { exitcode = 0, signal = "9" }
+		expect(Command.settle(killed)):toEqual({ exitcode = 137, signal = "9" })
 	end)
 
 	test.it("never counts a killed command as a pass", function()

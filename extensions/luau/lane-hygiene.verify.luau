@@ -3,6 +3,7 @@
 local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local Hygiene = require("./lane-hygiene")
+local WorkerSetup = require("./worker-setup")
 
 local function fixture()
 	local config: Hygiene.Config = { repo = "/primary", lanesRoot = "/alias", trunk = "release/current" }
@@ -244,7 +245,7 @@ return function(suite: Verify.Harness)
 			expect(#f.writes):toBe(0)
 			f.config.dryRun = false
 			local run = f.host.run
-			f.host.run = function(args, cwd)
+			f.host.run = function(args: { string }, cwd: string): WorkerSetup.CommandResult
 				if args[3] == "remove" then
 					return { exitcode = 128, stdout = "", stderr = "worktree has changes" }
 				end

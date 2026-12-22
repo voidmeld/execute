@@ -7,6 +7,7 @@ export type CommandResult = {
 	exitcode: number,
 	stdout: string,
 	stderr: string,
+	read ok: boolean?,
 	read signal: string?,
 	read timedOut: boolean?,
 }

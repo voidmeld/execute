@@ -40,6 +40,8 @@ Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release chan
 - `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are gone. The `Lanes` export of the package now names `tools/lib/lane-operations.luau`, so [replace what you used](#replace-the-old-lane-modules).
 - Remove `otherPids` and `pausePatterns` from a landing configuration. The standard landing never read them; `Landing.Policy.peers` names the processes a landing pauses.
 - `lane-operations.host` measures the CPU time of a helper's whole process tree and no longer returns `cpuTime`. A host that sets its own `cpuTime` keeps it.
+- The kit pins Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1. Copy `rokit.toml`, `.github/workflows/ci.yml` and `tools/roblox-types.lock.luau` from a scratch scaffold to take them. Execute itself still runs on Lute `1.0.1-nightly.20261120`.
+- luau-lsp 1.71.0 refuses a table whose type leaves out an optional field that the expected type names. Annotate such a table, or the return value of a custom runner, with the exported type, as in `local change: Repin.Change = { ... }`.
 - `Repin.rewrite` throws when an entry records a `commit` and the change does not say which commit the new tag names. Set `commit` in the change.
 
 ### Find landings that passed by mistake

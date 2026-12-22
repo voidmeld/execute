@@ -19,6 +19,7 @@ export type Result = {
 	exitcode: number,
 	stdout: string,
 	stderr: string,
+	read ok: boolean?,
 	read timedOut: boolean?,
 	read signal: string?,
 }

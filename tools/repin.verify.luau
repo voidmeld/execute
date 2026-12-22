@@ -58,7 +58,7 @@ return function(suite: Verify.Harness)
 	end)
 
 	test.it("rewrites the pin, its mounts and its pinned links and leaves neighbours alone", function()
-		local change = { name = "verify", from = "v0.9.0", to = commit }
+		local change: Repin.Change = { name = "verify", from = "v0.9.0", to = commit }
 		local pinned, pins = Repin.rewrite(manifest, change)
 		expect(pins):toBe(1)
 		expect(Repin.pins(pinned).verify.rev):toBe(commit)
@@ -87,7 +87,7 @@ return function(suite: Verify.Harness)
 	end)
 
 	test.it("rewrites a mount only at a name boundary", function()
-		local change = { name = "compose", from = "v0.8.12", to = "v0.9.0" }
+		local change: Repin.Change = { name = "compose", from = "v0.8.12", to = "v0.9.0" }
 		local text =
 			'a = "./.lpm/compose@v0.8.12"\nb = "./.lpm/mycompose@v0.8.12"\nc = "x-compose@v0.8.12"\ncompose@v0.8.12'
 		local rewritten, count = Repin.rewrite(text, change)
@@ -178,7 +178,7 @@ return { package = {
 
 	test.it("tells a pin that is behind from a tag that moved", function()
 		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.1.0\n"
-		local pin = { source = "src", rev = "v1.0.0", commit = "aaa1" }
+		local pin: Repin.Recorded = { source = "src", rev = "v1.0.0", commit = "aaa1" }
 		expect((Repin.audit(pin, listing, false))):toEqual({
 			rev = "v1.0.0",
 			commit = "aaa1",
@@ -191,7 +191,7 @@ return { package = {
 			behind = true,
 			moved = false,
 		})
-		local retagged = { source = "src", rev = "v1.0.0", commit = "ccc3" }
+		local retagged: Repin.Recorded = { source = "src", rev = "v1.0.0", commit = "ccc3" }
 		expect((Repin.audit(retagged, listing, true))):toEqual({
 			rev = "v1.1.0",
 			commit = "bbb2",
@@ -233,7 +233,8 @@ return {
 		expect((Repin.rewrite(text, { name = "play", from = "v1.0.0", to = commit }))):toContain(
 			('rev = "%s", commit = "%s"'):format(commit, commit)
 		)
-		local ok, problem = pcall(Repin.rewrite, text, { name = "play", from = "v1.0.0", to = "v1.1.0" }, nil)
+		local unresolved: Repin.Change = { name = "play", from = "v1.0.0", to = "v1.1.0" }
+		local ok, problem = pcall(Repin.rewrite, text, unresolved, nil)
 		expect(ok):toBe(false)
 		expect(problem):toBe("play records the commit of v1.0.0, and v1.1.0 did not resolve to one")
 	end)
