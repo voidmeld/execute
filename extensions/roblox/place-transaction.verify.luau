@@ -11,15 +11,17 @@ local UPLOAD, SETTLE = 40, 60
 local COMMIT = string.rep("a", 40)
 local HAND = "hand"
 
-type Version = { number: number, bytes: string }
+type Version = { number: number, bytes: string, at: number }
 type Landing = { at: number, placeId: string, bytes: string, answer: (number: number) -> () }
 type World = {
 	files: { [string]: string },
 	places: { [string]: { Version } },
 	landings: { Landing },
 	now: number,
+	lag: number,
 	busy: boolean,
 	pause: () -> (),
+	listed: (placeId: string) -> number,
 	landed: (placeId: string, bytes: string) -> (),
 	send: (placeId: string, bytes: string, delay: number, answer: (number: number) -> ()) -> (),
 	settle: (seconds: number) -> (),
@@ -83,8 +85,17 @@ local function world(): World
 		places = {},
 		landings = {},
 		now = 1000,
+		lag = 0,
 		busy = false,
 		pause = function() end,
+		listed = function(placeId)
+			local versions = at.places[placeId]
+			local index = #versions
+			while index > 1 and versions[index].at + at.lag > at.now do
+				index -= 1
+			end
+			return index
+		end,
 		fault = function(): string?
 			return nil
 		end,
@@ -108,17 +119,17 @@ local function world(): World
 				local landing = assert(table.remove(at.landings, first))
 				local versions = at.places[landing.placeId]
 				local number = versions[#versions].number + 1
-				table.insert(versions, { number = number, bytes = landing.bytes })
+				at.now = math.max(at.now, landing.at)
+				table.insert(versions, { number = number, bytes = landing.bytes, at = at.now })
 				landing.answer(number)
 				at.landed(landing.placeId, landing.bytes)
 			end
 			at.now = target
 		end,
 		store = store,
-		liveVersion = function(_: string, placeId: string): (number?, string?)
+		liveVersion = function(placeId: string): (number?, string?)
 			at.pause()
-			local versions = at.places[placeId]
-			return versions[#versions].number, nil
+			return at.places[placeId][at.listed(placeId)].number, nil
 		end,
 		host = {
 			key = function(): string?
@@ -135,7 +146,7 @@ local function world(): World
 	}
 	at = created
 	for _, placeId in { "11", "12", "13", "21", "22" } do
-		at.places[placeId] = { { number = 0, bytes = "old" } }
+		at.places[placeId] = { { number = 0, bytes = "old", at = 0 } }
 	end
 	return created
 end
@@ -158,8 +169,8 @@ local function open(at: World, name: string?, liveVersion: Transaction.LiveVersi
 		{ name = name or "release", directory = "journal", uploadSeconds = UPLOAD, settleSeconds = SETTLE },
 		at.store,
 		digest,
-		liveVersion or function(universeId, placeId)
-			return at.liveVersion(universeId, placeId)
+		liveVersion or function(placeId)
+			return at.liveVersion(placeId)
 		end
 	)
 end
@@ -197,6 +208,7 @@ local function simulate(seed: number, tally: Tally)
 		state = state * 16807 % 2147483647
 		return state % limit + 1
 	end
+	at.lag = ({ 0, 20, SETTLE + 10, 2 * SETTLE, 4 * SETTLE })[roll(5)]
 	local function count(event: string)
 		tally[event] = (tally[event] or 0) + 1
 	end
@@ -252,14 +264,18 @@ local function simulate(seed: number, tally: Tally)
 			at.busy, actor.holds = false, false
 			return outcome
 		end
-		actor.liveVersion = function(_: string, placeId: string): (number?, string?)
+		actor.liveVersion = function(placeId: string): (number?, string?)
 			at.pause()
 			if not calm and roll(30) == 1 then
 				count("failed read")
 				return nil, "offline"
 			end
-			actor.read[placeId] = #at.places[placeId]
-			return live(at, placeId).number, nil
+			local index = at.listed(placeId)
+			if index < #at.places[placeId] then
+				count("late list")
+			end
+			actor.read[placeId] = index
+			return at.places[placeId][index].number, nil
 		end
 		actor.host.place = table.clone(at.host.place)
 		actor.host.place.publish = function(_: string, _: string, placeId: string, bytes: string)
@@ -303,7 +319,29 @@ local function simulate(seed: number, tally: Tally)
 		check(rank >= (newest[placeId] or 0), bytes .. " replaced a newer release")
 		newest[placeId] = rank
 	end
+	local function answered(contract: string, placeId: string, number: number): boolean
+		for _, actor in actors do
+			for index, place in actor.plan.places do
+				if actor.contract == contract and place.placeId == placeId then
+					local known = open(at, contract).state(actor.id).places[index]
+					for attempt = 1, if known then known.attempt else 0 do
+						local path = "journal/%s@%s.%s.result-%d.json"
+						local result = at.files[path:format(contract, place.name, actor.id, attempt)] or ""
+						if result:find(('"placeVersionId":"%d"'):format(number), 1, true) then
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
 	publish = function(actor: Actor, placeId: string, bytes: string): (string, unknown, unknown)
+		local last = live(at, placeId)
+		check(
+			last.bytes ~= bytes or not answered(actor.contract, placeId, last.number),
+			bytes .. " was uploaded again after its upload was answered"
+		)
 		local kind = if calm then 1 else roll(8)
 		if kind == 8 then
 			count("refused")
@@ -342,6 +380,13 @@ local function simulate(seed: number, tally: Tally)
 
 	local function report(actor: Actor, outcome: Transaction.Outcome)
 		count(outcome.reason:match("^[%w_]+") or "")
+		local mistaken = tonumber(outcome.reason:match("^place_changed:(%d+)$"))
+		for _, place in actor.plan.places do
+			check(
+				place.name ~= outcome.place or not mistaken or not answered(actor.contract, place.placeId, mistaken),
+				("version %d is its own"):format(mistaken or 0)
+			)
+		end
 		for _, place in actor.plan.places do
 			local versions = at.places[place.placeId]
 			if outcome.ok then
@@ -420,9 +465,9 @@ local function simulate(seed: number, tally: Tally)
 	at.settle(UPLOAD + SETTLE)
 	for _, actor in actors do
 		start(actor)
-		for _ = 1, 2000 do
+		for step = 1, 4000 do
 			resume(actor)
-			at.settle(20)
+			at.settle(if step % 10 == 0 then 100 else 0)
 		end
 		check(actor.thread == nil, ("%s/%s never ends"):format(actor.contract, actor.id))
 	end
@@ -493,6 +538,7 @@ return function(suite: Verify.Harness)
 					"refused",
 					"waited for the lock",
 					"failed read",
+					"late list",
 					"unconfirmed",
 					"publish_unsettled",
 					"publish_ambiguous",
@@ -577,7 +623,7 @@ return function(suite: Verify.Harness)
 		test.it("prepares nothing without permission to read versions, and names the scope", function()
 			local at = world()
 			local answer: number? = nil
-			at.liveVersion = function(_, placeId)
+			at.liveVersion = function(placeId)
 				return if placeId == "13" then nil else 0, "unauthorized:asset:read"
 			end
 			expect(release(at, "one").reason):toBe("live_version_unreadable:unauthorized:asset:read:shop")
@@ -612,6 +658,69 @@ return function(suite: Verify.Harness)
 			answer = 1
 			expect(release(at, "one").ok):toBe(true)
 			expect(#at.places["11"]):toBe(2)
+		end)
+
+		test.it("uploads an answered version once however late the list of versions shows it", function()
+			local at = world()
+			at.send("11", HAND, 0, function() end)
+			at.settle(3 * SETTLE)
+			at.lag = 3 * SETTLE
+			local allowed = { lobby = 1 }
+			for _ = 1, 3 do
+				local outcome = release(at, "one", allowed)
+				expect(outcome.reason):toBe(
+					if outcome.place == "lobby"
+						then "unconfirmed:live_version_behind:1"
+						else "unconfirmed:live_version_behind:0"
+				)
+				at.settle(SETTLE - 1)
+			end
+			expect(#at.places["11"]):toBe(3)
+			at.settle(3)
+			expect(release(at, "one", allowed).versions):toEqual({ lobby = "2", arena = "1", shop = "1" })
+			expect(#at.places["11"]):toBe(3)
+		end)
+
+		test.it("sends nothing when the claim of the place took so long that the wait it promises is short", function()
+			local at = world()
+			local write = at.store.write
+			local slow = 2
+			at.store.write = function(path, bytes)
+				write(path, bytes)
+				if path == "journal/place@12.json" then
+					at.settle(slow)
+				end
+			end
+			local held = release(at, "one")
+			expect(held.reason):toBe("publish_claim_slow")
+			expect(held.place):toBe("arena")
+			expect(live(at, "12").bytes):toBe("old")
+			expect(open(at).state("one").places[2].status):toBe("waiting")
+			slow = 1
+			expect(release(at, "one").versions):toEqual({ lobby = "1", arena = "1", shop = "1" })
+		end)
+
+		test.it("knows its own version after a crash between the answer and the claim of the place", function()
+			for _, repeated in { false, true } do
+				local at = world()
+				expect(open(at).prepare(plan("one", "one"))):toBeNil()
+				local crashed = coroutine.create(function()
+					at.pause = coroutine.yield
+					open(at).run("one", at.host)
+				end)
+				repeat
+					assert(coroutine.resume(crashed))
+				until at.files["journal/release@lobby.one.result-1.json"]
+				at.pause = function() end
+				expect(at.files["journal/place@11.json"]):toContain('"version":0')
+				at.settle(UPLOAD + SETTLE)
+				if repeated then
+					expect(release(at, "one").ok):toBe(true)
+					at.settle(SETTLE)
+				end
+				expect(release(at, "two").reason):toBe("published")
+				expect(live(at, "11").number):toBe(2)
+			end
 		end)
 
 		test.it("waits for any sent upload to settle, counted from its end or from its time limit", function()
@@ -660,6 +769,7 @@ return function(suite: Verify.Harness)
 			end
 			expect(release(at, "one").reason):toBe("destination_preflight_failed")
 			expect(open(at).state("one").status):toBe("prepared")
+			expect(open(at).state("one").places[1]):toEqual({ name = "lobby", status = "waiting", attempt = 1 })
 			at.fault = function()
 				return nil
 			end

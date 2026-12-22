@@ -340,8 +340,17 @@ return function(suite: Verify.Harness)
 			expect(urls):toEqual({ base, base .. "&pageToken=a%20b", base .. "&pageToken=c" })
 
 			table.clear(urls)
-			local _, many = OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/", nil, 2)
+			local crowd: { unknown } = {}
+			for index = 1, 10001 do
+				table.insert(crowd, { id = "run/" .. index })
+			end
+			pages = { { dataStoreEntries = crowd } }
+			local _, many = OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/")
 			expect(many):toBe("too_many")
+			table.remove(crowd)
+			table.clear(urls)
+			expect(#(OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/") or {})):toBe(10000)
+			pages = { { dataStoreEntries = { { id = "run/1" } }, nextPageToken = "a" } }
 			local _, stuck = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
 				return respond({ nextPageToken = "same" })
 			end, PRIVATE, "health", "")
@@ -390,12 +399,12 @@ return function(suite: Verify.Harness)
 	end)
 
 	describe("the live version of a place", function()
-		local function read(rows: { unknown }): (number?, string?)
+		local function read(rows: { unknown }, following: string?): (number?, string?)
 			return OpenCloud.liveVersion("fixture", function(url): OpenCloud.Response
 				expect(url):toBe(
 					OpenCloud.API_BASE .. "/assets/v1/assets/7/versions?maxPageSize=50&filter=published%20%3D%3D%20true"
 				)
-				return respond({ assetVersions = rows })
+				return respond({ assetVersions = rows, nextPageToken = following })
 			end, "7")
 		end
 
@@ -408,7 +417,12 @@ return function(suite: Verify.Harness)
 				}
 			end
 			expect(read({ version(12), version(11, true), version(9, true) })):toBe(11)
+			expect(read({ version(12), version(11, true) }, "more")):toBe(11)
 			expect(read({})):toBe(0)
+			expect(read({ version(12) }, "")):toBe(0)
+			local unseen, incomplete = read({ version(12) }, "more")
+			expect(unseen):toBeNil()
+			expect(incomplete):toBe("incomplete")
 			expect(select(2, read({ version(9, true), version(11, true) }))):toBe("order_unknown")
 			expect(select(2, read({ { path = "assets/8/versions/3", published = true } }))):toBe("malformed")
 			expect(select(

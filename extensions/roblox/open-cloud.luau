@@ -809,6 +809,9 @@ function OpenCloud.liveVersion(apiKey: string, request: Request, placeId: string
 			newest = value
 		end
 	end
+	if newest == 0 and type(fields.nextPageToken) == "string" and fields.nextPageToken ~= "" then
+		return nil, "incomplete"
+	end
 	return newest, nil
 end
 
@@ -851,8 +854,7 @@ function OpenCloud.listEntries(
 	universeId: string,
 	store: string,
 	prefix: string,
-	scope: string?,
-	limit: number?
+	scope: string?
 ): ({ string }?, string?)
 	local within = scope or GLOBAL_SCOPE
 	local filter = if prefix == ""
@@ -883,7 +885,7 @@ function OpenCloud.listEntries(
 				table.insert(ids, name)
 			end
 		end
-		if #ids > (limit or MAX_LISTED_ENTRIES) then
+		if #ids > MAX_LISTED_ENTRIES then
 			return nil, "too_many"
 		end
 		local following = fields.nextPageToken

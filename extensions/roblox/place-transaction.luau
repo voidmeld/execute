@@ -10,6 +10,7 @@ local Retention = require("../../tools/lib/ops-retention")
 local Transaction = {}
 
 local SETTLE_SECONDS = 120
+local CLAIM_SECONDS = 1
 
 export type Place = {
 	name: string,
@@ -32,8 +33,8 @@ export type Host = {
 	place: Publication.Host,
 	log: ((line: string) -> ())?,
 }
-export type LiveVersion = (universeId: string, placeId: string) -> (number?, string?)
-export type PlaceStatus = "waiting" | "refused" | "uncertain" | "uploaded"
+export type LiveVersion = (placeId: string) -> (number?, string?)
+export type PlaceStatus = "waiting" | "uncertain" | "uploaded"
 export type PlaceState = { name: string, status: PlaceStatus, attempt: number, version: string? }
 export type Status = "missing" | "prepared" | "partial" | "uncertain" | "uploaded" | "complete"
 export type State = { status: Status, current: boolean, places: { PlaceState } }
@@ -41,7 +42,7 @@ export type Outcome = { ok: boolean, reason: string, place: string?, versions: {
 
 type Row = { [string]: unknown }
 type Target = { name: string, universeId: string, placeId: string, root: boolean, sha256: string }
-type Claim = { settled: number, version: number }
+type Claim = { settled: number, version: number, place: string?, id: string? }
 type Manifest = { commit: string, places: { Target } }
 
 local function row(value: unknown): Row
@@ -143,7 +144,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		local foreign = if found.transaction == contract.name
 			then nil
 			else "place_owned_by_transaction:" .. tostring(found.transaction)
-		return { settled = settled, version = version }, foreign
+		return { settled = settled, version = version, place = text(found.place), id = text(found.id) }, foreign
 	end
 
 	local function manifest(id: string): Manifest?
@@ -207,7 +208,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		local found = bound(path, target, id)
 		state.version = Evidence.version(found.placeVersionId)
 		if found.status == "REFUSED" then
-			state.status = "refused"
+			state.status = "waiting"
 		elseif state.version and (found.status == "PUBLISHED" or found.status == "HOLD") then
 			state.status = "uploaded"
 		end
@@ -220,7 +221,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		if plan == nil then
 			return state
 		end
-		local counts: { [PlaceStatus]: number } = { waiting = 0, refused = 0, uncertain = 0, uploaded = 0 }
+		local counts: { [PlaceStatus]: number } = { waiting = 0, uncertain = 0, uploaded = 0 }
 		for _, target in plan.places do
 			local place = examine(target, id)
 			table.insert(state.places, place)
@@ -235,8 +236,30 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		return state
 	end
 
-	local function readLive(target: { universeId: string, placeId: string }): (number?, string)
-		local called, found, problem = pcall(liveVersion, target.universeId, target.placeId)
+	local function uploaded(place: string, id: string): (string?, number?, string?)
+		local plan = manifest(id)
+		for _, target in if plan then plan.places else {} do
+			if target.name == place then
+				local state = examine(target, id)
+				if state.status == "uploaded" then
+					return state.version, tonumber(state.version), record(place, id, "result-" .. state.attempt)
+				end
+			end
+		end
+		return nil, nil, nil
+	end
+
+	local function accounted(target: Target): number
+		local last, foreign = claimed(target)
+		local answered: number? = nil
+		if last.place and last.id and not foreign then
+			answered = select(2, uploaded(last.place, last.id))
+		end
+		return math.max(last.version, answered or 0)
+	end
+
+	local function readLive(target: { placeId: string }): (number?, string)
+		local called, found, problem = pcall(liveVersion, target.placeId)
 		if not called then
 			return nil, "live_version_unreadable:read_failed"
 		elseif type(found) ~= "number" or found < 0 or found % 1 ~= 0 then
@@ -347,15 +370,15 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		return artifact, key, foreign or (if left > 0 then ("publish_unsettled:%ds"):format(left) else nil)
 	end
 
-	local function live(target: Target, uploaded: number?): (number, string?)
-		local expected = uploaded or claimed(target).version
+	local function live(target: Target, answered: number?): (number, string?)
+		local expected = answered or accounted(target)
 		local found, problem = readLive(target)
 		if found and found >= expected then
 			return found, if found > expected then ("place_changed:%d"):format(found) else nil
 		elseif found then
 			problem = ("live_version_behind:%d"):format(found)
 		end
-		return found or 0, if uploaded then "unconfirmed:" .. problem else problem
+		return 0, if answered then "unconfirmed:" .. problem else problem
 	end
 
 	local function upload(target: Target, id: string, host: Host, replaces: number?): string?
@@ -383,14 +406,22 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			facts.sha256 = target.sha256
 			return json.serialize(encode(facts))
 		end
-		local at = host.now()
 		local problem = Journal.writeOnce(
 			store,
 			record(target.name, id, "attempt-" .. number),
-			bind({ at = at, replaces = before })
-		) or settles(at + contract.uploadSeconds + settle, before)
+			bind({ at = host.now(), replaces = before })
+		)
 		if problem then
 			return problem
+		end
+		local unsent: string? = nil
+		local place = table.clone(host.place)
+		place.publish = function(sender, universeId, placeId, bytes)
+			local begun = host.now()
+			unsent = settles(begun + contract.uploadSeconds + settle, before)
+				or (if host.now() > begun + CLAIM_SECONDS then "publish_claim_slow" else nil)
+			assert(unsent == nil, unsent)
+			return host.place.publish(sender, universeId, placeId, bytes)
 		end
 		local status, reason, facts, version = Publication.run({
 			key = key,
@@ -398,7 +429,10 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			placeId = target.placeId,
 			root = target.root,
 			artifact = artifact,
-		}, host.place)
+		}, place)
+		if unsent then
+			status, reason, facts = "REFUSED", unsent, {}
+		end
 		local ended = host.now()
 		local answered = status == "PUBLISHED" or status == "HOLD"
 		local result = table.clone(facts)
@@ -480,18 +514,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 	end
 
 	local function retention(place: string): Retention.Target<string>
-		local function uploaded(id: string): (string?, number?, string?)
-			local plan = manifest(id)
-			for _, target in if plan then plan.places else {} do
-				if target.name == place then
-					local state = examine(target, id)
-					if state.status == "uploaded" then
-						return state.version, tonumber(state.version), record(place, id, "result-" .. state.attempt)
-					end
-				end
-			end
-			return nil, nil, nil
-		end
 		return {
 			name = contract.name .. "@" .. place,
 			current = function()
@@ -499,9 +521,11 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 				return found
 			end,
 			successVersion = function(id)
-				return (select(2, uploaded(id)))
+				return (select(2, uploaded(place, id)))
 			end,
-			terminal = uploaded,
+			terminal = function(id)
+				return uploaded(place, id)
+			end,
 			resolved = function()
 				return true
 			end,

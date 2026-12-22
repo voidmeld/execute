@@ -112,9 +112,9 @@ or `destination_preflight_failed`.
 
 ### `OpenCloud.listEntries`
 
-`listEntries(apiKey: string, request: Request, universeId: string, store: string, prefix: string, scope: string?, limit: number?) -> ({ string }?, string?)`
+`listEntries(apiKey: string, request: Request, universeId: string, store: string, prefix: string, scope: string?) -> ({ string }?, string?)`
 
-`listEntries` returns the id of every entry that starts with `prefix`, across all pages. It never returns part of a list: a page that fails gives its reason, and more than `limit` entries, 10,000 by default, give `too_many`.
+`listEntries` returns the id of every entry that starts with `prefix`, across all pages. It never returns part of a list: a page that fails gives its reason, and more than 10,000 entries give `too_many`.
 
 ### `OpenCloud.writeEntry`
 
@@ -126,7 +126,7 @@ or `destination_preflight_failed`.
 
 `liveVersion(apiKey: string, request: Request, placeId: string) -> (number?, string?)`
 
-`liveVersion` returns the newest published version of a place, or 0 when none is published. It needs a key with the `asset:read` scope. The place key for `preflight` cannot also carry that scope, so use a second key. Without the scope it returns `nil` and `unauthorized:asset:read`, and `order_unknown` if the platform stops listing the newest version first. [What was checked](#what-published-proves) against the live service is listed with the transaction.
+`liveVersion` returns the newest published version of a place, or 0 when none is published. It needs a key with the `asset:read` scope. The place key for `preflight` cannot also carry that scope, so use a second key. Without the scope it returns `nil` and `unauthorized:asset:read`, `order_unknown` if the platform stops listing the newest version first, and `incomplete` when the first page holds no published version but more pages follow. [What was checked](#what-published-proves) against the live service is listed with the transaction.
 
 ### `OpenCloud.assetScope`
 
@@ -197,7 +197,7 @@ crash or a refusal: it keeps every place that its records prove and continues wi
 local PlaceTransaction = require("@execute/extensions/roblox/place-transaction")
 local transaction = PlaceTransaction.new(
 	{ name = "production", directory = "ops/publish", uploadSeconds = 300 }, store, sha256,
-	function(_, placeId)
+	function(placeId)
 		return OpenCloud.liveVersion(assetReadKey, request, placeId)
 	end
 )
@@ -232,7 +232,7 @@ The platform gives two facts. The answer to an upload names the version that it 
 Nothing on the platform reports the bytes of a live version. That a version holds the uploaded bytes rests on the answer to the upload.
 
 The version read was checked against the live service, read only, on real places. Every list came newest first, and the newest number was the live version wherever that was known from another source. A key without `asset:read` got status 403.
-Two cases were not checked: a place that has never been published, and a list longer than one page. `liveVersion` reads one page of 50 versions.
+Two cases were not checked: a place that has never been published, and a list longer than one page. `liveVersion` reads one page of 50 versions, and gives a reason when that page cannot settle the answer.
 
 | `reason` | What to do |
 | --- | --- |
@@ -244,6 +244,7 @@ Two cases were not checked: a place that has never been published, and a list lo
 
 An upload starts only when the live version is the last one that this transaction accounted for. Everything else is `place_changed:<version>`: a save from Studio, a place that had versions before its first transaction, or an upload that arrived without an answer.
 To replace that version, name it: `run(id, host, { lobby = 12 })`. The permission covers that one version, so a later change stops the run again. The same call uploads the place again when a finished transaction was overwritten.
+To go back to an earlier commit, prepare it again under a new `id`. Its old one answers `transaction_superseded:<id>`, because a transaction that a newer one replaced never becomes current again.
 
 The platform has no upload that is conditional on the live version. A version that someone saves between the last read and the upload is replaced without a warning, but it stays in the place's history.
 
@@ -251,9 +252,11 @@ The platform has no upload that is conditional on the live version. A version th
 
 An upload can still arrive after its caller gave up. So no upload starts on a place until `settleSeconds`, 120 by default, have passed since the previous upload to it ended, whichever transaction sent it.
 After a crash the end is unknown, and the wait also includes `uploadSeconds`, the longest time that one `publish` call can take with its retries. A run returns `publish_unsettled:<seconds>s` during the wait.
+The journal records that wait right before it sends the upload. If the record takes longer than a second to write, nothing is sent and the run returns `publish_claim_slow`. Run it again.
 Then it uploads a place again if its last upload has no proven answer and nothing arrived. The platform promises no limit for a late upload. One that arrives even later shows as `place_changed`.
 
-`lock` must hold one lock for the whole directory while it calls `work`. A `prepare` needs no lock. It makes the new transaction current at once, so an older run stops before its next upload with `transaction_superseded:<id>`.
+`lock` must hold one lock for the whole directory while it calls `work`. If you stop waiting for `run` from outside, for example with [`Promotion.bounded`](modules.md#toolslibpromotionluau), the lock stays held until the process ends. Give `publish` its own time limit instead.
+A `prepare` needs no lock. It makes the new transaction current at once, so an older run stops before its next upload with `transaction_superseded:<id>`.
 
 Several transactions can share a directory, because every record carries the transaction's name. A place belongs to the first transaction that uploads it, and any other gets `place_owned_by_transaction:<name>`.
 A damaged record, one of another tool, or one that names another place or other bytes throws an error that names its file.
@@ -268,7 +271,7 @@ A damaged record, one of another tool, or one that names another place or other 
 | `complete` | Everything was proven once. Only `run` knows whether it is still live. |
 
 `PlaceTransaction.Contract` is `{ name, directory, uploadSeconds, settleSeconds? }`. `PlaceTransaction.Plan` is `{ id, commit, places, candidate? }`. Each `PlaceTransaction.Place` is `{ name, universeId, placeId, root, artifact }`.
-`PlaceTransaction.LiveVersion` is `(universeId, placeId) -> (number?, string?)`: the live version, 0 when there is none, or nil and a reason.
+`PlaceTransaction.LiveVersion` is `(placeId) -> (number?, string?)`: the live version, 0 when there is none, or nil and a reason.
 `PlaceTransaction.Host` supplies `key(place)`, `now()` in epoch seconds, `lock(work)`, an optional `log`, and `place` as the host of [one publication](#issue-one-journaled-place-publication).
 `PlaceTransaction.Outcome` is `{ ok, reason, place?, versions }`. `PlaceTransaction.State` is `{ status, current, places }`, and each `PlaceTransaction.PlaceState` is `{ name, status, attempt, version? }`.
 `PlaceTransaction.Status` and `PlaceTransaction.PlaceStatus` name the two status sets.
