@@ -8,7 +8,14 @@ local Promotion = {}
 local PROGRESS_SECONDS = 30
 local ON_STALL_SECONDS = 60
 
-export type Result = { exitcode: number, stdout: string, stderr: string, read signal: string?, read timedOut: boolean? }
+export type Result = {
+	exitcode: number,
+	stdout: string,
+	stderr: string,
+	read ok: boolean?,
+	read signal: string?,
+	read timedOut: boolean?,
+}
 export type Outcome = { ok: boolean, lines: { string } }
 export type Beat = { pid: number, at: number, phase: string, budget: number }
 export type Sequence = {
@@ -212,7 +219,7 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		end)
 		else nil
 	local latest: Beat = { pid = 0, at = os.time(), phase = "stage start", budget = supervision.budget }
-	local state: { ended: string? } = { ended = nil }
+	local state: { ended: string?, killing: boolean } = { ended = nil, killing = false }
 	local sampled: string? = nil
 	local handled: string? = nil
 	local function trees(): { number }
@@ -254,9 +261,11 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 			end, ON_STALL_SECONDS)
 		end
 		local killed = true
+		state.killing = true
 		for _, pid in pids do
 			killed = pcall(supervision.killTree, pid) and killed
 		end
+		state.killing = false
 		handled = if killed then key else nil
 	end
 	local watcher = task.spawn(function()
@@ -278,6 +287,9 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		env = supervision.env,
 	}
 	local ok, result = pcall(supervision.run, argv, options)
+	while state.killing do
+		task.wait(0.05)
+	end
 	task.cancel(watcher)
 	interrupt:close()
 	if terminate ~= nil then

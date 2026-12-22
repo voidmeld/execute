@@ -226,6 +226,10 @@ return function(suite: Verify.Harness)
 				expect(#seen):toBe(2)
 				expect(seen[2]):toContain("sleep 41")
 				local child = assert(tonumber(result.stdout:match("^child (%d+)")))
+				local limit = os.clock() + 5
+				while #LaneProcess.processes(child) > 0 and os.clock() < limit do
+					task.wait(0.1)
+				end
 				expect(#LaneProcess.processes(child)):toBe(0)
 				expect(fs.exists(root .. "/stage.pid")):toBe(false)
 				return true
@@ -245,6 +249,22 @@ return function(suite: Verify.Harness)
 				expect(stalled):toBeTruthy()
 				expect(result.exitcode):toBe(137)
 				expect(result.stdout):toBe("out\n")
+				return true
+			end)
+		end)
+
+		it("finishes killing the tree after the stage itself has died", function()
+			Temporary.run(Temporary.root(), "promotion-kill", function(root)
+				local stage = supervision(root)
+				stage.budget, stage.capture = 0, nil
+				local finished = false
+				stage.killTree = function(pid: number)
+					process.run({ "kill", "-KILL", tostring(pid) })
+					task.wait(0.5)
+					finished = true
+				end
+				expect((Promotion.supervise({ "sleep", "43" }, stage)).exitcode):toBe(137)
+				expect(finished):toBe(true)
 				return true
 			end)
 		end)
