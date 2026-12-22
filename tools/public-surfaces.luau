@@ -11,7 +11,6 @@ local tables: { { string } } = {
 	{ "ConfigSource", "extensions/luau/config-source" },
 	{ "ImpactedGroups", "extensions/luau/impacted-groups" },
 	{ "LaneHygiene", "extensions/luau/lane-hygiene" },
-	{ "Lanes", "extensions/luau/lanes" },
 	{ "PassRecords", "extensions/luau/pass-records" },
 	{ "RegisterLimit", "extensions/luau/register-limit" },
 	{ "ScopedChecks", "extensions/luau/scoped-checks" },
@@ -70,6 +69,7 @@ local tables: { { string } } = {
 }
 local functions: { { string } } = {
 	{ "CheckResult", "tools/lib/check-result" },
+	{ "ExitCode", "tools/lib/exit-code" },
 	{ "LandBatch", "tools/lib/land-batch" },
 	{ "LandPrecheck", "tools/lib/land-precheck" },
 	{ "LaneHygieneHost", "tools/lib/lane-hygiene-host" },

@@ -68,8 +68,6 @@ target extensions/luau/call-scanner.luau
 target extensions/luau/call-scanner.verify.luau
 target extensions/luau/lane-hygiene.luau
 target extensions/luau/lane-hygiene.verify.luau
-target extensions/luau/lanes.luau
-target extensions/luau/lanes.verify.luau
 target extensions/luau/register-limit.luau
 target extensions/luau/register-limit.verify.luau
 target extensions/luau/scoped-checks.luau
@@ -88,6 +86,9 @@ target tools/checks-config.luau
 target tools/gate.luau
 target tools/landing.verify.luau
 target tools/lane-operations.verify.luau
+target tools/lane-helpers.lute.verify.luau
+target tools/ecosystem-pins.lute.verify.luau
+target .github/workflows/ecosystem-pins.yml
 target tools/lib/landing.luau
 target tools/lib/land-evidence.luau
 target tools/land-evidence.verify.luau
@@ -106,9 +107,13 @@ target tools/ops-storage.verify.luau
 target tools/promotion.lute.verify.luau
 target tools/release-journal.verify.luau
 target tools/release-outcome.verify.luau
-target tools/supervise-lanes.luau
-target tools/tick-lanes.luau
-target tools/tick-lanes.verify.luau
+target examples/lanes.luau
+target tools/lib/lane-hygiene-host.luau
+target tools/lane-hygiene-host.lute.verify.luau
+target tools/lib/lane-process.luau
+target tools/lane-process.lute.verify.luau
+target tools/lib/exit-code.luau
+target tools/exit-code.lute.verify.luau
 target tools/type-policy.verify.luau
 target extensions/roblox/ecosystem/pins.luau
 target templates/product/ecosystem/default.project.json

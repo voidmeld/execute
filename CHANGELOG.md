@@ -4,6 +4,25 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## Unreleased
+
+Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
+
+- `Promotion.bounded(call, seconds, log?)` limits any call that waits and cancels it at the limit. `Promotion.supervise` can record the stage's own process ID (`pidPath`), end the stage when its parent is gone (`parentAlive`), run a callback before it kills a silent tree (`onStall`) and return the child's output (`capture`).
+- `LaneProcess.tree`, `processes` and `killTree` read and end a whole process tree.
+- **Breaking:** a command that a signal or a timeout ended counts as failed everywhere. The runtime can report exit code 0 for such a command, so a killed landing check was pushed and recorded as passed. `tools/lib/exit-code.luau` reads a result the way a shell does: 124 for a timeout and 128 plus the signal number.
+- `land-evidence` accepts `interfaceExclude`, for paths that are not interface changes, and `waivers`, which says which waivers a project accepts, on which paths, for which lanes, and whether a text-only waiver must change quoted text alone.
+- `lane-operations` accepts `landingPause`, which stops later helpers with their children while a landing runs under high load and resumes them after a crash, a failed tick or a policy change. `pruneContinuations` drops continuation requests that can never run.
+- `reportedIdleSeconds` now measures the CPU time of a helper's whole process tree and ends the whole tree, so a helper that waits on a busy child is no longer ended. `reportedIdleChildren` names the children that may end with it.
+- `Checklist.pins(rows, known, baseline)` requires each name a passing acceptance row cites to belong to something that runs, and lets the count of unpinned rows only fall. `Checklist.evaluators` builds the known names from registrations in code, and `ChecklistHost.pins` checks a working tree.
+- The post-publish smoke check enforces `timeoutSeconds` while the probe runs. It used to compare the time only after the probe returned, so a stuck probe held the release.
+- `tools/repin.luau` updates the commit recorded beside a pin with its tag, and plans every file before it writes the first.
+- **Breaking:** `tools/lib/lane-operations.luau` is the one lane module. `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are removed, and the package's `Lanes` export names `lane-operations`. `classify`, `Status` and `Observation` moved there, and `Landing.Config` replaces `Lanes.Landing` without the unused `otherPids` and `pausePatterns`.
+- **Breaking:** `lane-operations.host` returns `tree` instead of `cpuTime`. A `cpuTime` that a host sets itself still takes precedence.
+- **Breaking:** `Repin.rewrite` throws instead of leaving a recorded commit that no longer matches its tag.
+- The scheduled pin check reports an unreachable remote in its run summary, and no longer needs SDK types.
+- `examples/ship.luau` runs each stage as a real child process under `Promotion.supervise`, and `examples/lanes.luau` runs the lane queue. The lane reference no longer names model versions.
+
 ## 0.56.0
 
 Follow [Upgrading](docs/UPGRADING.md#0560) to move a product to this release. An entry that starts with **Breaking:** needs a step there.

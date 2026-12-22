@@ -16,7 +16,7 @@ lute run tools/check.luau
 
 The command ships from 0.56.0 on. A product on an older release takes the [0.56.0 steps](#0560) first.
 
-It rewrites the `rev` in `pkg.luau`, each `<name>@<old rev>` mount in aliases, lint rule paths and Rojo projects, and pinned `/blob/<old rev>/` links to that library.
+It rewrites the `rev` in `pkg.luau` and in any file that records the pin, with the `commit` recorded beside it. It also rewrites each `<name>@<old rev>` mount in aliases, lint rule paths and Rojo projects, and pinned `/blob/<old rev>/` links to that library.
 It reads every tracked text file except the lock and `CHANGELOG.md`, and `--exclude=<path>` skips another file. It prints each file it changed.
 Before it writes, it fetches each named revision and refuses one the remote does not hold, a name that is not pinned, and a revision that is not a release tag or full commit.
 When a pin's remote cannot be read, the command warns and nothing follows that pin on that run.
@@ -24,6 +24,27 @@ A dependency that another pinned package declares follows that package: with Fac
 Pass `--latest` to move every tag pin to its newest release tag. A pin on a full commit moves only when you name it.
 Review the release history of each library before you commit.
 Commit `pkg.luau`, `pkg.lock.luau`, the skill pointers and the rewritten files together.
+
+## 0.57.0
+
+Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release changed.
+
+- A check, setup or build command that a signal or a timeout ended now fails. It used to count as passed when the runtime reported exit code 0 for it. A custom runner should return the whole result, with `signal`, `timedOut` and `ok`, so the callers can tell. Use [`ExitCode`](api/modules.md#toolslibexit-codeluau) for your own checks of a command result.
+- `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are gone. `tools/lib/lane-operations.luau` is the one lane module, and the `Lanes` export of the package now names it.
+- Remove `otherPids` and `pausePatterns` from a landing configuration. Execute never read them there; `Landing.Policy.peers` names the processes a landing pauses.
+- `lane-operations.host` measures the CPU time of a helper's whole process tree and no longer returns `cpuTime`. A host that sets its own `cpuTime` keeps it.
+- `Repin.rewrite` throws when an entry records a `commit` and the change does not say which commit the new tag names. Set `commit` in the change.
+
+| Removed | Replacement |
+| --- | --- |
+| `Lanes.classify`, `Lanes.Observation`, `Lanes.Status` | The same names in `LaneOperations` |
+| `Lanes.selectStarts`, `Lanes.runTick`, `tick-lanes.luau` | `LaneOperations.run` with the `tick` action. Its queue is one brief file per lane under `<stateDir>/queue`, with [caps and slots](api/lanes.md#dispatching-capped-lanes) in the policy. |
+| `supervise-lanes.luau` | The `status` action of the product's `tools/lanes.luau` |
+| `Lanes.hygiene` | `LaneHygiene.run` in `extensions/luau/lane-hygiene.luau` |
+| `Lanes.land` | `Landing.command`, or `Landing.run` for one batch |
+| `Lanes.Landing` | `Landing.Config` in `tools/lib/landing.luau` |
+
+Let the workers of an old `tick-lanes` state file finish before you switch, because the two ledgers have different columns.
 
 ## 0.56.0
 

@@ -13,7 +13,6 @@ These packaged modules have a full entry for every export on their topical page 
 | `extensions/luau/attribute-access.luau` | `AttributeAccess` | [Attribute access](checks.md#attribute-access) |
 | `extensions/luau/call-scanner.luau` | `CallScanner` | [Call scanner](checks.md#call-scanner) |
 | `extensions/luau/impacted-groups.luau` | `ImpactedGroups` | [Impacted groups](checks.md#impacted-groups) |
-| `extensions/luau/lanes.luau` | `Lanes` | [Lanes](lanes.md#lanes) |
 | `extensions/luau/register-limit.luau` | `RegisterLimit` | [Register limit](checks.md#register-limit) |
 | `extensions/luau/scoped-checks.luau` | `ScopedChecks` | [Scoped checks](checks.md#scoped-checks) |
 | `extensions/luau/silent-fallbacks.luau` | `SilentFallbacks` | [Silent fallbacks](checks.md#silent-fallbacks) |
@@ -32,7 +31,7 @@ A product normally calls a small set of entry points and lets them call the rest
 | Area | Entry points |
 | --- | --- |
 | Product kit | `ProductScaffold.plan`, `ProductLint.audit`, `ProductSeat.sources`, `ChecklistHost.burndown` and `ChecklistHost.features` |
-| Lanes | `LaneOperations.run` with `LaneOperations.host`, or the host-free core in [lanes](lanes.md#lanes) |
+| Lanes | `LaneOperations.run` with `LaneOperations.host` |
 | Landing | `Landing.command`, with `LandHost.new` to build its command host |
 | Release | `Promotion.sequence`, `Promotion.supervise`, `ReleaseJournal.record` and `OpsRetention.run` |
 | Operator | `OperatorBrief.compose` fed by `ProductSeat.sources` |
@@ -96,14 +95,18 @@ Parses the acceptance ledger and the feature map. Referred to as `Checklist`. Se
 | `Checklist.status(text) -> string` | Returns the status that the text starts with, or `other`. |
 | `Checklist.files(entry, read?) -> { File }` | Returns the entry itself when it holds a table or no reader is given. Otherwise it returns the linked ledger files. It throws `<path>:<line>: links to ...` for a link that does not resolve or has no table. |
 | `Checklist.ledger(source) -> { Row }` | Parses and validates the five-column ledger. It throws `<path>:<line>: <fact>` for the first malformed row, and when there are no rows. |
-| `Checklist.rows(text, idPattern) -> { Row }` | Reads table rows whose first cell matches the pattern, without validating them. |
+| `Checklist.rows(text, idPattern, path?) -> { Row }` | Reads table rows whose first cell matches the pattern, without validating them. A path adds `file` and `line` to each row. A passing row whose status cell also names a failure or a gap has `mixed` set. |
+| `Checklist.citations(cell) -> ({ string }, boolean)` | Returns the names a scenario cell cites before any `new:` marker, and whether it has that marker. |
+| `Checklist.evaluators(files, registrations) -> Known` | Maps each name that the registrations define to its file, line and runner. A definition that a runner reaches wins over one that nothing runs. |
+| `Checklist.pins(rows, known, baseline) -> Pins` | Checks that [each cited name runs](product-kit.md#pinning-rows-to-checks-that-run) and that no more than `baseline` rows are unpinned. It throws for a baseline that is not a nonnegative whole number. |
+| `Checklist.pinLine(label, pins) -> string` | Formats the unpinned count, the baseline and the finding count. |
 | `Checklist.tally(rows) -> Tally` | Counts rows per status and rows without a scenario. |
 | `Checklist.line(label, tally) -> string` | Formats one burn-down line for a tally. |
 | `Checklist.lines(label, rows) -> { string }` | Returns one line per ledger file when there are several, then the total line. |
 | `Checklist.featureMap(ledgers, files, exists, columns?) -> FeatureMap` | Cross-checks feature rows against ledger IDs, links and source paths, and returns the findings. |
 | `Checklist.featureLine(label, map) -> string` | Formats the feature count, the count without a covering check, and the finding count. |
 
-Types: `Checklist.Row` is `{ id, status, scenario, unscripted, file?, line? }`. `Checklist.Tally` is `{ rows, counts, unscripted }`. `Checklist.File` is `{ path, text }`. `Checklist.Index` adds `read` to a file. `Checklist.FeatureColumns` is `{ id, acceptance, check, paths }`. `Checklist.Finding` is `{ path, line, fact }`. `Checklist.FeatureMap` is `{ features, unscripted, findings }`.
+Types: `Checklist.Row` is `{ id, status, scenario, unscripted, file?, line?, mixed? }`. `Checklist.Tally` is `{ rows, counts, unscripted }`. `Checklist.File` is `{ path, text }`. `Checklist.Index` adds `read` to a file. `Checklist.FeatureColumns` is `{ id, acceptance, check, paths }`. `Checklist.Finding` is `{ path, line, fact }`. `Checklist.FeatureMap` is `{ features, unscripted, findings }`. `Checklist.Registration` is `{ files, calls?, names?, runner?, reached? }`. `Checklist.Evaluator` is `{ path, line, runner? }`, and `Checklist.Known` maps a name to one. `Checklist.Pins` is `{ rows, unpinned, baseline, findings }`.
 
 ### `tools/lib/checklist-host.luau`
 
@@ -113,7 +116,11 @@ Runs the checklist parsers against the filesystem and prints the result. Referre
 | --- | --- |
 | `ChecklistHost.burndown(ledger, rerun) -> number` | Prints the burn-down lines and returns 0. For a malformed ledger it prints the problem and the rerun command, and returns 1. |
 | `ChecklistHost.featureMap(root, ledger, paths, columns?) -> FeatureMap` | Reads the ledger and the feature files under `root`. A path ending in `/` means every Markdown file in that directory. A missing file becomes a `does not exist` finding. |
+| `ChecklistHost.evaluators(root, registrations) -> Known` | Reads the files Git tracks or would add under `root` and returns `Checklist.evaluators` of those a registration selects. |
+| `ChecklistHost.pins(root, policy, write, rerun) -> number` | Prints each pin finding and the count line. It returns 1 with a rerun hint when there are findings or an input cannot be read, otherwise 0. With `write`, a clean run records a lower count in the baseline file. |
 | `ChecklistHost.features(ledger, paths, columns, rerun) -> number` | Prints each finding and the feature line. It returns 1 with a rerun hint when there are findings or the ledger cannot be read, otherwise 0. |
+
+Type: `ChecklistHost.PinPolicy` is `{ ledger, idPattern?, registrations, baseline }`, with paths relative to the root.
 
 ### `tools/lib/land-evidence.luau`
 
@@ -121,10 +128,10 @@ Checks that a lane report names the evidence its changes need. Referred to as `E
 
 | Export | What it does |
 | --- | --- |
-| `Evidence.problem(policy, report, paths, changes, files, folder) -> string?` | Returns the first evidence problem of a report for the changed paths, or nil. |
+| `Evidence.problem(policy, report, paths, changes, files, folder, lane?) -> string?` | Returns the first evidence problem of a report for the changed paths, or nil. It throws `name the lane to apply refusedLanes` when the policy refuses lanes and none is given. |
 | `Evidence.report(policy, run, disk) -> function` | Returns a `(repo, lane) -> string?` reader that fits the `report` field of the landing policy. It asserts `set at least one evidence device` when the policy lists none. The reader returns the report text, and throws the refusal as a plain string when the report is missing or malformed or the lane's diff lacks required evidence. |
 
-Types: `Evidence.Policy` holds the report and evidence folders, the path patterns, the required devices and the review words. `Evidence.Entry` is `{ name, type }`. `Evidence.Disk` names the five filesystem functions the reader uses.
+Types: `Evidence.Policy` holds the report and evidence folders, the path patterns, the required devices and the review words. `Evidence.Waivers` is `{ allow?, toolingExclude?, textLiterals?, refusedLanes? }`, and `Evidence.Waiver` is `tooling-only` or `text-only`. `Evidence.Entry` is `{ name, type }`. `Evidence.Disk` names the five filesystem functions the reader uses.
 
 ### `tools/lib/cli-harnesses.luau`
 
@@ -187,6 +194,18 @@ Ends a check command. The module returns one function, referred to as `CheckResu
 | --- | --- |
 | `CheckResult(name, findings)` | Prints every finding. With one or more findings it exits the process with code 1. With none it prints `<name>: ok` and returns. |
 
+### `tools/lib/exit-code.luau`
+
+Tells a finished command from one that was cut short. The module returns one function, referred to as `ExitCode`.
+Lute reports exit code 0 for a command that a signal or a timeout ended, so a plain `exitcode == 0` test would count a killed check as a pass.
+
+| Export | What it does |
+| --- | --- |
+| `ExitCode(result) -> number` | Returns the exit code when it is not 0, 124 for a timeout, 128 plus the number for a signal, 1 for any other result whose `ok` is false, and otherwise 0. |
+
+Type: `ExitCode.Ended` is `{ exitcode, ok?, signal?, timedOut? }`, which `process.run` returns.
+The modules that judge a command result read it this way. Pass the whole result through your own runner, not only `exitcode`, `stdout` and `stderr`.
+
 ### `tools/lib/check-runner.luau`
 
 Runs a check with pass reuse and one retry under load. Referred to as `Runner`. See [sharing checks](landing.md#sharing-checks-across-worktrees).
@@ -195,12 +214,12 @@ Runs a check with pass reuse and one retry under load. Referred to as `Runner`. 
 | --- | --- |
 | `Runner.host(root, runtime, capture, fresh?) -> Cache` | Builds a file-backed cache that keeps passes for two days. It throws unless `root` is absolute and `runtime` is not empty. |
 | `Runner.plan(cache, cwd, names) -> table` | Returns `tree`, `hits`, `pending` and `passed(completed)`. With a nil cache or a changed checkout every name is pending. `passed` records only while the tree is still the planned one. |
-| `Runner.run(options) -> Result` | Runs `options.run` and logs load at start and at failure. Under high load it retries a retryable failure once, inside `options.alone` when given. A timeout with exit code 0 is returned with exit code 1. |
+| `Runner.run(options) -> Result` | Runs `options.run` and logs load at start and at failure. Under high load it retries a retryable failure once, inside `options.alone` when given. A timeout or a signal is returned with the exit code that [`ExitCode`](#toolslibexit-codeluau) gives it. |
 | `Runner.check(options, cache, cwd, name, expectedTree?) -> (Result, boolean)` | Returns an empty passing result and true on a cache hit. Otherwise it runs the check, records a pass when the exit code is 0, and returns false. It throws `checkout does not match the requested tree` on a tree mismatch. |
-| `Runner.detail(result) -> string` | Joins standard output and standard error, with `timed out` first for a timed-out result. |
+| `Runner.detail(result) -> string` | Joins standard output and standard error, with `timed out` or `ended by signal <n>` first when that ended the command. |
 | `Runner.retryable(result) -> boolean` | True only for a timeout or a typechecker limit with no named failing case and no other failure line. |
 
-Types: `Runner.Result` is `{ exitcode, stdout, stderr, timedOut? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh? }`.
+Types: `Runner.Result` is `{ exitcode, stdout, stderr, timedOut?, signal? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh? }`.
 
 ### `tools/lib/host-load.luau`
 
@@ -314,7 +333,7 @@ Plans and applies a pin change as text edits. Referred to as `Repin`. The [repin
 | --- | --- |
 | `Repin.pins(manifest) -> Pins` | Reads each `name = { source = ..., rev = ... }` entry of a manifest, on one line or several, into `{ source, rev }` by name. |
 | `Repin.plan(manifest, requested) -> ({ Change }?, string?)` | Returns the changes that move each requested name to its revision, sorted by name, without those already current. It refuses `pkg.luau pins no <name>: add the dependency first` and `<name>=<rev> is not a release tag or a full commit`. |
-| `Repin.rewrite(text, change, source?) -> (string, number)` | Rewrites the named entry's `rev`, every `<name>@<from>` mount and, given the source, its `/blob/<from>/` and `/tree/<from>/` links. It returns the text and the number of edits, and leaves a longer revision that only starts with `<from>` alone. |
+| `Repin.rewrite(text, change, source?) -> (string, number)` | Rewrites the named entry's `rev`, the `commit` recorded beside it, every `<name>@<from>` mount and, given the source, its `/blob/<from>/` and `/tree/<from>/` links. It returns the text and the number of edits, and leaves a longer revision that only starts with `<from>` alone. It throws `<name> records the commit of <from>, and <to> did not resolve to one` when an entry records a commit and the change names a tag without `commit`. |
 | `Repin.latest(listing) -> string?` | Returns the highest `v<major>.<minor>.<patch>` tag in `git ls-remote --tags` output, or nil when it lists none. |
 | `Repin.valid(rev) -> boolean` | Says whether a revision is a release tag or a 40-character commit. |
 | `Repin.declares(manifest) -> Pins` | Reads only the runtime `dependencies` block of a manifest, so a development dependency never leads another pin. |
@@ -324,11 +343,11 @@ Plans and applies a pin change as text edits. Referred to as `Repin`. The [repin
 | `Repin.tagCommit(listing, tag) -> string?` | Returns the commit a tag names in `git ls-remote --tags` output, preferring the peeled entry of an annotated tag. |
 | `Repin.audit(pin, listing, newest) -> (Audit?, string?)` | Compares a recorded pin with a tag listing. It reports the target tag and commit, whether the pin is `behind` the newest release when `newest` is set and the pin follows no other, and whether its own tag `moved` off the recorded commit. A missing tag returns nil with `<source> has no tag <tag>`. |
 
-Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to }`. `Repin.Recorded` is `{ source, rev, commit, follows? }`. `Repin.Audit` is `{ rev, commit, behind, moved }`.
+Types: `Repin.Pins` maps a name to `{ source, rev }`. `Repin.Change` is `{ name, from, to, commit? }`, where `commit` is the full commit that the tag `to` names. `Repin.Recorded` is `{ source, rev, commit, follows? }`. `Repin.Audit` is `{ rev, commit, behind, moved }`.
 
 ## Lanes
 
-There are two lane APIs. [`extensions/luau/lanes.luau`](lanes.md#lanes) is the host-free decision core: it classifies lanes, selects starts, runs a tick, and plans hygiene and landing through callbacks the adopter supplies. `tools/lib/lane-operations.luau` is the packaged POSIX host and command set. It calls the core for lane classification and hygiene, and adds the brief queue, slots, harness dispatch and landing drain. The product kit's `tools/lanes.luau` uses the packaged one, so a product adopts it by default. Choose the core only when you bring your own queue and host.
+`tools/lib/lane-operations.luau` owns lane dispatch: the brief queue, slots, harnesses, status and the landing drain. The product kit's `tools/lanes.luau` calls it. The other modules in this section are the parts it is built from.
 
 ### `tools/lib/lane-operations.luau`
 
@@ -343,6 +362,7 @@ The `lanes` command of a product. Referred to as `LaneOperations`. See [dispatch
 | `LaneOperations.model(models, tier) -> string` | Returns the model of the `light` or `medium` tier, and the heavy model for any other tier. |
 | `LaneOperations.effort(efforts, tier, chosen?) -> string?` | Returns `chosen` when given, otherwise the effort of that tier, or nil without an efforts table. |
 | `LaneOperations.secondaries(deps) -> { Harness }` | Returns `deps.secondaries`, or the single `deps.secondary` as a list. It throws when both are set. |
+| `LaneOperations.classify(lane, now, capSeconds) -> Status` | Names what one observation shows. See [the status table](lanes.md#laneoperationsclassify). It throws `expected a positive time cap in seconds` for a cap that is not positive. |
 | `LaneOperations.capRule(caps) -> string` | Returns the sentence that tells a brief author which `cap:` values the bounds allow. |
 | `LaneOperations.capSeconds(caps, limit) -> number?` | Turns `<n>m` or `<n>h` into seconds when it lies within the bounds, and `none` into `caps.open`. Anything else is nil. |
 | `LaneOperations.relaneName(name) -> string` | Returns the name for a replacement lane: `12-fix` becomes `12r-fix`, and a name without a leading number gets `-r` appended. |
@@ -350,9 +370,12 @@ The `lanes` command of a product. Referred to as `LaneOperations`. See [dispatch
 | Type | Meaning |
 | --- | --- |
 | `LaneOperations.Policy` | The product's lane settings: state directory, resource header, slot counts, caps, trunk, branch prefix and the optional rules. |
+| `LaneOperations.LandingPause` | `{ keep, spare? }`. See [pausing helpers](lanes.md#pausing-helpers-during-a-landing). |
 | `LaneOperations.Caps` | `{ minimum, maximum, open? }` in seconds. |
 | `LaneOperations.Deps` | Every host function that `run` calls. |
 | `LaneOperations.HostConfig` | `{ primary, secondary?, secondaries?, memory?, resources?, peers, landCommand, idle?, executable, capture? }`. |
+| `LaneOperations.Observation` | `{ startedAt, reported, alive }`, what `classify` reads. |
+| `LaneOperations.Status` | `reported`, `running`, `exited without a report` or `over the cap`. |
 | `LaneOperations.Harness` | A command-line helper: engine, command, models, efforts, `args`, `reportOnStdout`, `promptFlag?` and `exhaustedUntil`. |
 | `LaneOperations.NativeHarness` | `{ engine, models, efforts?, native = true }`, the operator's own harness. |
 | `LaneOperations.Models` | `{ heavy, medium, light }`. |
@@ -363,7 +386,7 @@ The `lanes` command of a product. Referred to as `LaneOperations`. See [dispatch
 
 ### `extensions/luau/lane-hygiene.luau`
 
-The hygiene pass behind `Lanes.hygiene`. Referred to as `LaneHygiene`. See [the hygiene entry](lanes.md#laneshygiene) for its rules.
+The hygiene pass of the lane tick. Referred to as `LaneHygiene`. See [lane hygiene](lanes.md#lane-hygiene) for its rules.
 
 | Export | What it does |
 | --- | --- |
@@ -442,13 +465,18 @@ Supports perpetual lanes that write their own follow-up brief. Referred to as `L
 
 ### `tools/lib/lane-process.luau`
 
-Three small process and report probes. Referred to as `LaneProcess`.
+Small process and report probes. Referred to as `LaneProcess`.
 
 | Export | What it does |
 | --- | --- |
 | `LaneProcess.parsePid(value) -> number` | Returns a positive whole process ID, and throws `expected a positive process ID` for other text. |
 | `LaneProcess.alive(pid) -> boolean` | True when `ps` lists the process and it is not a zombie. It throws when `ps` fails for another reason. |
 | `LaneProcess.reported(file) -> boolean` | True when the path exists and is a regular file. |
+| `LaneProcess.tree(census, root) -> { Entry }` | Reads `ps -Aww -o pid=,ppid=,stat=,time=,command=` text and returns the root process and its descendants, each parent before its children. Ended processes are left out. Empty when the root is not listed. |
+| `LaneProcess.processes(root, capture?) -> { Entry }` | Takes that census now and returns the tree of `root`. It throws when `ps` fails. `capture` replaces the process runner. |
+| `LaneProcess.killTree(root)` | Stops the root and its descendants so none can start another, then kills them all. It throws for a process ID below 2. |
+
+Type: `LaneProcess.Entry` is `{ pid, parent, stopped, cpu, command }`, where `stopped` marks a process that a signal suspended and `cpu` is the cumulative time as `ps` prints it.
 
 ### `tools/lib/lane-quota.luau`
 
@@ -619,7 +647,8 @@ Moves one reviewed commit through ordered channels and supervises each stage. Re
 | `Promotion.sequence(spec) -> Outcome` | Runs `stage(channel)` for each channel in order and returns `{ ok, lines }`. It stops with a held line for `clean_primary_source_required`, `sequence_source_changed`, `sequence_not_admitted` or `sequence_publication_unproven`. A stage that returns `ok = false` also stops it. |
 | `Promotion.onRemote(source, remote, contains?) -> boolean` | True when the remote names the source, or when `contains(source, remote)` says the remote still holds it. |
 | `Promotion.pinnedRemote(source, remote, contains?) -> function` | Wraps a remote reader. The wrapper returns the source while the remote is on it, the real remote otherwise, and passes a read problem through. |
-| `Promotion.supervise(command, supervision) -> (Result, string?)` | Runs the stage command and watches its heartbeat file every two seconds. A silent phase has its process tree killed, and the stall text comes back as the second value. A stop file or signal calls `interrupted` and exits the process with 143 or 130. |
+| `Promotion.supervise(command, supervision) -> (Result, string?)` | Runs the stage command and watches its heartbeat file every two seconds. A silent phase has its process tree killed, and the stall text comes back as the second value, or `parent_lost` when `parentAlive` says so. A stop file or signal calls `interrupted` and exits the process with 143 or 130. |
+| `Promotion.bounded(call, seconds, log?) -> (T?, string?)` | Returns the call's value, or nil with its error text or `bounded_timed_out:<seconds>s`. A call still waiting at the limit is cancelled. It throws unless `seconds` is above 0. |
 | `Promotion.encodeBeat(beat) -> string` | Encodes a heartbeat as `<pid> <at> <budget> <phase>`. |
 | `Promotion.decodeBeat(bytes) -> Beat?` | Decodes that line, and returns nil for nil or malformed bytes. |
 | `Promotion.stalled(beat, now) -> string?` | Returns `phase="<phase>" silent for <n>s (limit <n>s)` once the beat is older than its budget, otherwise nil. |
@@ -632,11 +661,11 @@ Moves one reviewed commit through ordered channels and supervises each stage. Re
 
 | Type | Meaning |
 | --- | --- |
-| `Promotion.Result` | `{ exitcode, stdout, stderr }` of a command. |
+| `Promotion.Result` | `{ exitcode, stdout, stderr, signal?, timedOut? }` of a command. |
 | `Promotion.Outcome` | `{ ok, lines }` of a stage or a sequence. |
 | `Promotion.Beat` | `{ pid, at, phase, budget }`, one heartbeat. |
 | `Promotion.Sequence` | The `spec` of `sequence`: channels, source and the callbacks `commit`, `primary`, `dirty`, `head`, `remote`, `stage`, `published`, `held`, `log`, plus optional `contains` and `admit`. |
-| `Promotion.Supervision` | `stopPath`, `beatPath`, `budget`, `env`, `timeout?`, `terminate`, `run`, `killTree` and `interrupted`. |
+| `Promotion.Supervision` | `stopPath`, `beatPath`, `budget`, `env`, `timeout?`, `terminate`, `run`, `killTree`, `interrupted`, and the optional `pidPath`, `parentAlive`, `onStall` and `capture`. |
 | `Promotion.ReadHost` | `label`, `clock`, `wait`, `log`, `stallSeconds` and `attempts` for `boundedRead`. |
 | `Promotion.CheckoutHost` | `listing`, `modified`, `remove` and `prune` for `pruneCheckouts`. |
 | `Promotion.SourceEntry` | `{ kind, bytes? }`, where only a blob carries bytes. |
