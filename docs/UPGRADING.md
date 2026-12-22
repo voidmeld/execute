@@ -34,14 +34,14 @@ Commit `pkg.luau`, `pkg.lock.luau`, the skill pointers and the rewritten files t
 
 ## 0.57.0
 
-Run the [repin](#repin) with `execute=v0.57.0 verify=v0.21.0`, then apply what the release changed.
+Run the [repin](#repin) with `execute=v0.57.0 verify=v0.21.1`, then apply what the release changed.
 
 - A check, setup or build command that a signal or a timeout ended now fails. Upgrade for this fix first, then [look for landings it let through](#find-landings-that-passed-by-mistake). A custom runner should return the whole result, with `signal`, `timedOut` and `ok`, so the callers can tell. Use [`CommandResult.passed`](api/modules.md#toolslibcommand-resultluau) for your own checks of a command result.
 - `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are gone. The `Lanes` export of the package now names `tools/lib/lane-operations.luau`, so [replace what you used](#replace-the-old-lane-modules).
 - Remove `otherPids` and `pausePatterns` from a landing configuration. The standard landing never read them; `Landing.Policy.peers` names the processes a landing pauses.
 - `lane-operations.host` measures the CPU time of a helper's whole process tree and no longer returns `cpuTime`. A host that sets its own `cpuTime` keeps it.
 - The kit pins Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1. Copy `rokit.toml`, `.github/workflows/ci.yml` and `tools/roblox-types.lock.luau` from a scratch scaffold to take them. Execute itself still runs on Lute `1.0.1-nightly.20261120`.
-- Verify `v0.21.0` is required. It also fails a command that a signal killed. Follow the "Migration" list under 0.21.0 in its release history: simulated text has new sizes, the newest handler of a signal runs first, and a Studio viewport frame has the size of its device.
+- Verify `v0.21.1` is required. It also fails a command that a signal killed. Follow the "Migration" list under 0.21.0 in its release history: simulated text has new sizes, the newest handler of a signal runs first, and a Studio viewport frame has the size of its device.
 - luau-lsp 1.71.0 refuses a table whose type leaves out an optional field that the expected type names. Annotate such a table, or the return value of a custom runner, with the exported type, as in `local change: Repin.Change = { ... }`.
 - `UnitReuse.plan` finds more inputs, so some units run where a stale pass was reused before. Read [the two duties of its caller](api/checks.md#check-reuse), and add an entry or a link for each path that arrives as data. A `git` function that you supply yourself must also answer `ls-files --others`, or no unit is reused.
 - `Promotion.supervise` returns exit code 137 instead of 0 when it found the stage silent. The stall reason is unchanged.
