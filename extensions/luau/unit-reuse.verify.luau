@@ -58,9 +58,69 @@ local function git(status: string, prefix: string, diffs: { [string]: string }):
 			return true, "beef01\n"
 		elseif args[1] == "diff" and diffs[args[4]] then
 			return true, diffs[args[4]]
+		elseif args[1] == "ls-files" then
+			return diffs.others ~= "unlisted", diffs.others or ""
 		end
 		return false, ""
 	end
+end
+
+type Checkout = {
+	files: { [string]: string },
+	entries: { string }?,
+	others: { [string]: string }?,
+	links: Impacted.Links?,
+	unlisted: boolean?,
+}
+
+local function rerun(before: Checkout, changed: string?, after: Checkout?): string?
+	local clock = { now = 1000 }
+	local records: UnitReuse.Records = { store = memory(clock), root = "/reuse", keep = 4, keepSeconds = 3600 }
+	local function plan(at: Checkout): UnitReuse.Plan
+		local others: { [string]: string } = at.others or {}
+		local known: { [string]: string } = {}
+		local tracked: { [string]: boolean } = {}
+		local listed = ""
+		local function add(path: string)
+			known[path] = "file"
+			local parent = path:match("^(.+)/[^/]*$")
+			while parent do
+				known[parent] = "dir"
+				parent = parent:match("^(.+)/[^/]*$")
+			end
+		end
+		for path in at.files do
+			add(path)
+			tracked[path] = true
+		end
+		for path in others do
+			add(path)
+			listed ..= path .. "\0"
+		end
+		local function read(path: string): string?
+			return at.files[path] or others[path]
+		end
+		return UnitReuse.plan({
+			records = records,
+			group = "group",
+			runtime = "runtime",
+			commit = "beef01",
+			rows = { { unit = "unit", entries = at.entries or { "a.verify.luau" } } },
+			tree = UnitReuse.tree({ read = read, aliases = {}, links = at.links }, kinds(known), tracked),
+			git = git("", "", {
+				aaa111 = if changed then changed .. "\0" else "",
+				others = if at.unlisted then "unlisted" else listed,
+			}),
+			hash = UnitReuse.hash(git("", "", {}), read, {}, 64),
+		})
+	end
+	local first = plan(before)
+	if not first.stamps[1] then
+		return first.causes[1]
+	end
+	UnitReuse.record(records, "group", "unit", "aaa111", first.stamps[1], clock.now)
+	local second = plan(after or before)
+	return if second.skips[1] then nil else second.causes[1]
 end
 
 local function set(paths: { string }): { [string]: boolean }
@@ -101,6 +161,7 @@ local tracked = set({ unit, spec, "src/ui.luau", "docs/GUIDE.md", "docs/STATE.md
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
+	local expect = test.expect
 	test.describe("unit reuse", function()
 		test.it("keys a clean top-level checkout by its commit and refuses dirty, fresh and nested runs", function()
 			test.expect(UnitReuse.commit(git("", "", {}), false, "/bin/runtime")):toBe("beef01")
@@ -112,8 +173,8 @@ return function(suite: Verify.Harness)
 		end)
 
 		test.it("reads repository paths from quoted literals and probes only listed top-level names", function()
-			local text = [[x("./docs/A.md" .. 'src/ui/' .. `/docs/B.md` .. "../up" .. "a b" .. "." .. "x//y" .. "src")]]
-			test.expect(UnitReuse.literals(text)):toEqual({ "docs/A.md", "src", "src/ui", "docs/B.md" })
+			local text = [[x("./docs/A.md", 'src/ui/', `/docs/B.md`, "../up", "a b", ".", "x//y", "src", "src")]]
+			test.expect(UnitReuse.literals(text)):toEqual({ "docs/A.md", "src/ui", "docs/B.md", "a b", "x/y", "src" })
 			local probes = 0
 			local kind = UnitReuse.kind({ "docs" }, function(path: string): string?
 				probes += 1
@@ -144,13 +205,168 @@ return function(suite: Verify.Harness)
 			test.expect(UnitReuse.cause({ "src/unrelated.luau" }, dependencies)):toBeNil()
 		end)
 
+		test.it("runs a unit again when a path that it names changes, however the text around it is quoted", function()
+			local texts: { [string]: string } = {
+				['read("docs/a.md")'] = "docs/a.md",
+				["read('./docs/a.md')"] = "docs/a.md",
+				['f("it\'s", \'say "x"\', "docs/a.md")'] = "docs/a.md",
+				["read([[docs/a.md]])"] = "docs/a.md",
+				['show(`{read("docs/a.md")}`)'] = "docs/a.md",
+				['require("./b"); read("art/icon@2x.txt")'] = "art/icon@2x.txt",
+				['read("docs/caf\xc3\xa9 menu.md")'] = "docs/caf\xc3\xa9 menu.md",
+				['if path == "docs/a.md" then read(path) end'] = "docs/a.md",
+			}
+			for text, path in texts do
+				local at: Checkout = { files = { ["a.verify.luau"] = text, [path] = "", ["docs/other.md"] = "" } }
+				expect(rerun(at)):toBeNil()
+				expect(rerun(at, path)):toBe(path)
+				expect(rerun(at, "docs/other.md")):toBeNil()
+			end
+			local commented: Checkout = { files = { ["a.verify.luau"] = '-- "docs/a.md"', ["docs/a.md"] = "" } }
+			expect(rerun(commented, "docs/a.md")):toBeNil()
+		end)
+
+		test.it("runs a unit again for every path that a name built behind a literal directory can mean", function()
+			for _, text in
+				{
+					'read("docs/" .. name)',
+					'read("docs/" .. name .. ".md")',
+					'read("docs" .. "/" .. name)',
+					'read(root .. "/docs/" .. name)',
+					"read(`docs/{name}.md`)",
+					'read(("%s/docs/%s.md"):format(root, name))',
+				}
+			do
+				local at: Checkout = {
+					files = { ["a.verify.luau"] = 'require("./helper")', ["helper.luau"] = text, ["docs/a.md"] = "" },
+				}
+				expect(rerun(at, "docs/a.md")):toBe("docs/a.md")
+				expect(rerun(at, "docs/new.md")):toBe("docs/new.md")
+				expect(rerun(at, "notes/a.md")):toBeNil()
+			end
+		end)
+
+		test.it("finds a path that a caller hands to a helper that joins it to the root", function()
+			local at: Checkout = {
+				files = {
+					["a.verify.luau"] = 'local Read = require("./helper")\nRead("docs/a.md")',
+					["helper.luau"] = 'return function(path) return read(root .. "/" .. path) end',
+					["docs/a.md"] = "",
+					["docs/b.md"] = "",
+				},
+			}
+			expect(rerun(at, "docs/a.md")):toBe("docs/a.md")
+			expect(rerun(at, "docs/b.md")):toBeNil()
+		end)
+
+		test.it("runs a unit again when a directory that it lists gains, changes or loses a file", function()
+			local at: Checkout = {
+				files = {
+					["a.verify.luau"] = 'require("./helper")\nlist("docs")',
+					["helper.luau"] = 'list("art/icons")\nread("art/gone.png")',
+					["docs/a.md"] = "",
+					["art/icons/a.png"] = "",
+					["art/b.png"] = "",
+				},
+			}
+			for _, path in { "docs/a.md", "docs/new/b.md", "art/icons/new.png", "art/gone.png" } do
+				expect(rerun(at, path)):toBe(path)
+			end
+			expect(rerun(at, "art/b.png")):toBeNil()
+			expect(rerun(at, "docs-old/a.md")):toBeNil()
+		end)
+
+		test.it("ignores a single word outside an entry, and resolves a path from the file's own folder", function()
+			local at: Checkout = {
+				files = {
+					["a.verify.luau"] = 'require("./src/ui/helper")',
+					["src/ui/helper.luau"] = 'local kind = "docs"\nread("fixtures/a.json")\nread("../data/b.json")',
+					["docs/a.md"] = "",
+					["src/ui/fixtures/a.json"] = "",
+					["src/data/b.json"] = "",
+				},
+			}
+			expect(rerun(at, "docs/a.md")):toBeNil()
+			expect(rerun(at, "src/ui/fixtures/a.json")):toBe("src/ui/fixtures/a.json")
+			expect(rerun(at, "src/data/b.json")):toBe("src/data/b.json")
+		end)
+
+		test.it("fingerprints the untracked and ignored files that a unit names or reaches", function()
+			local tracked = {
+				["a.verify.luau"] = 'local ids = require("./ids")\nlist("build/out")\nread(".cache/a.txt")',
+				["build/out/kept.txt"] = "",
+			}
+			local base: { [string]: string } = {
+				["ids.luau"] = 'return read("docs/a.md")',
+				["build/out/a.log"] = "one",
+				[".cache/a.txt"] = "one",
+				["other.log"] = "one",
+			}
+			local before: Checkout = { files = tracked, others = base }
+			expect(rerun(before)):toBeNil()
+			expect(rerun(before, "docs/a.md")):toBe("docs/a.md")
+			local expected: { [string]: boolean } = {
+				["ids.luau"] = true,
+				["build/out/a.log"] = true,
+				["build/out/new.log"] = true,
+				[".cache/a.txt"] = true,
+				["other.log"] = false,
+			}
+			for path, stale in expected do
+				local others = table.clone(base)
+				others[path] = "two"
+				expect(rerun(before, nil, { files = tracked, others = others })):toBe(
+					if stale then UnitReuse.STALE else nil
+				)
+			end
+		end)
+
+		test.it("misses a path that arrives as data until an entry names it", function()
+			local files = {
+				["a.verify.luau"] = 'for _, path in decode(read("data/list.json")) do read(root .. "/" .. path) end',
+				["data/list.json"] = '["docs/a.md"]',
+				["docs/a.md"] = "",
+			}
+			expect(rerun({ files = files }, "data/list.json")):toBe("data/list.json")
+			expect(rerun({ files = files }, "docs/a.md")):toBeNil()
+			expect(rerun({ files = files, entries = { "a.verify.luau", "docs/a.md" } }, "docs/a.md")):toBe("docs/a.md")
+			local loader = { ["a.verify.luau"] = "require(process.env.MODULE)", ["b.luau"] = "" }
+			expect(rerun({ files = loader }, "b.luau")):toBeNil()
+		end)
+
+		test.it("follows links, and runs a unit again when the links themselves change", function()
+			local files = { ["a.verify.luau"] = "", ["place.json"] = "", ["src/a.luau"] = "", ["src/b.luau"] = "" }
+			local function linked(targets: { string }): Checkout
+				return {
+					files = files,
+					links = function(path: string): { string }
+						return if path == "a.verify.luau" then targets else {}
+					end,
+				}
+			end
+			expect(rerun(linked({ "src/a.luau" }), "src/a.luau")):toBe("src/a.luau")
+			expect(rerun(linked({ "src/" }), "src/new.luau")):toBe("src/new.luau")
+			expect(rerun(linked({ "src/a.luau" }), "src/b.luau")):toBeNil()
+			expect(rerun(linked({ "src/a.luau", "src/b.luau" }), "src/b.luau", linked({ "src/a.luau" }))):toBe(
+				UnitReuse.STALE
+			)
+		end)
+
+		test.it("always runs a unit whose inputs it cannot know", function()
+			expect(rerun({ files = { ["a.verify.luau"] = "" }, entries = {} })):toBe("no entries")
+			expect(rerun({ files = { ["a.verify.luau"] = "" }, entries = { "ui" } })):toBe("ui is not a file")
+			expect(rerun({ files = { ["a.verify.luau"] = "" }, unlisted = true })):toBe(
+				"untracked files that Git cannot list"
+			)
+		end)
+
 		test.it("depends on the unit, its requires, named repository paths and vendored pins", function()
 			local tree = UnitReuse.tree(source(files), kinds(known), tracked, vendored)
 			local dependencies = UnitReuse.dependencies({ unit, spec }, tree)
 			local directories = table.clone(dependencies.directories)
 			table.sort(directories)
 			test.expect(directories):toEqual({ "docs/samples", "src" })
-			test.expect(dependencies.generated):toEqual({ "src/generated-ids.luau" })
+			test.expect(dependencies.generated):toEqual({ ".cache/stats.log", "src/generated-ids.luau" })
 			for _, path in { unit, spec, "src/ui.luau", "docs/GUIDE.md", ".cache/stats.log", "deps.lock" } do
 				test.expect(dependencies.paths[path]):toBe(true)
 			end
@@ -163,7 +379,8 @@ return function(suite: Verify.Harness)
 			test.expect(UnitReuse.cause({ "docs/STATE.md", "docs/samples.md", "other/a.luau" }, dependencies)):toBeNil()
 			local plain = UnitReuse.dependencies({ unit, spec }, UnitReuse.tree(source(files), kinds(known), tracked))
 			test.expect(plain.paths["deps.lock"]):toBeNil()
-			test.expect(plain.generated):toEqual({ "src/generated-ids.luau", "vendor/lib/core.luau" })
+			test.expect(plain.generated)
+				:toEqual({ ".cache/stats.log", "src/generated-ids.luau", "vendor/lib/core.luau" })
 		end)
 
 		test.it("skips unchanged units for the same runtime and generated files and keeps fixtures whole", function()
@@ -221,9 +438,10 @@ return function(suite: Verify.Harness)
 			})
 			test.expect(plan({}).skips):toEqual({})
 			local generated = plan({ aaa111 = "" }, { ["a.luau"] = "f00d" }, "a.luau")
-			test.expect(generated.stamps[1]):toBe("runtime-1\nf00d a.luau")
+			local stamp = assert(generated.stamps[1])
+			test.expect(stamp:match("^runtime%-1\n%x+$")):toBe(stamp)
 			test.expect(generated.causes[1]):toBe(UnitReuse.STALE)
-			UnitReuse.record(records, "ui", "01-a.check", "aaa111", "runtime-1\nf00d a.luau", 1000)
+			UnitReuse.record(records, "ui", "01-a.check", "aaa111", stamp, 1000)
 			test.expect(plan({ aaa111 = "" }, { ["a.luau"] = "f00d" }, "a.luau").skips[1]):toBe("aaa111")
 			test.expect(plan({ aaa111 = "" }, { ["a.luau"] = "cafe" }, "a.luau").skips[1]):toBeNil()
 			test.expect(plan({ aaa111 = "" }, {}, "a.luau").stamps[1]):toBeNil()
@@ -258,10 +476,11 @@ return function(suite: Verify.Harness)
 			test.expect(plan().skips):toEqual({ "aaa111" })
 		end)
 
-		test.it("fingerprints small generated files without checkout ids and large ones by blob", function()
+		test.it("fingerprints generated files without checkout ids, and a file it cannot read by blob", function()
 			local generated = {
 				["build/identity.luau"] = 'return { commit = "beef01", tree = "cafe02" }',
-				["build/large.luau"] = string.rep("x", 65),
+				["build/large.luau"] = "beef01" .. string.rep("x", 65),
+				["build/other.luau"] = "cafe02" .. string.rep("x", 65),
 			}
 			local asked: { string } = {}
 			local hash = UnitReuse.hash(function(args: { string }): (boolean, string)
@@ -270,12 +489,13 @@ return function(suite: Verify.Harness)
 			end, function(path: string): string?
 				return generated[path]
 			end, { "beef01", "cafe02" }, 64)
-			local hashes = hash({ "build/identity.luau", "build/large.luau", "build/gone.luau" })
+			local hashes = hash({ "build/identity.luau", "build/large.luau", "build/other.luau", "build/image.png" })
 			test.expect(hashes["build/identity.luau"])
 				:toBe('text return { commit = "<checkout>", tree = "<checkout>" }')
-			test.expect(hashes["build/large.luau"]):toBe("d00d")
-			test.expect(hashes["build/gone.luau"]):toBeNil()
-			test.expect(asked):toEqual({ "hash-object", "--", "build/large.luau", "build/gone.luau" })
+			test.expect(hashes["build/large.luau"]:match("^sha256 %x+$")):toBeTruthy()
+			test.expect(hashes["build/large.luau"]):toBe(hashes["build/other.luau"])
+			test.expect(hashes["build/image.png"]):toBe("d00d")
+			test.expect(asked):toEqual({ "hash-object", "--", "build/image.png" })
 		end)
 
 		test.it("keeps the newest records of a unit and drops records past the keep window", function()

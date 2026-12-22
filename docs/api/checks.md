@@ -207,7 +207,7 @@ the project that a test helper starts.
 
 ## Impact inputs
 
-These modules teach [impacted groups](#impacted-groups) and [content keys](#content-keys) about inputs that no `require` shows.
+These modules teach [impacted groups](#impacted-groups) and [unit reuse](#check-reuse) about inputs that no `require` shows.
 
 ```luau
 local lock = assert(read("pkg.lock.luau"))
@@ -254,28 +254,31 @@ Those releases could record a pass for a check that a signal ended.
 the head commit of a clean top-level checkout. `tree(source, kind, tracked, vendored?)` describes the checkout.
 Its `kind`, from `kind(top, probe)`, reports `file` or `dir` for paths under the listed top-level names. `tracked`
 comes from `tracked(git)`. `vendored = { prefix, pins }` makes a vendored file depend on the pin files, not its text.
-`dependencies(entries, tree)` collects a unit's entries, their require closure, the repository files and directories
-named in quoted literals, and the untracked generated files the closure reads. `plan(lookup)` takes `records` (with
-`keep`), `group`, `runtime`, `commit`, `rows`, `tree`, `git` and `hash`. It returns, per row
+
+`plan(lookup)` decides which units may skip. Before you use it, take on two duties that it cannot check. Break either one and it reuses a stale pass:
+
+- **Name each path that arrives as data.** A path read from a file, an environment variable or a command's output appears in no source text, and neither does a module that a computed `require` loads. Add it to the unit's `entries`, or return it from the source's `links`.
+- **Put each environment variable that a unit reads into `runtime`.** The same goes for any other outside input, such as a tool's version.
+
+`plan` takes `records` (with `keep`), `group`, `runtime`, `commit`, `rows`, `tree`, `git` and `hash`. It returns, per row
 `{ unit, entries, fixture? }`, the recorded commit to reuse in `skips`, the first changed dependency in `causes`, and
-the `stamps` to record after a pass. A unit is reused when a record with the same runtime and generated-file hashes
-(`hash(git, read, masks, inline)`) exists at a commit since which none of its dependencies changed. Rows that share a
-`fixture` run together or not at all. After a pass, `record(records, group, unit, commit, stamp, now)` keeps the newest
-`keep` records per unit within `keepSeconds`.
+the `stamps` to record after a pass. Rows that share a `fixture` run together or not at all. After a pass,
+`record(records, group, unit, commit, stamp, now)` keeps the newest `keep` records per unit within `keepSeconds`.
 
-### Content keys
+A unit is reused when a record with the same fingerprint exists at a commit since which none of its dependencies changed.
+It depends on its entries, on everything they reach through requires and links, and on the paths that those Luau files name:
 
-A tree key changes with every commit. A content key changes only with the files that one check reads, so an unrelated commit does not run the check again.
+| In the source text | The unit depends on |
+| --- | --- |
+| `"docs/guide.md"` | That file, also when it does not exist yet. The path counts from the root and from the file's own folder. |
+| `"docs/samples"` | Every file under that directory. |
+| `"docs"` | Every file under it when an entry says so. In any other file a single word is too often no path, so write `"docs/" .. name` or add a link. |
+| `"docs/" .. name`, `` `docs/{name}.md` `` or a `%s` format | Every file that the literal parts can match. |
+| `root .. "/" .. path` | Nothing by itself. The caller that supplies `path` is scanned too, and names it there. |
 
-`unit-reuse.keys(rows, content)` returns a key per row, from its [dependencies](#check-reuse) at a revision. `content` is `{ tree, git, revision, hash, digest }`, with the same `tree` and `hash` as `plan` and a hexadecimal `digest(text)`, such as `OpsFiles.sha256`.
-Tracked inputs count by their Git object, and generated ones by `hash`. A row without a key has an input whose content is unknown, such as a generated directory.
-If a tracked file requires a computed path, the key covers every tracked Luau file.
-
-Set `keys(cwd, tree, names)` on the [check runner's](modules.md#toolslibcheck-runnerluau) cache to use them there, and so in landing prechecks. A check without a key falls back to the tree.
-The runner reads the keys again after a check. It records a pass only when they are unchanged, so an input that moved during the run is never credited.
-A check that reads other inputs, such as a directory or the runner's own files, needs a [link](#impact-inputs) or an entry for each.
-
-`tools/content-keys.lute.verify.luau` in the source checkout runs this against a real repository.
+A file that only your `source` supplies, with no file on disk, adds its requires and links but no named paths.
+The fingerprint holds `runtime`, the set of links, and `hash(git, read, masks, inline)` of each untracked or ignored file that the unit reaches or names. Files in a top-level dot-directory count only when named one by one.
+A unit without entries, or with an entry that is no file, always runs.
 
 ## Register limit
 

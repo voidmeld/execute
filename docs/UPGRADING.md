@@ -42,6 +42,7 @@ Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release chan
 - `lane-operations.host` measures the CPU time of a helper's whole process tree and no longer returns `cpuTime`. A host that sets its own `cpuTime` keeps it.
 - The kit pins Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1. Copy `rokit.toml`, `.github/workflows/ci.yml` and `tools/roblox-types.lock.luau` from a scratch scaffold to take them. Execute itself still runs on Lute `1.0.1-nightly.20261120`.
 - luau-lsp 1.71.0 refuses a table whose type leaves out an optional field that the expected type names. Annotate such a table, or the return value of a custom runner, with the exported type, as in `local change: Repin.Change = { ... }`.
+- `UnitReuse.plan` finds more inputs, so some units run where a stale pass was reused before. Read [the two duties of its caller](api/checks.md#check-reuse), and add an entry or a link for each path that arrives as data. A `git` function that you supply yourself must also answer `ls-files --others`, or no unit is reused.
 - `Repin.rewrite` throws when an entry records a `commit` and the change does not say which commit the new tag names. Set `commit` in the change.
 
 ### Find landings that passed by mistake

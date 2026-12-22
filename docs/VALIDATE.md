@@ -44,7 +44,7 @@ pull request. A changed specification must run through Verify.
 | scoped-checks | [module](../extensions/luau/scoped-checks.luau) | [spec](../extensions/luau/scoped-checks.verify.luau) |
 | silent-fallbacks | [module](../extensions/luau/silent-fallbacks.luau) | [spec](../extensions/luau/silent-fallbacks.verify.luau) |
 | source-scan | [module](../extensions/luau/source-scan.luau) | [spec](../extensions/luau/source-scan.verify.luau) |
-| unit-reuse | [module](../extensions/luau/unit-reuse.luau) | [spec](../extensions/luau/unit-reuse.verify.luau), [content key spec](../tools/content-keys.lute.verify.luau) |
+| unit-reuse | [module](../extensions/luau/unit-reuse.luau) | [spec](../extensions/luau/unit-reuse.verify.luau), [real Git spec](../tools/unit-reuse.lute.verify.luau) |
 | impact inputs | [pins](../extensions/luau/pin-links.luau), [scan roots](../extensions/luau/scan-roots.luau), [projects](../extensions/roblox/project-links.luau) | [pin spec](../extensions/luau/pin-links.verify.luau), [scan spec](../extensions/luau/scan-roots.verify.luau), [project spec](../extensions/roblox/project-links.verify.luau) |
 | worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |
 | open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |

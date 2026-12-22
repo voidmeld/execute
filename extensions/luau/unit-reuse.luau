@@ -1,6 +1,8 @@
 --!strict
+local Files = require("../../tools/lib/ops-files")
 local Impacted = require("./impacted-groups")
 local PassRecords = require("./pass-records")
+local SourceText = require("./source-text")
 
 local UnitReuse = {}
 UnitReuse.STALE = "a generated input or the runtime"
@@ -11,7 +13,12 @@ export type Records = { store: Store, root: string, keep: number, keepSeconds: n
 export type Kind = (path: string) -> string?
 export type Hash = (paths: { string }) -> { [string]: string }
 export type Row = { unit: string, entries: { string }, fixture: string? }
-export type Named = { files: { string }, directories: { string } }
+export type Named = {
+	files: { string },
+	directories: { string },
+	absent: { [string]: boolean }?,
+	built: { string }?,
+}
 export type Vendored = { prefix: string, pins: { string } }
 export type Tree = {
 	source: Impacted.Source,
@@ -20,8 +27,16 @@ export type Tree = {
 	vendored: Vendored?,
 	edges: { [string]: { string } },
 	named: { [string]: Named },
+	links: { [string]: string }?,
 }
-export type Dependencies = { paths: { [string]: boolean }, directories: { string }, generated: { string } }
+export type Dependencies = {
+	paths: { [string]: boolean },
+	directories: { string },
+	generated: { string },
+	named: { Named }?,
+	links: { string }?,
+	open: string?,
+}
 export type Lookup = {
 	records: Records,
 	group: string,
@@ -31,13 +46,6 @@ export type Lookup = {
 	tree: Tree,
 	git: Git,
 	hash: Hash,
-}
-export type Content = {
-	tree: Tree,
-	git: Git,
-	revision: string,
-	hash: Hash,
-	digest: (text: string) -> string,
 }
 export type Plan = { skips: { [number]: string }, causes: { [number]: string }, stamps: { [number]: string } }
 
@@ -81,37 +89,27 @@ function UnitReuse.kind(top: { string }, probe: (path: string) -> string?): Kind
 	end
 end
 
+local function normalized(literal: string): string?
+	local path = literal:gsub("//+", "/"):gsub("^%./", ""):gsub("^/", ""):gsub("/$", "")
+	local padded = "/" .. path .. "/"
+	return if path == "" or padded:find("/%.%.?/") or path:find("\n", 1, true) then nil else path
+end
+
 function UnitReuse.literals(text: string): { string }
 	local found: { string } = {}
 	local seen: { [string]: boolean } = {}
-	local raw: { [string]: boolean } = {}
-	for _, quote in { '"', "'", "`" } do
-		local position = 1
-		local close = "^([%w_%-%./]+)" .. quote
-		while true do
-			local start = string.find(text, quote, position, true)
-			if not start then
-				break
-			end
-			local literal = string.match(text, close, start + 1)
-			position = if literal then start + #literal + 2 else start + 1
-			if literal == nil or raw[literal] then
-				continue
-			end
-			raw[literal] = true
-			local path = literal:gsub("^%./", ""):gsub("^/+", ""):gsub("/+$", "")
-			local parent = path == ".." or path:match("^%.%./") or path:match("/%.%./") or path:match("/%.%.$")
-			if path ~= "" and path ~= "." and not parent and not path:find("//", 1, true) and not seen[path] then
-				seen[path] = true
-				table.insert(found, path)
-			end
+	for _, literal in SourceText.scan(text).literals do
+		local path = normalized(literal)
+		if path and not seen[path] then
+			seen[path] = true
+			table.insert(found, path)
 		end
 	end
 	return found
 end
 
 function UnitReuse.tree(source: Impacted.Source, kind: Kind, tracked: { [string]: boolean }, vendored: Vendored?): Tree
-	return { source = source, kind = kind, tracked = tracked, vendored = vendored, edges = {}, named = {} }
+	return { source = source, kind = kind, tracked = tracked, vendored = vendored, edges = {}, named = {}, links = {} }
 end
 
 function UnitReuse.tracked(git: Git): { [string]: boolean }?
@@ -132,12 +130,14 @@ function UnitReuse.hash(git: Git, read: (path: string) -> string?, masks: { stri
 		local blobs: { string } = {}
 		for _, path in paths do
 			local text = read(path)
-			if text and (#text <= inline or path:find(":", 1, true)) then
+			if text then
 				for _, id in masks do
 					assert(id:match("^%x+$"), "invalid checkout id: " .. id)
 					text = text:gsub(id, "<checkout>")
 				end
-				hashes[path] = "text " .. (text:gsub("\\", "\\\\"):gsub("\n", "\\n"))
+				hashes[path] = if #text <= inline
+					then "text " .. (text:gsub("\\", "\\\\"):gsub("\n", "\\n"))
+					else "sha256 " .. Files.sha256(text)
 			else
 				table.insert(blobs, path)
 			end
@@ -173,8 +173,12 @@ function UnitReuse.edges(file: string, tree: Tree): { string }
 	}
 	Impacted.select({}, { { name = file, entries = { file } } }, stub)
 	if tree.source.links then
-		local linked = tree.source.links(file)
+		local linked = table.clone(tree.source.links(file))
 		table.move(linked, 1, #linked, #probed + 1, probed)
+		table.sort(linked)
+		if tree.links and #linked > 0 then
+			tree.links[file] = Files.sha256(table.concat(linked, "\n")) .. " " .. file
+		end
 	end
 	tree.edges[file] = probed
 	return probed
@@ -185,23 +189,60 @@ local function vendoredPath(tree: Tree, path: string): boolean
 	return vendored ~= nil and path:sub(1, #vendored.prefix) == vendored.prefix
 end
 
+local function matcher(built: string): string?
+	local parts: { string } = {}
+	local anchored = false
+	local path = built:gsub("^.*%.%.?/", ""):gsub("^[/" .. SourceText.HOLE .. "]+/", "")
+	for part in (path .. "/"):gmatch("([^/]*)/") do
+		if part ~= "" then
+			anchored = anchored or (part:find("%w") ~= nil and not part:find(SourceText.HOLE, 1, true))
+			table.insert(parts, (part:gsub("%p", "%%%0"):gsub(SourceText.HOLE .. "+", "[^\n]*")))
+		end
+	end
+	return if anchored then "/" .. table.concat(parts, "/") .. "/" else nil
+end
+
 local function named(file: string, direct: boolean, tree: Tree): Named
 	local found: Named = { files = {}, directories = {} }
 	local vendored = tree.vendored
 	if vendored and vendoredPath(tree, file) then
 		table.move(vendored.pins, 1, #vendored.pins, 1, found.files)
 		return found
-	elseif not tree.tracked[file] then
+	elseif not tree.tracked[file] and tree.kind(file) ~= "file" then
 		return found
 	end
-	for _, literal in UnitReuse.literals(tree.source.read(file) or "") do
-		local exists = tree.kind(literal)
-		if exists == "file" then
-			table.insert(found.files, literal)
-		elseif exists == "dir" and (direct or literal:find("/", 1, true)) then
-			table.insert(found.directories, literal)
+	local scan = SourceText.scan(tree.source.read(file) or "")
+	local absent: { [string]: boolean } = {}
+	local built: { string } = {}
+	for _, text in scan.built do
+		local pattern = matcher(text)
+		if pattern then
+			table.insert(built, pattern)
 		end
 	end
+	local folder = file:match("^(.+)/[^/]*$")
+	for _, literal in scan.literals do
+		local path = normalized(literal)
+		if path == nil then
+			local climbing = if literal:find("\n", 1, true) then nil else matcher(literal)
+			if climbing then
+				table.insert(built, climbing)
+			end
+			continue
+		end
+		local word = not direct and not path:find("/", 1, true)
+		for _, candidate in { path, if folder then folder .. "/" .. path else path } do
+			local kind = tree.kind(candidate)
+			if kind == "file" then
+				table.insert(found.files, candidate)
+			elseif kind == "dir" and not word then
+				table.insert(found.directories, candidate)
+			elseif kind == nil and (not word or path:find("%.%a")) then
+				absent[candidate] = true
+			end
+		end
+	end
+	found.absent, found.built = absent, built
 	return found
 end
 
@@ -209,12 +250,24 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 	local paths: { [string]: boolean } = {}
 	local directories: { string } = {}
 	local generated: { string } = {}
+	local scanned: { Named } = {}
+	local links: { string } = {}
+	local dependencies: Dependencies =
+		{ paths = paths, directories = directories, generated = generated, named = scanned, links = links }
+	if #entries == 0 then
+		dependencies.open = "no entries"
+	end
 	local listed: { [string]: boolean } = {}
 	local function note(path: string)
-		local state = vendoredPath(tree, path) or path:match("^%.") ~= nil
-		if not tree.tracked[path] and not state and not listed[path] then
+		if not tree.tracked[path] and not vendoredPath(tree, path) and not listed[path] then
 			listed[path] = true
 			table.insert(generated, path)
+		end
+	end
+	local function under(directory: string)
+		if not listed[directory .. "/"] then
+			listed[directory .. "/"] = true
+			table.insert(directories, directory)
 		end
 	end
 	local pending = table.clone(entries)
@@ -222,65 +275,141 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 	for _, entry in entries do
 		paths[entry] = true
 		queued[entry] = true
+		if tree.kind(entry) == "dir" then
+			under(entry)
+		elseif not tree.tracked[entry] and tree.kind(entry) ~= "file" and tree.source.read(entry) == nil then
+			dependencies.open = dependencies.open or entry .. " is not a file"
+		end
 	end
 	while #pending > 0 do
-		local file = table.remove(pending)
-		local source = file ~= nil and file:match("%.luau?$") ~= nil and tree.source.read(file) ~= nil
-		if file and (source or tree.source.links) then
-			if source or tree.kind(file) == "file" or (file:find(":", 1, true) and tree.source.read(file)) then
-				note(file)
-			end
+		local file = assert(table.remove(pending))
+		local text = tree.source.read(file)
+		if text then
+			note(file)
+		end
+		if text and (file:match("%.luau?$") or tree.source.links) then
 			for _, target in UnitReuse.edges(file, tree) do
 				local directory = target:match("^(.+)/$")
 				if directory then
-					if not listed[target] then
-						listed[target] = true
-						table.insert(directories, directory)
-					end
+					under(directory)
 				elseif not queued[target] then
 					queued[target] = true
 					paths[target] = true
 					table.insert(pending, target)
 				end
 			end
+			local linked = if tree.links then tree.links[file] else nil
+			if linked then
+				table.insert(links, linked)
+			end
 		end
-		if file and source then
+		if text and file:match("%.luau?$") then
 			local direct = table.find(entries, file) ~= nil
 			local key = if direct then "entry:" .. file else file
 			local found = tree.named[key] or named(file, direct, tree)
 			tree.named[key] = found
+			table.insert(scanned, found)
 			for _, path in found.files do
 				paths[path] = true
 				note(path)
 			end
 			for _, directory in found.directories do
-				if not listed[directory .. "/"] then
-					listed[directory .. "/"] = true
-					table.insert(directories, directory)
-				end
+				under(directory)
 			end
 		end
 	end
 	table.sort(generated)
-	return { paths = paths, directories = directories, generated = generated }
+	table.sort(links)
+	return dependencies
+end
+
+local function reached(paths: { string }): (dependencies: Dependencies) -> { string }
+	local text = "\n/" .. table.concat(paths, "/\n/") .. "/"
+	local starts: { number } = {}
+	local at: { [string]: { string } } = {}
+	local position = 1
+	for _, path in paths do
+		table.insert(starts, position)
+		position += #path + 3
+		local name: string? = path
+		while name do
+			at[name] = at[name] or {}
+			table.insert(at[name], path)
+			name = name:match("^(.+)/[^/]*$")
+		end
+	end
+	local matches: { [string]: { string } } = {}
+	local function match(pattern: string): { string }
+		local found = matches[pattern]
+		if found then
+			return found
+		end
+		found = {}
+		matches[pattern] = found
+		local index = 1
+		while index <= #paths do
+			local first = text:find(pattern, starts[index])
+			if not first then
+				break
+			end
+			while index < #paths and starts[index + 1] <= first do
+				index += 1
+			end
+			table.insert(found, paths[index])
+			index += 1
+		end
+		return found
+	end
+	local appeared: { [Named]: { string } } = {}
+	return function(dependencies: Dependencies): { string }
+		local found: { string } = {}
+		local seen: { [string]: boolean } = {}
+		local function add(more: { string })
+			for _, path in more do
+				if not seen[path] then
+					seen[path] = true
+					table.insert(found, path)
+				end
+			end
+		end
+		for _, path in paths do
+			if dependencies.paths[path] then
+				add({ path })
+			end
+		end
+		for _, directory in dependencies.directories do
+			add(at[directory] or {})
+		end
+		local patterns: { [string]: boolean } = {}
+		for _, scan in dependencies.named or {} do
+			local new = appeared[scan]
+			if new == nil then
+				new = {}
+				for name in scan.absent or {} do
+					for _, path in at[name] or {} do
+						table.insert(new, path)
+					end
+				end
+				appeared[scan] = new
+			end
+			add(new)
+			for _, pattern in scan.built or {} do
+				if not patterns[pattern] and #found < #paths then
+					patterns[pattern] = true
+					add(match(pattern))
+				end
+			end
+		end
+		return found
+	end
 end
 
 function UnitReuse.cause(changed: { string }, dependencies: Dependencies): string?
-	for _, path in changed do
-		if dependencies.paths[path] then
-			return path
-		end
-		for _, directory in dependencies.directories do
-			if path:sub(1, #directory + 1) == directory .. "/" then
-				return path
-			end
-		end
-	end
-	return nil
+	return reached(changed)(dependencies)[1]
 end
 
 function UnitReuse.stamp(runtime: string, dependencies: Dependencies, hashes: { [string]: string }): string?
-	local lines = { runtime }
+	local lines = table.clone(dependencies.links or {})
 	for _, path in dependencies.generated do
 		local hash = hashes[path]
 		if hash == nil then
@@ -288,74 +417,7 @@ function UnitReuse.stamp(runtime: string, dependencies: Dependencies, hashes: { 
 		end
 		table.insert(lines, hash .. " " .. path)
 	end
-	return table.concat(lines, "\n")
-end
-
-local function computes(text: string): boolean
-	for prior, argument in (" " .. text):gmatch("([^%w_])require%f[^%w_]%s*([^\n]*)") do
-		local literal = argument
-			and (argument:match("^[\"'][^\"']*[\"']") or argument:match("^%(%s*[\"'][^\"']*[\"']%s*%)"))
-		if not literal and prior ~= "." and prior ~= ":" then
-			return true
-		end
-	end
-	return false
-end
-
-function UnitReuse.keys(rows: { Row }, content: Content): { [string]: string }
-	local tree = content.tree
-	local ok, output = content.git({ "ls-tree", "-r", "-t", "-z", content.revision })
-	assert(ok, "cannot list the files of " .. content.revision)
-	local values: { [string]: string } = {}
-	local modules: { string } = {}
-	for row in output:gmatch("[^%z]+") do
-		local object, path = row:match("^%d+ %w+ (%x+)\t(.+)$")
-		assert(object and path, "cannot read the files of " .. content.revision)
-		values[path] = object
-		if path:match("%.luau?$") then
-			table.insert(modules, path .. " " .. object)
-		end
-	end
-	local every = "every module " .. content.digest(table.concat(modules, "\n"))
-	local inputs: { [string]: { string } } = {}
-	local open: { [string]: boolean } = {}
-	local wanted: { string } = {}
-	local asked: { [string]: boolean } = {}
-	for _, row in rows do
-		local dependencies = UnitReuse.dependencies(row.entries, tree)
-		local paths = table.clone(dependencies.directories)
-		for path in dependencies.paths do
-			table.insert(paths, path)
-			local text = if path:match("%.luau?$") and tree.tracked[path] then tree.source.read(path) else nil
-			open[row.unit] = open[row.unit] or (text ~= nil and computes(text))
-			if values[path] == nil and not asked[path] then
-				asked[path] = true
-				if tree.source.read(path) or tree.kind(path) == "file" then
-					table.insert(wanted, path)
-				elseif tree.kind(path) == nil then
-					values[path] = "absent"
-				end
-			end
-		end
-		inputs[row.unit] = paths
-	end
-	for path, hash in content.hash(wanted) do
-		values[path] = hash
-	end
-	local keys: { [string]: string } = {}
-	for unit, paths in inputs do
-		local lines = { "unit " .. unit, if open[unit] then every else "" }
-		local known = true
-		for _, path in paths do
-			known = known and values[path] ~= nil
-			table.insert(lines, path .. " " .. (values[path] or ""))
-		end
-		if known then
-			table.sort(lines)
-			keys[unit] = content.digest(table.concat(lines, "\n"))
-		end
-	end
-	return keys
+	return runtime .. (if #lines > 0 then "\n" .. Files.sha256(table.concat(lines, "\n")) else "")
 end
 
 local function folder(records: Records, group: string, unit: string): string
@@ -410,35 +472,59 @@ function UnitReuse.record(records: Records, group: string, unit: string, commit:
 	end
 end
 
-function UnitReuse.plan(lookup: Lookup): Plan
-	local diffs: { [string]: { string } } = {}
-	local unknown: { [string]: boolean } = {}
-	local function changed(since: string): { string }?
-		if unknown[since] then
-			return nil
+local OTHERS = { "ls-files", "-z", "--others", "--", ".", ":(exclude,glob).*/**" }
+
+local function untracked(lookup: Lookup): (dependencies: Dependencies) -> string?
+	local ok, output = lookup.git(OTHERS)
+	local others: { string } = {}
+	for path in (if ok then output else ""):gmatch("[^\0]+") do
+		if not vendoredPath(lookup.tree, path) then
+			table.insert(others, path)
 		end
-		local cached = diffs[since]
-		if cached == nil then
-			local ok, output = lookup.git({ "diff", "--name-only", "--no-renames", since, lookup.commit })
-			if not ok then
-				unknown[since] = true
-				return nil
-			end
-			local paths: { string } = {}
-			for line in output:gmatch("[^\r\n]+") do
-				table.insert(paths, line)
-			end
-			diffs[since] = paths
-			cached = paths
-		end
-		return cached
 	end
+	local reach = reached(others)
+	return function(dependencies: Dependencies): string?
+		if not ok then
+			return "untracked files that Git cannot list"
+		end
+		local noted: { [string]: boolean } = {}
+		for _, path in dependencies.generated do
+			noted[path] = true
+		end
+		for _, path in reach(dependencies) do
+			if not noted[path] then
+				table.insert(dependencies.generated, path)
+			end
+		end
+		table.sort(dependencies.generated)
+		return nil
+	end
+end
+
+function UnitReuse.plan(lookup: Lookup): Plan
+	local diffs: { [string]: (dependencies: Dependencies) -> { string } } = {}
+	local unknown: { [string]: boolean } = {}
+	local function cause(since: string, dependencies: Dependencies): string?
+		if not diffs[since] and not unknown[since] then
+			local ok, output = lookup.git({ "diff", "--name-only", "--no-renames", since, lookup.commit, "-z" })
+			local paths: { string } = {}
+			for path in output:gmatch("[^\r\n\0]+") do
+				table.insert(paths, path)
+			end
+			unknown[since] = not ok
+			diffs[since] = reached(paths)
+		end
+		return if unknown[since] then "unknown commit " .. since else diffs[since](dependencies)[1]
+	end
+	local extend = untracked(lookup)
 	local dependencies: { Dependencies } = {}
 	local generated: { string } = {}
 	local hashed: { [string]: boolean } = {}
 	for index, row in lookup.rows do
-		dependencies[index] = UnitReuse.dependencies(row.entries, lookup.tree)
-		for _, path in dependencies[index].generated do
+		local found = UnitReuse.dependencies(row.entries, lookup.tree)
+		found.open = found.open or extend(found)
+		dependencies[index] = found
+		for _, path in found.generated do
 			if not hashed[path] then
 				hashed[path] = true
 				table.insert(generated, path)
@@ -448,8 +534,10 @@ function UnitReuse.plan(lookup: Lookup): Plan
 	local hashes = lookup.hash(generated)
 	local plan: Plan = { skips = {}, causes = {}, stamps = {} }
 	for index, row in lookup.rows do
-		local stamp = UnitReuse.stamp(lookup.runtime, dependencies[index], hashes)
+		local open = dependencies[index].open
+		local stamp = if open then nil else UnitReuse.stamp(lookup.runtime, dependencies[index], hashes)
 		plan.stamps[index] = stamp
+		plan.causes[index] = open
 		local recorded: { string }, known = {}, false
 		if stamp then
 			recorded, known = UnitReuse.recorded(lookup.records, lookup.group, row.unit, stamp)
@@ -458,13 +546,13 @@ function UnitReuse.plan(lookup: Lookup): Plan
 			plan.causes[index] = UnitReuse.STALE
 		end
 		for _, since in recorded do
-			local paths = changed(since)
-			local cause = if paths then UnitReuse.cause(paths, dependencies[index]) else "unknown commit " .. since
-			if cause == nil then
+			local problem = cause(since, dependencies[index])
+			if problem == nil then
 				plan.skips[index] = since
+				plan.causes[index] = nil
 				break
 			end
-			plan.causes[index] = plan.causes[index] or cause
+			plan.causes[index] = plan.causes[index] or problem
 		end
 	end
 	local partial: { [string]: boolean } = {}

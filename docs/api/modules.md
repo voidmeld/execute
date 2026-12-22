@@ -230,7 +230,7 @@ Runs a check with pass reuse and one retry under load. Referred to as `Runner`. 
 | `Runner.detail(result) -> string` | Joins standard output and standard error, with `timed out` or `ended by signal <n>` first when that ended the command. |
 | `Runner.retryable(result) -> boolean` | True only for a timeout or a typechecker limit with no named failing case and no other failure line. |
 
-Types: `Runner.Result` is `{ exitcode, stdout, stderr, timedOut?, signal? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh?, keys? }`, where `keys` returns [content keys](checks.md#content-keys).
+Types: `Runner.Result` is `{ exitcode, stdout, stderr, ok?, timedOut?, signal? }`. `Runner.Alone` is `(work) -> Result`. `Runner.Options` is `{ label, log, load?, run, alone?, retry? }`. `Runner.Cache` is `{ records, git, runtime, fresh? }`.
 
 ### `tools/lib/host-load.luau`
 
@@ -288,17 +288,16 @@ Reuses one unit of a group after the tree changed. Referred to as `UnitReuse`. S
 | `UnitReuse.STALE` | The cause text `a generated input or the runtime`, used when records exist but none matches the stamp. |
 | `UnitReuse.commit(git, fresh, runtime?) -> string?` | Returns the head commit of a clean checkout at its top level. Returns nil when `fresh` is true, the runtime is empty, the checkout has changes, or Git fails. |
 | `UnitReuse.kind(top, probe) -> Kind` | Returns a caching lookup that calls `probe(path)` only for paths under the listed top-level names. |
-| `UnitReuse.literals(text) -> { string }` | Returns the distinct path-like quoted literals of a source text, without a leading `./`. A literal with a `..` segment is dropped. |
+| `UnitReuse.literals(text) -> { string }` | Returns the distinct quoted literals of a source text that can be paths, without a leading `./`. A literal with a `..` segment is dropped, and so are comments and the arguments of `require`. |
 | `UnitReuse.tree(source, kind, tracked, vendored?) -> Tree` | Bundles those inputs with empty caches. |
 | `UnitReuse.tracked(git) -> { [string]: boolean }?` | Returns the set of tracked files from `git ls-files -z`, or nil when Git fails. |
-| `UnitReuse.hash(git, read, masks, inline) -> Hash` | Returns a function that hashes paths. Text up to `inline` bytes is kept inline with each mask replaced, and other files get their Git blob ID. |
+| `UnitReuse.hash(git, read, masks, inline) -> Hash` | Returns a function that hashes paths. Each mask in a text is replaced first. Text up to `inline` bytes is kept, longer text becomes its SHA-256, and a file that `read` cannot return gets its Git blob ID. |
 | `UnitReuse.edges(file, tree) -> { string }` | Returns the paths that the file's requires probe and its links, cached per tree. |
-| `UnitReuse.dependencies(entries, tree) -> Dependencies` | Collects the entries, their require closure, the files and directories they name, and the untracked generated files among them. |
-| `UnitReuse.cause(changed, dependencies) -> string?` | Returns the first changed path that is a dependency or lies in a dependency directory, or nil. |
-| `UnitReuse.stamp(runtime, dependencies, hashes) -> string?` | Returns the runtime and each generated file's hash as lines. Returns nil when a generated file has no hash. |
+| `UnitReuse.dependencies(entries, tree) -> Dependencies` | Collects the entries, everything they reach, the [paths they name](checks.md#check-reuse), and the untracked files among them. `open` says why the unit's inputs cannot be known. |
+| `UnitReuse.cause(changed, dependencies) -> string?` | Returns the first changed path that the dependencies cover, or nil. |
+| `UnitReuse.stamp(runtime, dependencies, hashes) -> string?` | Returns the fingerprint: the runtime, and a digest of the links and of each untracked file's hash. Returns nil when such a file has no hash. |
 | `UnitReuse.recorded(records, group, unit, stamp) -> ({ string }, boolean)` | Returns the recorded commits whose stamp matches, newest first, and whether the unit has any record. |
 | `UnitReuse.record(records, group, unit, commit, stamp, now)` | Stores the stamp under the commit. It then removes older records beyond `keep` or older than `keepSeconds`. |
-| `UnitReuse.keys(rows, content) -> { [string]: string }` | Returns a [content key](checks.md#content-keys) per unit, leaving out a unit with an input whose content is unknown. |
 | `UnitReuse.plan(lookup) -> Plan` | Returns `skips`, `causes` and `stamps` keyed by row index. Rows that share a fixture are skipped only when all of them can be. |
 
 | Type | Meaning |
@@ -309,12 +308,11 @@ Reuses one unit of a group after the tree changed. Referred to as `UnitReuse`. S
 | `UnitReuse.Kind` | `(path) -> string?`, returning `file`, `dir` or nil. |
 | `UnitReuse.Hash` | `(paths) -> { [string]: string }`. |
 | `UnitReuse.Row` | `{ unit, entries, fixture? }`. |
-| `UnitReuse.Named` | `{ files, directories }` named by one file's literals. |
+| `UnitReuse.Named` | `{ files, directories, absent?, built? }`: the paths that one file names. `absent` holds the ones without a file, and `built` the patterns of paths with a literal directory. |
 | `UnitReuse.Vendored` | `{ prefix, pins }`. |
 | `UnitReuse.Tree` | The checkout description that `tree` returns. |
-| `UnitReuse.Dependencies` | `{ paths, directories, generated }`. |
+| `UnitReuse.Dependencies` | `{ paths, directories, generated, named?, links?, open? }`. |
 | `UnitReuse.Lookup` | The argument of `plan`. |
-| `UnitReuse.Content` | The second argument of `keys`. |
 | `UnitReuse.Plan` | `{ skips, causes, stamps }`. |
 
 ### `extensions/luau/config-source.luau`
