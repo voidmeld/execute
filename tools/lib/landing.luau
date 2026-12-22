@@ -4,7 +4,6 @@ local Batch = require("./land-batch")
 local Failure = require("./land-failure")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
-local Lanes = require("../../extensions/luau/lanes")
 local Lock = require("./land-lock")
 local Markers = require("./lane-markers")
 local Peers = require("./lane-peers")
@@ -19,13 +18,23 @@ export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
 export type Decision = Batch.Decision
 export type LaneDiff = { name: string, paths: { string } }
+export type Config = {
+	repo: string,
+	worktree: string,
+	branch: string,
+	main: string,
+	remote: string,
+	setup: { string },
+	check: { string },
+	release: { string }?,
+}
 export type Policy = {
 	cache: Runner.Cache?,
 	checkName: string?,
 	precheck: {
 		pool: Slots.Pool,
 		identity: ((argv: { string }) -> string?)?,
-		commands: (config: Lanes.Landing, name: string, paths: { string }, base: string) -> { { string } },
+		commands: (config: Config, name: string, paths: { string }, base: string) -> { { string } },
 	}?,
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
@@ -37,11 +46,11 @@ export type Policy = {
 	}?,
 	suspects: ((problem: string, lanes: { LaneDiff }) -> { string })?,
 	progress: ((line: string) -> ())?,
-	config: (string, string, string?) -> Lanes.Landing,
+	config: (string, string, string?) -> Config,
 	lock: (string) -> string,
 	queue: (string) -> string,
-	commands: (Lanes.Landing) -> Peers.Commands,
-	peers: (Lanes.Landing) -> Peers.Source,
+	commands: (Config) -> Peers.Commands,
+	peers: (Config) -> Peers.Source,
 	report: ((repo: string, lane: string) -> string?)?,
 	markers: ((repo: string) -> Markers.Directories)?,
 	git: ((argv: { string }, cwd: string) -> string)?,
@@ -97,9 +106,9 @@ local function launch(
 	return assert(target.detached, "supply a detach policy").start(command, config.repo)
 end
 
-type Lane = { config: Lanes.Landing, original: string, upstream: string, head: string }
+type Lane = { config: Config, original: string, upstream: string, head: string }
 
-local function retire(run: ({ string }, string) -> string, config: Lanes.Landing, commit: string)
+local function retire(run: ({ string }, string) -> string, config: Config, commit: string)
 	local branch = "refs/heads/" .. config.branch
 	assert(run({ "git", "symbolic-ref", "HEAD" }, config.worktree) == branch, "lane branch changed during landing")
 	run({ "git", "switch", "--detach" }, config.worktree)
@@ -127,7 +136,7 @@ local function short(commit: string): string
 end
 
 type Command = ({ string }, string) -> string
-local function clean(run: Command, lane: Lanes.Landing): string
+local function clean(run: Command, lane: Config): string
 	local cwd = lane.worktree
 	assert(
 		run({ "git", "symbolic-ref", "HEAD" }, cwd) == "refs/heads/" .. lane.branch,
@@ -146,7 +155,7 @@ local function changed(run: Command, from: string, tip: string, worktree: string
 	return paths
 end
 
-local function review(policy: Policy, config: Lanes.Landing, name: string)
+local function review(policy: Policy, config: Config, name: string)
 	if policy.report then
 		local problem = Reports.summaryProblem(policy.report(config.repo, name))
 		if problem then
@@ -195,7 +204,7 @@ end
 
 local function screen(
 	policy: Policy,
-	config: Lanes.Landing,
+	config: Config,
 	name: string,
 	base: string,
 	tip: string,
@@ -214,7 +223,7 @@ local function screen(
 	assert(clean(run, config) == tip, "precheck changed the lane commit: " .. name)
 end
 
-local function screenAtEnqueue(policy: Policy, config: Lanes.Landing, name: string)
+local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	review(policy, config, name)
 	if not policy.precheck then
 		return
@@ -649,7 +658,7 @@ function Land.run(
 	end)
 end
 
-function Land.push(policy: Policy, config: Lanes.Landing, commands: Peers.Commands?): string
+function Land.push(policy: Policy, config: Config, commands: Peers.Commands?): string
 	return Lock.with(policy.lock(config.repo), "push", function()
 		local host = commands or policy.commands(config)
 		while host.releaseRunning() do

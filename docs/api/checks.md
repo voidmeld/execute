@@ -6,7 +6,6 @@ The examples use the `execute` alias from the [package install instructions](../
 
 ```luau
 local CallScanner = require("@execute/extensions/luau/call-scanner")
-local Lanes = require("@execute/extensions/luau/lanes")
 local OpenCloud = require("@execute/extensions/roblox/open-cloud")
 local RojoEndpoint = require("@execute/extensions/roblox/rojo-endpoint")
 local ScopedChecks = require("@execute/extensions/luau/scoped-checks")
@@ -18,7 +17,7 @@ local WorkerSetup = require("@execute/extensions/luau/worker-setup")
 
 Your code supplies the configuration and any functions that work with Git, the filesystem, the clock,
 or other processes. Before calling those functions, check what your project allows.
-Each type in a signature belongs to that module. A `CommandResult` contains `exitcode`, `stdout`, and `stderr`.
+Each type in a signature belongs to that module. A `CommandResult` contains `exitcode`, `stdout`, `stderr` and the optional `signal` and `timedOut`.
 
 Inspect each call's verdict or result before you continue. If a host function throws an error, it reaches
 the caller unless the entry below says the module catches it. An invalid Luau pattern can also raise an error.

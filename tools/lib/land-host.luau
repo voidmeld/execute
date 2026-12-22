@@ -4,7 +4,8 @@ local Conflicts = require("./land-conflicts")
 local Files = require("./ops-files")
 local Lock = require("./land-lock")
 local Peers = require("./lane-peers")
-local Lanes = require("../../extensions/luau/lanes")
+local Landing = require("./landing")
+local exitCode = require("./exit-code")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
@@ -12,8 +13,8 @@ local task = require("@std/task")
 
 local LandHost = {}
 export type Detach = {
-	state: (Lanes.Landing) -> string,
-	resume: (Lanes.Landing) -> { string },
+	state: (Landing.Config) -> string,
+	resume: (Landing.Config) -> { string },
 }
 export type Policy = {
 	detach: Detach?,
@@ -28,7 +29,7 @@ export type Policy = {
 	install: { paths: { string }, command: { string } }?,
 	beforePush: ((string, string) -> { string })?,
 	beforeRelease: ((({ string }) -> process.ProcessResult) -> ())?,
-	releaseLog: (Lanes.Landing) -> string,
+	releaseLog: (Landing.Config) -> string,
 	releaseOutput: ((string) -> ())?,
 	releaseHold: ((string) -> string?)?,
 }
@@ -74,7 +75,7 @@ local function real(policy: Policy): Deps
 	}
 end
 
-function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): Peers.Commands
+function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): Peers.Commands
 	local deps = injected or real(policy)
 	local function waitForPoll()
 		assert(not deps.interrupted(), "interrupted")
@@ -95,7 +96,13 @@ function LandHost.new(policy: Policy, config: Lanes.Landing, injected: Deps?): P
 			end
 			options.env = env
 		end
-		return deps.run(command, options)
+		local result = deps.run(command, options)
+		local code = exitCode(result)
+		if code ~= result.exitcode then
+			result = table.clone(result)
+			result.exitcode = code
+		end
+		return result
 	end
 	local function checked(command: { string }, cwd: string): process.ProcessResult
 		local result = capture(command, cwd, policy.timeout(command))

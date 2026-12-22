@@ -51,7 +51,6 @@ return function(suite: Verify.Harness)
 							setup = { "true" },
 							check = { "true" },
 							release = { "git", "merge", "--ff-only" },
-							otherPids = {},
 						}
 					end,
 					lock = function()
@@ -328,7 +327,6 @@ return function(suite: Verify.Harness)
 					setup = { "true" },
 					check = { "true" },
 					release = { "git", "merge", "--ff-only" },
-					otherPids = {},
 				}
 			end,
 			commands = function()

@@ -2,22 +2,26 @@
 
 ## Lanes
 
-A lane is a coding agent working on its own Git branch in a linked worktree. Anyone with read access
-to the report files and processes can check their progress. To land a lane, take over its idle
-worktree after review. Use the landing procedure in projects that authorize direct pushes to their
-main branch. The project decides who may push, control peer processes, and release.
+A lane is a coding agent working on its own Git branch in a linked worktree. One module dispatches
+lanes and watches them: `tools/lib/lane-operations.luau`, which the
+[module reference](modules.md#lanes) lists export by export. Its `tick` starts queued briefs, prints
+each new report, exit and cap overrun, drains reviewed landings and runs [lane hygiene](#lane-hygiene).
+[Dispatching capped lanes](#dispatching-capped-lanes) covers the policy, the queue and the harnesses,
+and [reviewed landings](landing.md#reviewed-landings-on-a-posix-host) covers the way to the trunk. The
+project decides who may push, control peer processes, and release.
 
-This section covers the host-free decision core. A product normally adopts the packaged host commands instead: the
-[module reference](modules.md#lanes) says which of the two lane modules to use.
+`run` takes every host operation from its `Deps` table. A project with its own queue machine supplies
+that table instead of calling `lane-operations.host`. For a runnable queue on a host built from plain
+functions, see `examples/lanes.luau`.
 
-### `Lanes.classify`
+### `LaneOperations.classify`
 
 `classify(lane: Observation, now: number, capSeconds: number) -> Status`
 
-Pass one `Lanes.Observation` per lane. Supply its start time in seconds, whether its report file exists
+Pass one `Observation` per lane. Supply its start time in seconds, whether its report file exists
 (`reported`), and whether its process is still `alive`. Use the same clock for `startedAt` and `now`
-and a positive time cap. This function only reads its arguments. It returns a `Lanes.Status` using
-the first matching row.
+and a positive time cap. This function only reads its arguments. It returns a `Status` using
+the first matching row, and the tick prints that status.
 
 | What you observe | Status |
 | --- | --- |
@@ -26,89 +30,12 @@ the first matching row.
 | Elapsed time has reached the cap | `over the cap` |
 | The process is still within its time cap | `running` |
 
-On hosts with `ps`, the supervision command reads the clock, checks the recorded PIDs and looks for
-a report file in each worktree. Supply the cap in seconds, then five arguments for each lane.
-Use a Unix timestamp for the start time and a report path unique to this run. An absolute report
-path also works.
+## Lane hygiene
 
-```sh
-lute run tools/supervise-lanes.luau 3600 docs ../docs-lane "$started_at" report.txt "$pid"
-```
+`LaneHygiene.run(config: Config, host: Host) -> ()`, from `extensions/luau/lane-hygiene.luau`
 
-The command prints the lane name, status and worktree on one line per lane. All four statuses are
-normal output. Invalid arguments or a failed process inspection make the command exit with an error.
-
-### `Lanes.selectStarts`
-
-`selectStarts(pending: { Pending }, known: { [string]: boolean }, slots: number) -> { Pending }`
-
-Give each `Lanes.Pending` entry a unique `name` and the path to its `brief` file. In `known`, set
-a lane's name to `true` while its process is alive and to `false` after it exits. Every live lane
-uses one slot, including lanes outside the queue. The function returns the first pending entries
-that have never started, up to the number of free slots. It leaves both inputs alone. Duplicate
-queue names, empty names or briefs, and negative or fractional slot limits raise an error.
-
-### `Lanes.runTick`
-
-`runTick(queue: Queue, runs: { Run }, host: QueueHost) -> ()`
-
-To run one tick from a scheduler on a host with `ps`, give the command a slot limit, a cap in
-seconds, a queue file, a state file and your project's launcher. Run it from the project root
-with `execute_dir` set to the Execute checkout or installed package directory.
-For example, this queue has two rows with a tab between each name and its brief path.
-
-```sh
-printf 'docs\tbriefs/docs.md\napi\tbriefs/api.md\n' > queue.tsv
-lute run "$execute_dir/tools/tick-lanes.luau" 2 3600 queue.tsv runs.tsv ./start-lane
-```
-
-The command appends the name and brief path to the launcher's arguments. The launcher starts one
-worker, redirects its streams, and prints its PID, a tab and its report path on one line. Give each
-run its own report path, relative to the project root or absolute. A nonzero exit means the launch
-failed and left no worker running.
-
-Repeat the same command to print new reports, exits without a report and cap overruns, then fill
-free slots. Each output line contains the name, status and report path. For a start, it contains
-the name, `started` and the brief path. A live worker still occupies its slot after it reports or
-reaches the cap. Use zero slots and omit the launcher to watch existing runs.
-
-The command creates the state file as needed. It saves each launch before starting the next lane.
-It remembers each status, so a late report prints once even after an exit. A run keeps its name in
-the state file after it finishes. Use a new name for a new run. To include a worker already running,
-add a tab-separated row while the scheduler is idle. The columns are name, Unix start time, PID,
-absolute report path and last status (initially `running`). A dash in the PID column records an exit.
-Use a separate state file for each queue and keep tabs and newlines out of names and paths.
-
-Overlapping ticks use the same `.lock` directory beside the state file. If an interruption leaves
-the lock, first confirm the tick has stopped. Its `starting` file names any launch in progress.
-Check whether that worker started and add its row if missing, then remove the lock directory and
-rerun the command. A launcher that returns an invalid result also leaves the lock for recovery.
-
-In Luau, supply `pending`, `slots`, `capSeconds` and the launcher's argument array (`start`) in
-`Lanes.Queue`. Pass the last saved list of `Lanes.Run` records, or an empty list on the first tick.
-Each record holds `name`, `startedAt`, `pid`, `report` and `status`. An exited worker has a nil PID.
-The caller runs one tick at a time against that list.
-
-Inside a Git checkout the tick also runs [lane hygiene](#laneshygiene) under its lock before
-starting workers. Set `EXECUTE_TRUNK` (default `main`) and `EXECUTE_LANES_ROOT` (default the
-checkout path followed by `-worktrees`). Set `EXECUTE_EXTRA_MANAGED_ROOTS` to a colon-separated
-list of directories owned by other checkout managers. The POSIX host uses Git with `merge-tree --write-tree`,
-`realpath`, `lsof`, `ps` and `mktemp`. Standalone queues outside Git still supervise their workers.
-
-| Function in `Lanes.QueueHost` | What the project supplies |
-| --- | --- |
-| `now()` | Return the current time in seconds. |
-| `alive(pid)`, `reported(file)` | Check whether the recorded worker is alive and whether the report file exists. |
-| `start(command)` | Start one lane with the supplied argument array and return its PID and unique report path. |
-| `save(runs)` | Persist the whole list before returning. The tick saves observed changes and each successful start. |
-| `notify(name, status, detail)` | Deliver a status line. An interruption between notification and saving can repeat it on retry. |
-
-### `Lanes.hygiene`
-
-`hygiene(config: Hygiene, host: HygieneHost) -> ()`
-
-Pass the coordinating checkout (`repo`), local branch name (`trunk`) and managed directory
-(`lanesRoot`) in `Lanes.Hygiene`. If a lane uses a fixed checkout for its branch, supply
+Every lane tick runs this pass. Pass the coordinating checkout (`repo`), local branch name (`trunk`) and
+managed directory (`lanesRoot`) in `Config`. If a lane uses a fixed checkout for its branch, supply
 `lanePath(branch)` returning its absolute path or nil for other branches. The tick resolves
 symlinks on the configured path and Git's path so a temporarily detached lane still counts
 as having a worktree. It checks the idle branch tip even while the checkout is detached.
@@ -133,63 +60,14 @@ branch conditional on its inspected tip. A failed command prints `HYGIENE ERROR`
 Review any remaining branch on the next tick. Dry runs print `WOULD REMOVE` and skip mutations.
 
 Supply `run(argv, cwd)`, `canonical(path)`, `busy(path, branch, refresh)`, `now()` and
-`notify(line)` in `Lanes.HygieneHost`. Git output must preserve NULs, newlines and exit codes.
+`notify(line)` in `Host`. Git output must preserve NULs, newlines and exit codes.
 Resolve directory aliases, check worker ownership (including workers outside the queue), and
 refresh the process census when requested. The packaged `tools/lib/lane-hygiene-host.luau`
 adapter takes the config, a live lane-name predicate and an output function. It checks working
 directories, open files and command lines, resolving `-C` and `--cd` paths against each process's
 working directory. A temporary Git repository uses the built-in merge
 rules to compare content independently of the adopter's custom merge drivers.
-Custom schedulers can use the optional `QueueHost.hygiene(known)` callback or invoke the pass
-directly while holding their tick lock.
-
-### `Lanes.land`
-
-`land(lane: Landing, host: Host) -> string`
-
-In `Lanes.Landing`, supply the coordinating checkout (`repo`), the lane's `worktree` and `branch`,
-the Git `remote` and the name of its `main` branch. Supply `setup` and `check` as argument arrays.
-List the PIDs of peer lanes your coordinator owns in `otherPids`. An empty list works for a single lane.
-
-The project supplies these functions in `Lanes.Host`.
-
-| Function | What the project supplies |
-| --- | --- |
-| `run(command, cwd)` | Run the argument array in the given directory and return a `WorkerSetup.CommandResult`. |
-| `releaseRunning()` | Return whether the project's release is in progress. |
-| `waitForPoll()` | Wait until it is time to check again. |
-| `pause(pid)` | Pause that peer and return a function that resumes the same process. Return `nil` if it has exited or was already paused. Check ownership and identity before signaling a process. Raise an error if the pause fails and leave the peer as you found it. |
-
-To pause other work during the check, set `pausePatterns` to Luau patterns for peer command lines.
-Supply `polling` in the host with these two functions from `Lanes.PeerPolling`.
-
-| Function | What the project supplies |
-| --- | --- |
-| `processes()` | List the peers this coordinator owns and may pause, each with a `pid` and a `command` string. Exclude the coordinator, the check and its children. |
-| `startCheck(command, cwd)` | Start the check once and return a function that waits up to the given number of seconds for its exit. Return `nil` on timeout or the command result on exit. If a host error ends the wait, finish or stop the check before raising it. |
-
-The coordinator pauses matches before starting the check. Every three seconds while the check
-runs, it asks for the list again and pauses matching newcomers. If a later scan or pause fails,
-it waits for the check to finish, resumes the peers it paused and reports the error.
-
-The coordinator waits for the current release to finish, then fetches the remote main branch and
-rebases the lane onto it. On a rebase conflict it runs `git rebase --abort` and reports the error.
-Setup runs in the lane. The coordinator pauses the peers for the check and calls every resume
-function it acquired, even if another pause, the check, or a resume fails. A resume error identifies
-the PID that needs attention.
-
-Setup and checks must leave the same commit and a clean worktree. Once the check and resumes
-succeed, the coordinator pushes that exact commit to the remote main branch with an ordinary
-fast-forward push. If the push fails, the worktree and branch stay available. If main advanced,
-run the landing procedure again to rebase and check the new commit.
-
-After a successful push, the coordinator removes the worktree and deletes the lane branch only if
-it still points to the checked commit. If you supply a `release` argument array, the coordinator
-runs it from `repo` with the pushed commit ID appended. The release command must release that revision.
-The call returns its full commit ID on success. A cleanup or release error includes the ID already
-pushed so you can finish that step separately.
-
-For an example in the source checkout, see `examples/lanes.luau`.
+A custom scheduler invokes the pass directly while holding its own tick lock.
 
 ## Worker setup
 
@@ -245,8 +123,9 @@ This constant limits how many changed paths a warning lists. The warning gives a
 
 `commandStep(name: string, command: { string }, run: ({ string }) -> CommandResult) -> StepOutcome`
 
-The supplied `run` function executes the command. If the process fails or `run` throws an error,
-the step records the failure in its result.
+The supplied `run` function executes the command. If the process fails, is ended by a signal or a timeout, or `run`
+throws an error, the step records the failure in its result. A `CommandResult` holds `exitcode`, `stdout`, `stderr` and
+the optional `signal` and `timedOut`.
 
 ### `WorkerSetup.directoryStep`
 
@@ -331,7 +210,8 @@ Return nil to use the individual pools alone. The combined limit counts each act
 and lanes that reserve multiple resources. Both pools share rank order. A continuation keeps its rank and effort
 and gets the first offer of a slot ahead of a fresh brief of equal or lower priority.
 Lowering the limit holds new starts and claims until there is room.
-A full pool reports the queued brief and its slot holders. A queued brief protects its branch during hygiene. A finished lane with a report and a missing worktree prints a recovery diagnostic on each tick. Set optional `reportedIdleSeconds` to end an identified helper after its ready report and that many seconds of unchanged cumulative CPU time. Custom hosts supply `cpuTime(pid)` and `signal` to enable this behavior.
+To give a landing the machine, set [`landingPause`](#pausing-helpers-during-a-landing) as well.
+A full pool reports the queued brief and its slot holders. A queued brief protects its branch during hygiene. A finished lane with a report and a missing worktree prints a recovery diagnostic on each tick. [Ending a reported helper](#ending-a-reported-helper) covers a helper that reports and does not exit.
 Configure `memory = { minimumBytes, maximumSwap, units }` to require available bytes per resource unit and a maximum swap fraction. Supply host `memory()` returning `{ availableBytes, swapFraction }` or nil. Unknown readings defer resource starts. Optional `units(body)` reserves slots per brief (default one). Observed open processes already consume host memory, so only unopened reservations are charged against available bytes.
 A host with individually assigned resources can set `resourceKeys(body)` to return distinct identifiers and supply `resourceInventory()` returning two maps, identifiers already open and identifiers reserved externally with their owners. Each identifier is assigned to one lane at a time, including multi-resource briefs and other starts in the same tick. Reusing open resources still requires one unit of memory headroom. A host memory sample may include a `hold` message to defer starts under operating-system pressure.
 With `owners.nativeClaims = true` and a configured marker directory, `claim LANE` checks the queued brief under the scheduler lock and moves it into that directory when capacity permits. Set `maxWaitingLandings` to refuse a claim while the landing queue holds more waiting entries than that, naming the depth, so lanes are not claimed faster than landing absorbs them. The claim first creates the lane worktree on `branchPrefix .. LANE` from the trunk, through `worktreeCommand` when set, and refuses an existing path. When the policy names `setup`, the claim runs that command inside the new worktree after releasing the lock, so ticks and landings continue during a long setup. It prints `CLAIMED LANE` once setup succeeds; a failed setup keeps the claim and names the command to rerun in the worktree. Start the native worker after `CLAIMED`. A tick that finds the lock held still starts queued landings, then fails naming the lock; a rebase conflict found then is printed as `HELD` for a manual restack. Remove the marker on release. Both native and scheduled workers consume the same resource and headless pools.
@@ -413,18 +293,62 @@ exhaustion and retry after `retrySeconds`, one hour by default, unless the messa
 prompt, the worktree added as a workspace directory and its final message on stdout as the report. It also takes
 `engine`, so one host can list it twice with different model families, each with its own quota marker, for example
 `antigravity-claude` and `antigravity-gemini`. It reads rate limits, quota and `RESOURCE_EXHAUSTED` errors as exhaustion.
-Antigravity names a model's reasoning level in its id (`claude-opus-5-5-high`); with `effortInModel`, give each tier a
-model stem (`claude-opus-5-5`) and the harness appends the lane's effort, `medium` when none is chosen, instead of passing `--effort`.
+Antigravity names a model's reasoning level in its id, as in `<model>-high`. With `effortInModel`, give each tier the
+model stem `<model>` and the harness appends the lane's effort, `medium` when none is chosen, instead of passing `--effort`.
 
 `antigravity-harness.harness({ script, command?, models?, extra? })` returns a secondary harness that runs each
 lane as a conversation in the Antigravity desktop app. It uses [`tools/antigravity-helper.luau`](../../tools/antigravity-helper.luau).
-The defaults are Gemini 4 Neon at maximum thinking, Hydrogen at high thinking and Carbon. `extra(tree)` adds per-lane arguments such as
+`AntigravityHarness.MODELS` holds the default model of each tier; pass `models` to replace them. `extra(tree)` adds per-lane arguments such as
 `--workspace` or `--timeout`. The helper refuses with exit 3 when the app is not running, and binds the worktree as
 the conversation's workspace. It writes the final message to the report. It reports quota exhaustion in the form
 the harness's detector reads. The [Antigravity adapter](../../adapters/antigravity/README.md) has the full contract.
 
 Set `grace` in seconds to keep hygiene away from a worktree that holds a live helper started outside the
 tick or that was created within that many seconds.
+
+### Pausing helpers during a landing
+
+Set `landingPause = { keep, spare? }` to stop launched helpers while a landing runs on a machine whose one-minute load
+average exceeds its logical cores. The first `keep` working helpers in the run ledger continue. Every later helper that
+has not reported is stopped with its child processes, and prints `PAUSED <lane>`. In delegated mode, `keep` also limits
+the total helpers that may start or be claimed while the landing runs, whatever the load.
+
+Name in `spare` the command patterns that must finish, such as a check runner that holds a
+[machine-wide slot](landing.md#machine-wide-check-slots). A matching child keeps running with its own children while its
+helper is stopped. Without that, a stopped check keeps the slot that the landing waits for.
+
+Each tick decides again. It resumes a helper once the landing ends, the load falls, the helper reports or the policy
+is removed, and prints `RESUMED <lane>`. An unknown load pauses nothing. Time spent paused still counts toward a lane's cap.
+`status` lists each paused lane.
+
+The tick records each process and its start identity in `<stateDir>/landing-pauses` before it sends a signal, so
+the next tick finishes a pause or a resume that a crash cut short. It never signals a process whose identity changed, and
+leaves alone a process that something else had already stopped, and the helper that runs the tick itself. A resume that fails prints `HELD` and is retried.
+Custom hosts supply `tree(pid)`, `signal` and `load`.
+
+### Ending a reported helper
+
+Set `reportedIdleSeconds` to end a helper that wrote its report, is still running, and used no CPU for that long.
+The clock covers its whole process tree, so a tool server or a command that still works keeps the helper alive.
+The tick sends `TERM` to the helper, waits ten seconds, then sends `KILL` to each process of that tree that is left and
+keeps its start identity. It prints `ENDING <lane>`.
+
+Set `reportedIdleChildren` to the command patterns of children that may be ended with their helper. Any
+other child then blocks the ending, however idle it is. Custom hosts supply `signal` and `tree(pid)`, or `cpuTime(pid)` to
+measure in their own way. When both are present, `cpuTime` decides and only the helper is signalled.
+
+### Pruning stale continuations
+
+A `continue` request stays in the ledger until its lane runs again. Set `pruneContinuations` to drop requests that never can.
+A request with a worktree or a live helper is always kept, and so is every request while the lanes root is missing.
+Each dropped request prints `PRUNED <lane>`.
+
+| Value | Which requests without a worktree are dropped |
+| --- | --- |
+| `landed` | Those whose lane landed, or whose [relaned](#dispatching-capped-lanes) successor landed. |
+| `missing` | Those, and any whose brief has also left the queue. |
+
+### Other lane rules
 
 Set `objectives` to a backlog path to allow perpetual briefs. A brief may add `objective: <anchor>` naming
 an `<a name="...">` anchor in that file. The worker is told to leave its follow-up brief in

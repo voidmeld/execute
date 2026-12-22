@@ -1,6 +1,7 @@
 --!strict
 
 local WorkerSetup = require("./worker-setup")
+local exitCode = require("../../tools/lib/exit-code")
 
 export type Config = {
 	repo: string,
@@ -22,7 +23,7 @@ type Tree = { path: string, physical: string, ref: string?, head: string?, held:
 type Branch = { tip: string, date: number, tree: string }
 
 local function checked(argv: { string }, result: WorkerSetup.CommandResult): string
-	assert(result.exitcode == 0, table.concat(argv, " ") .. ": " .. result.stderr)
+	assert(exitCode(result) == 0, table.concat(argv, " ") .. ": " .. result.stderr)
 	return result.stdout
 end
 
