@@ -309,7 +309,7 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		settled = table.clone(settled)
 		settled.stdout, settled.stderr = captured[beatPath .. ".stdout"], captured[beatPath .. ".stderr"]
 	end
-	if state.ended and settled.exitcode == 0 then
+	if state.ended and Command.passed(settled) then
 		local stopped: Result = { exitcode = STOPPED, stdout = settled.stdout, stderr = settled.stderr, ok = false }
 		return stopped, state.ended
 	end
