@@ -48,7 +48,7 @@ pull request. A changed specification must run through Verify.
 | worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |
 | open-cloud | [module](../extensions/roblox/open-cloud.luau) | [spec](../extensions/roblox/open-cloud.verify.luau) |
 | Worktrees | [worker setup](../extensions/luau/worker-setup.luau) | [worktree spec](../extensions/luau/worktree.lute.verify.luau) |
-| Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
+| Landing | [landing](../tools/lib/landing.luau), [markers](../tools/lib/lane-markers.luau) | [landing spec](../tools/landing.verify.luau), [killed command spec](../tools/landing-killed.lute.verify.luau), [markers spec](../tools/lane-markers.verify.luau) |
 | Landing evidence | [policy](../tools/lib/land-evidence.luau), [summary](../tools/lib/lane-reports.luau) | [evidence spec](../tools/land-evidence.verify.luau), [packaged commands](../tools/product-scaffold.verify.luau) |
 | Ecosystem scaffold | [pins](../extensions/roblox/ecosystem/pins.luau), [starter files](../templates/product/ecosystem/default.project.json), [workflow](../templates/product/ci.yml) | [pin check](../tools/check-ecosystem-pins.luau), [scaffold check](../tools/check-ecosystem-scaffold.luau), [scaffold spec](../tools/product-scaffold.verify.luau), [scheduled run spec](../tools/ecosystem-pins.lute.verify.luau) |
 | Repin | [command](../tools/repin.luau), [planner](../tools/lib/repin.luau) | [repin spec](../tools/repin.verify.luau) |

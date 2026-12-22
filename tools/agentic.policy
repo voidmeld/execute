@@ -114,6 +114,7 @@ target tools/lib/lane-process.luau
 target tools/lane-process.lute.verify.luau
 target tools/lib/exit-code.luau
 target tools/exit-code.lute.verify.luau
+target tools/landing-killed.lute.verify.luau
 target tools/type-policy.verify.luau
 target extensions/roblox/ecosystem/pins.luau
 target templates/product/ecosystem/default.project.json

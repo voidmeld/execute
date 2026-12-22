@@ -13,6 +13,7 @@ local Slots = require("./ops-slots")
 local fs = require("@std/fs")
 local io = require("@std/io")
 local json = require("@std/json")
+local exitCode = require("./exit-code")
 local Land = {}
 export type Entry = Batch.Entry
 export type Outcome = Batch.Outcome
@@ -231,7 +232,7 @@ local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	local host, peers = policy.commands(config), policy.peers(config)
 	local function run(argv: { string }, cwd: string): string
 		local result = host.run(argv, cwd, peers)
-		if result.exitcode ~= 0 then
+		if exitCode(result) ~= 0 then
 			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
@@ -258,7 +259,7 @@ local function landBatch(
 	end
 	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
 		local result = commands.run(argv, cwd, peers)
-		if result.exitcode ~= 0 then
+		if exitCode(result) ~= 0 then
 			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
 		end
 		return (result.stdout:gsub("[\r\n]+$", ""))
@@ -399,7 +400,7 @@ local function landBatch(
 						for _, command in commands do
 							progress("retry group " .. name)
 							last = host.run(command, cwd, peers)
-							if last.exitcode ~= 0 or last.timedOut then
+							if exitCode(last) ~= 0 then
 								return last
 							end
 						end
@@ -666,7 +667,7 @@ function Land.push(policy: Policy, config: Config, commands: Peers.Commands?): s
 		end
 		local function run(argv: { string }): string
 			local result = host.run(argv, config.repo)
-			assert(result.exitcode == 0, table.concat(argv, " ") .. ": " .. result.stderr)
+			assert(exitCode(result) == 0, table.concat(argv, " ") .. ": " .. result.stderr)
 			return (result.stdout:gsub("[\r\n]+$", ""))
 		end
 		local main = "refs/heads/" .. config.main

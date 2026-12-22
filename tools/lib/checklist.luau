@@ -1,7 +1,5 @@
 --!strict
 
-local CallScanner = require("../../extensions/luau/call-scanner")
-
 export type Row = {
 	id: string,
 	status: string,
@@ -252,6 +250,7 @@ function Checklist.evaluators(files: { File }, registrations: { Registration }):
 				continue
 			end
 			for _, call in registration.calls or {} do
+				local CallScanner = require("../../extensions/luau/call-scanner")
 				for _, found in CallScanner.findCalls(file.text, call) do
 					local name = literal(found.args[1])
 					if name then

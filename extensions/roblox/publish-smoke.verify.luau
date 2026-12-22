@@ -4,7 +4,6 @@ local Verify = require("@verify/src/core")
 local ReleaseOutcome = require("../../tools/lib/release-outcome")
 local PublishSmoke = require("./publish-smoke")
 local PublishTargets = require("./publish-targets")
-local task = require("@std/task")
 
 local STAGING: PublishTargets.Target =
 	{ name = "staging", universeId = "10", placeId = "11", project = "default.project.json", output = "a.rbxl" }
@@ -97,7 +96,7 @@ return function(suite: Verify.Harness)
 				{ staging = "7", production = "3" },
 				function(target: PublishTargets.Target): PublishSmoke.Reading
 					while target.name == "staging" do
-						task.wait(0.05)
+						coroutine.yield()
 					end
 					error("join rejected", 0)
 				end,

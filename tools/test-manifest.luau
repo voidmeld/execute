@@ -32,6 +32,7 @@ return table.freeze({
 	"tools/exit-code.lute.verify.luau",
 	"tools/land-evidence.verify.luau",
 	"tools/land-precheck.lute.verify.luau",
+	"tools/landing-killed.lute.verify.luau",
 	"tools/landing.verify.luau",
 	"tools/lane-helpers.lute.verify.luau",
 	"tools/lane-hygiene-host.lute.verify.luau",

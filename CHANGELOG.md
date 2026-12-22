@@ -8,9 +8,13 @@ An entry that starts with **Breaking:** needs action from an existing adopter; [
 
 Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
 
+- **Breaking:** upgrade for this fix first. A landing could push a change whose checks never finished. When a signal killed a check, the runtime reported exit code 0 and Execute counted a pass. Such a command now fails with 128 plus the signal number, and one that timed out fails with 124.
+  - The standard landing had this fault for `setup` since v0.8.0, for group commands since v0.20.6, for prechecks since v0.44.0 and for the main `check` since v0.46.0, in each case through v0.56.0. `Lanes.land` had it from v0.3.0, and `worker-setup` steps from v0.1.0.
+  - Through v0.45.0, a setup, group or precheck command that reached its time limit also counted as a pass.
+  - Reusable pass records written before this release are ignored, because a killed check could write one. Each cached check runs once more.
+  - [Find past landings it let through](docs/UPGRADING.md#find-landings-that-passed-by-mistake).
 - `Promotion.bounded(call, seconds, log?)` limits any call that waits and cancels it at the limit. `Promotion.supervise` can record the stage's own process ID (`pidPath`), end the stage when its parent is gone (`parentAlive`), run a callback before it kills a silent tree (`onStall`) and return the child's output (`capture`).
-- `LaneProcess.tree`, `processes` and `killTree` read and end a whole process tree.
-- **Breaking:** a command that a signal or a timeout ended counts as failed everywhere. The runtime can report exit code 0 for such a command, so a killed landing check was pushed and recorded as passed. `tools/lib/exit-code.luau` reads a result the way a shell does: 124 for a timeout and 128 plus the signal number.
+- `LaneProcess.tree`, `processes` and `killTree` read and end a whole process tree, and `tools/lib/exit-code.luau` reads a command result the way a shell does.
 - `land-evidence` accepts `interfaceExclude`, for paths that are not interface changes, and `waivers`, which says which waivers a project accepts, on which paths, for which lanes, and whether a text-only waiver must change quoted text alone.
 - `lane-operations` accepts `landingPause`, which stops later helpers with their children while a landing runs under high load and resumes them after a crash, a failed tick or a policy change. `pruneContinuations` drops continuation requests that can never run.
 - `reportedIdleSeconds` now measures the CPU time of a helper's whole process tree and ends the whole tree, so a helper that waits on a busy child is no longer ended. `reportedIdleChildren` names the children that may end with it.

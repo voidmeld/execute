@@ -1,5 +1,6 @@
 --!strict
 local PassRecords = {}
+local RULE = "ended-by-exit "
 
 export type Git = (args: { string }) -> (boolean, string)
 export type Listed = { name: string, directory: boolean, modified: number }
@@ -37,11 +38,11 @@ local function path(records: Records, key: string, group: string): string
 end
 
 function PassRecords.hit(records: Records, key: string, group: string, runtime: string): boolean
-	return records.store.read(path(records, key, group)) == runtime
+	return records.store.read(path(records, key, group)) == RULE .. runtime
 end
 
 function PassRecords.record(records: Records, key: string, group: string, runtime: string)
-	records.store.write(path(records, key, group), runtime)
+	records.store.write(path(records, key, group), RULE .. runtime)
 end
 
 function PassRecords.prune(records: Records, now: number)

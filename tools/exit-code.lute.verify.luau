@@ -1,6 +1,5 @@
 --!strict
 local Bdd = require("@verify/src/bdd")
-local LandHost = require("./lib/land-host")
 local Promotion = require("./lib/promotion")
 local PublishTargets = require("../extensions/roblox/publish-targets")
 local Runner = require("./lib/check-runner")
@@ -49,36 +48,6 @@ return function(suite: Verify.Harness)
 		end)[1]
 		expect(build.ok):toBe(false)
 		expect(build.detail):toBe("build_exit_137:partial")
-	end)
-
-	test.it("fails a landing check that is killed", function()
-		Temporary.run(Temporary.root(), "killed-check", function(root)
-			local host = LandHost.new({
-				conflicts = {},
-				timeout = function()
-					return 60
-				end,
-				summary = function(text)
-					return text
-				end,
-				releaseRunning = function()
-					return false
-				end,
-				releaseLog = function()
-					return root .. "/release.log"
-				end,
-			}, {
-				repo = root,
-				worktree = root,
-				branch = "work/lane",
-				main = "main",
-				remote = "origin",
-				setup = { "true" },
-				check = KILLED,
-			})
-			expect(host.run(KILLED, root).exitcode):toBe(137)
-			return true
-		end)
 	end)
 
 	test.it("keeps both sides when the merge tool dies while the row driver runs it", function()
