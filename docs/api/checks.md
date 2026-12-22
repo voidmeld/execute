@@ -272,12 +272,16 @@ It depends on its entries, on everything they reach through requires and links, 
 | --- | --- |
 | `"docs/guide.md"` | That file, also when it does not exist yet. The path counts from the root and from the file's own folder. |
 | `"docs/samples"` | Every file under that directory. |
-| `"docs"` | Every file under it when an entry says so. In any other file a single word is too often no path, so write `"docs/" .. name` or add a link. |
-| `"docs/" .. name`, `` `docs/{name}.md` `` or a `%s` format | Every file that the literal parts can match. |
-| `root .. "/" .. path` | Nothing by itself. The caller that supplies `path` is scanned too, and names it there. |
+| `"docs"` | Every file under it when an entry says so. In any other file a single word is too often no path, so write `"docs/"` or add a link. |
+| `"docs/" .. name`, `` `docs/{name}.md` `` or `("notes-%s.md"):format(name)` | Every file that the literal parts can match. |
+| `"cat docs/guide.md"`, `"--config=docs/guide.md"` or a list with a path on each line | Each path in it, as if it stood alone. |
+| `"docs/*.md"` or a pattern such as `"^docs/.+%.md$"` | Every file under the last directory before the first wildcard. |
+| `root .. "/" .. path` or `name .. ".md"` | Nothing by itself. The caller that supplies `path` is scanned too, and names it there. |
+| `"."`, `"./"` or `"*.md"` | Nothing. Add an entry for what the unit reads there. |
+| `"lute run tools/check.luau"` | That script alone, not what it requires. Add the script to the unit's `entries` to follow it. |
 
 A file that only your `source` supplies, with no file on disk, adds its requires and links but no named paths.
-The fingerprint holds `runtime`, the set of links, and `hash(git, read, masks, inline)` of each untracked or ignored file that the unit reaches or names. Files in a top-level dot-directory count only when named one by one.
+The fingerprint holds `runtime`, the set of links, the aliases that the unit requires through, and `hash(git, read, masks, inline)` of each untracked or ignored file that the unit reaches or names. Files in a top-level dot-directory count only when named one by one.
 A unit without entries, or with an entry that is no file, always runs.
 
 ## Register limit

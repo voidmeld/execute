@@ -28,6 +28,7 @@ export type Tree = {
 	edges: { [string]: { string } },
 	named: { [string]: Named },
 	links: { [string]: string }?,
+	aliases: { [string]: { string } }?,
 }
 export type Dependencies = {
 	paths: { [string]: boolean },
@@ -109,7 +110,16 @@ function UnitReuse.literals(text: string): { string }
 end
 
 function UnitReuse.tree(source: Impacted.Source, kind: Kind, tracked: { [string]: boolean }, vendored: Vendored?): Tree
-	return { source = source, kind = kind, tracked = tracked, vendored = vendored, edges = {}, named = {}, links = {} }
+	return {
+		source = source,
+		kind = kind,
+		tracked = tracked,
+		vendored = vendored,
+		edges = {},
+		named = {},
+		links = {},
+		aliases = {},
+	}
 end
 
 function UnitReuse.tracked(git: Git): { [string]: boolean }?
@@ -180,6 +190,17 @@ function UnitReuse.edges(file: string, tree: Tree): { string }
 			tree.links[file] = Files.sha256(table.concat(linked, "\n")) .. " " .. file
 		end
 	end
+	if tree.aliases then
+		local used: { string } = {}
+		for name in (tree.source.read(file) or ""):gmatch("[\"']@([^/\"']+)") do
+			for alias, path in tree.source.aliases do
+				if alias:lower() == name:lower() then
+					table.insert(used, "@" .. alias:lower() .. " " .. path)
+				end
+			end
+		end
+		tree.aliases[file] = used
+	end
 	tree.edges[file] = probed
 	return probed
 end
@@ -189,17 +210,39 @@ local function vendoredPath(tree: Tree, path: string): boolean
 	return vendored ~= nil and path:sub(1, #vendored.prefix) == vendored.prefix
 end
 
+local RUN = "([%w_@%.%-/" .. SourceText.HOLE .. "\128-\255]+)()"
+local WILD = "[*?+%[{<$%%]"
+
 local function matcher(built: string): string?
+	local hole = SourceText.HOLE
 	local parts: { string } = {}
 	local anchored = false
-	local path = built:gsub("^.*%.%.?/", ""):gsub("^[/" .. SourceText.HOLE .. "]+/", "")
+	local path = built:gsub("^.*%.%.?/", ""):gsub("^[/" .. hole .. "]*/", "")
 	for part in (path .. "/"):gmatch("([^/]*)/") do
 		if part ~= "" then
-			anchored = anchored or (part:find("%w") ~= nil and not part:find(SourceText.HOLE, 1, true))
-			table.insert(parts, (part:gsub("%p", "%%%0"):gsub(SourceText.HOLE .. "+", "[^\n]*")))
+			local literal = part:gsub(hole .. "%.[%w%.]*$", "")
+			anchored = anchored or (literal:find("%w") ~= nil and (built:find("[/%.]") ~= nil))
+			table.insert(parts, (part:gsub("%p", "%%%0"):gsub(hole .. "+", "[^\n]*")))
 		end
 	end
 	return if anchored then "/" .. table.concat(parts, "/") .. "/" else nil
+end
+
+local function runs(text: string): { string }
+	local found: { string } = {}
+	for run, stop in text:gmatch(RUN) do
+		local after = tonumber(stop) or #text + 1
+		local path = run:gsub("^@+", "")
+		if text:find("^" .. WILD, after) then
+			path = path:match("^.*/") or path
+		else
+			path = path:gsub("([%w_])%.+$", "%1")
+		end
+		if path:find("%w") then
+			table.insert(found, path)
+		end
+	end
+	return found
 end
 
 local function named(file: string, direct: boolean, tree: Tree): Named
@@ -214,31 +257,44 @@ local function named(file: string, direct: boolean, tree: Tree): Named
 	local scan = SourceText.scan(tree.source.read(file) or "")
 	local absent: { [string]: boolean } = {}
 	local built: { string } = {}
-	for _, text in scan.built do
-		local pattern = matcher(text)
-		if pattern then
-			table.insert(built, pattern)
+	local folder = file:match("^(.+)/[^/]*$") or "."
+	local seen: { [string]: boolean } = {}
+	local function add(text: string, word: boolean, prose: boolean?)
+		local key = (if word then "word " else "path ") .. text
+		if seen[key] then
+			return
 		end
-	end
-	local folder = file:match("^(.+)/[^/]*$")
-	for _, literal in scan.literals do
-		local path = normalized(literal)
+		seen[key] = true
+		local path = if text:find(SourceText.HOLE, 1, true) then nil else normalized(text)
 		if path == nil then
-			local climbing = if literal:find("\n", 1, true) then nil else matcher(literal)
-			if climbing then
-				table.insert(built, climbing)
+			local pattern = if text:find("\n", 1, true) then nil else matcher(text)
+			if pattern then
+				table.insert(built, pattern)
 			end
-			continue
+			return
 		end
-		local word = not direct and not path:find("/", 1, true)
-		for _, candidate in { path, if folder then folder .. "/" .. path else path } do
-			local kind = tree.kind(candidate)
+		local plain = prose and word and not path:find(".", 1, true)
+		for _, candidate in { path, if folder == "." then path else folder .. "/" .. path } do
+			local kind = if plain and not tree.tracked[candidate] then nil else tree.kind(candidate) or "absent"
 			if kind == "file" then
 				table.insert(found.files, candidate)
 			elseif kind == "dir" and not word then
 				table.insert(found.directories, candidate)
-			elseif kind == nil and (not word or path:find("%.%a")) then
+			elseif kind == "absent" and (not word or path:find("%.%a")) then
 				absent[candidate] = true
+			end
+		end
+	end
+	for _, literal in scan.literals do
+		add(literal, not direct and not (normalized(literal) or "/"):find("/", 1, true))
+	end
+	for _, text in scan.texts do
+		for line in text:gmatch("[^\n]+") do
+			if line:find("[^/]/") then
+				add(line:match("^%s*(.-)%s*$") or line, false)
+			end
+			for _, run in runs(line) do
+				add(run, not run:find("[^/]/"), true)
 			end
 		end
 	end
@@ -302,6 +358,12 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 			if linked then
 				table.insert(links, linked)
 			end
+			for _, alias in if tree.aliases then tree.aliases[file] or {} else {} do
+				if not listed[alias] then
+					listed[alias] = true
+					table.insert(links, alias)
+				end
+			end
 		end
 		if text and file:match("%.luau?$") then
 			local direct = table.find(entries, file) ~= nil
@@ -346,6 +408,11 @@ local function reached(paths: { string }): (dependencies: Dependencies) -> { str
 		end
 		found = {}
 		matches[pattern] = found
+		for piece in pattern:gsub("%[^\n%]%*", "\n"):gmatch("[^\n]+") do
+			if not text:find(piece:gsub("%%(%p)", "%1"), 1, true) then
+				return found
+			end
+		end
 		local index = 1
 		while index <= #paths do
 			local first = text:find(pattern, starts[index])
@@ -380,25 +447,28 @@ local function reached(paths: { string }): (dependencies: Dependencies) -> { str
 		for _, directory in dependencies.directories do
 			add(at[directory] or {})
 		end
-		local patterns: { [string]: boolean } = {}
 		for _, scan in dependencies.named or {} do
 			local new = appeared[scan]
 			if new == nil then
-				new = {}
+				local once: { [string]: boolean } = {}
 				for name in scan.absent or {} do
 					for _, path in at[name] or {} do
-						table.insert(new, path)
+						once[path] = true
 					end
 				end
+				for _, pattern in scan.built or {} do
+					for _, path in match(pattern) do
+						once[path] = true
+					end
+				end
+				new = {}
+				for path in once do
+					table.insert(new, path)
+				end
+				table.sort(new)
 				appeared[scan] = new
 			end
 			add(new)
-			for _, pattern in scan.built or {} do
-				if not patterns[pattern] and #found < #paths then
-					patterns[pattern] = true
-					add(match(pattern))
-				end
-			end
 		end
 		return found
 	end

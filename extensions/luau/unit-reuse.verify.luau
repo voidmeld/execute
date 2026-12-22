@@ -71,6 +71,7 @@ type Checkout = {
 	others: { [string]: string }?,
 	links: Impacted.Links?,
 	unlisted: boolean?,
+	aliases: { [string]: string }?,
 }
 
 local function rerun(before: Checkout, changed: string?, after: Checkout?): string?
@@ -106,7 +107,7 @@ local function rerun(before: Checkout, changed: string?, after: Checkout?): stri
 			runtime = "runtime",
 			commit = "beef01",
 			rows = { { unit = "unit", entries = at.entries or { "a.verify.luau" } } },
-			tree = UnitReuse.tree({ read = read, aliases = {}, links = at.links }, kinds(known), tracked),
+			tree = UnitReuse.tree({ read = read, aliases = at.aliases or {}, links = at.links }, kinds(known), tracked),
 			git = git("", "", {
 				aaa111 = if changed then changed .. "\0" else "",
 				others = if at.unlisted then "unlisted" else listed,
@@ -212,6 +213,12 @@ return function(suite: Verify.Harness)
 				['f("it\'s", \'say "x"\', "docs/a.md")'] = "docs/a.md",
 				["read([[docs/a.md]])"] = "docs/a.md",
 				['show(`{read("docs/a.md")}`)'] = "docs/a.md",
+				['show(`{f("{")}`); read("docs/a.md")'] = "docs/a.md",
+				["show(`{f('}')} \\{`); read('docs/a.md')"] = "docs/a.md",
+				['show(`{f({ g(`{"{"}`) })}`); read("docs/a.md")'] = "docs/a.md",
+				['read("docs/\\97.md")'] = "docs/a.md",
+				['read("docs/\\x61.md")'] = "docs/a.md",
+				['read("docs/\\u{61}.md")'] = "docs/a.md",
 				['require("./b"); read("art/icon@2x.txt")'] = "art/icon@2x.txt",
 				['read("docs/caf\xc3\xa9 menu.md")'] = "docs/caf\xc3\xa9 menu.md",
 				['if path == "docs/a.md" then read(path) end'] = "docs/a.md",
@@ -244,6 +251,95 @@ return function(suite: Verify.Harness)
 				expect(rerun(at, "docs/new.md")):toBe("docs/new.md")
 				expect(rerun(at, "notes/a.md")):toBeNil()
 			end
+		end)
+
+		test.it("finds each path inside a longer string", function()
+			local texts = {
+				[[run({ "sh", "-c", "cat docs/a.md && true" })]],
+				[[run({ "tool", "--config=docs/a.md" })]],
+				[[run({ "tool", "--config", "docs/a.md:12" })]],
+				[[say("See docs/a.md.")]],
+				[[run("cat 'docs/a.md' >out")]],
+				[[run("cat $ROOT/docs/a.md ${ROOT}/x")]],
+				[[run("cat docs/" .. name)]],
+				[[run(("cat %s/docs/%s.md"):format(root, name))]],
+				[[run("cat docs/$name.md")]],
+				[[run("ls docs/")]],
+				[[list("docs/")]],
+				[[run("curl -d @docs/a.md")]],
+				[[run("cat ${ROOT}/docs/a.md")]],
+				[[glob(root .. "/docs/*.md")]],
+				[[run("docs/b.md" .. separator .. "docs/a.md")]],
+				[[show(`{f("{")}`); read(`docs/{name}.md`)]],
+				[[glob("docs/*.md")]],
+				[[glob("docs/a*.md")]],
+				[[glob("docs/**/a.md")]],
+				[[text:match("docs/%w+%.md")]],
+				[[text:match("^docs/[^/]+%.md$")]],
+				"list([[\ndocs/b.md\ndocs/a.md\n]])",
+				'list("docs/b.md\\ndocs/a.md\\n")',
+			}
+			for _, text in texts do
+				local at: Checkout = {
+					files = { ["a.verify.luau"] = 'require("./helper")', ["helper.luau"] = text, ["docs/a.md"] = "" },
+				}
+				expect(rerun(at, "docs/a.md") or text):toBe("docs/a.md")
+				expect(rerun(at, "notes/b.md")):toBeNil()
+			end
+			local spaced: Checkout = {
+				files = {
+					["a.verify.luau"] = "list([[\n  docs/my menu.md\n  Makefile.am\n]])",
+					["docs/my menu.md"] = "",
+				},
+			}
+			expect(rerun(spaced, "docs/my menu.md")):toBe("docs/my menu.md")
+			expect(rerun(spaced, "Makefile.am")):toBe("Makefile.am")
+			local prose: Checkout = {
+				files = {
+					["a.verify.luau"] = 'say("<docs>the docs and Makefile</docs>")',
+					["docs/a.md"] = "",
+					Makefile = "",
+				},
+			}
+			expect(rerun(prose, "docs/a.md")):toBeNil()
+			expect(rerun(prose, "Makefile")):toBe("Makefile")
+		end)
+
+		test.it("runs a unit again for every file that the literal parts of a name can match", function()
+			for _, text in
+				{
+					'read(("notes-%s.md"):format(name))',
+					'read("notes-" .. name .. ".md")',
+					'read("notes-" .. tostring(index) .. ".md")',
+					"read(`notes-{name}.md`)",
+					'read(root .. "/notes-" .. name)',
+					'read(name .. "-a.md")',
+				}
+			do
+				local at: Checkout = { files = { ["a.verify.luau"] = text, ["notes-a.md"] = "" } }
+				expect(rerun(at, "notes-a.md") or text):toBe("notes-a.md")
+				expect(rerun(at, "other.md")):toBeNil()
+			end
+			for _, text in { 'read(name .. ".md")', 'read(root .. "/" .. name .. ".md")', 'say("notes-" .. name)' } do
+				expect(rerun({ files = { ["a.verify.luau"] = text, ["notes-a.md"] = "" } }, "notes-a.md")):toBeNil()
+			end
+		end)
+
+		test.it("runs a unit again when an alias that it requires through moves", function()
+			local files = {
+				["a.verify.luau"] = 'require("@Shared/x")',
+				["old/x.luau"] = "",
+				["new/x.luau"] = "",
+				[".config.luau"] = "",
+			}
+			local before: Checkout = { files = files, aliases = { shared = "old" } }
+			local added: Checkout = { files = files, aliases = { shared = "old", Other = "new" } }
+			local moved: Checkout = { files = files, aliases = { shared = "new" } }
+			expect(rerun(before, ".config.luau", added)):toBeNil()
+			expect(rerun(before, ".config.luau", moved)):toBe(UnitReuse.STALE)
+			expect(rerun(before, "old/x.luau")):toBe("old/x.luau")
+			local unresolved: Checkout = { files = files }
+			expect(rerun(unresolved, ".config.luau", moved)):toBe(UnitReuse.STALE)
 		end)
 
 		test.it("finds a path that a caller hands to a helper that joins it to the root", function()
@@ -332,6 +428,19 @@ return function(suite: Verify.Harness)
 			expect(rerun({ files = files, entries = { "a.verify.luau", "docs/a.md" } }, "docs/a.md")):toBe("docs/a.md")
 			local loader = { ["a.verify.luau"] = "require(process.env.MODULE)", ["b.luau"] = "" }
 			expect(rerun({ files = loader }, "b.luau")):toBeNil()
+			for _, root in { ".", "./", "*.md" } do
+				local lister = { ["a.verify.luau"] = ('list("%s")'):format(root), ["b.md"] = "" }
+				expect(rerun({ files = lister }, "b.md")):toBeNil()
+			end
+			local command = {
+				["a.verify.luau"] = 'run("lute run tools/check.luau")',
+				["tools/check.luau"] = 'require("./lib")',
+				["tools/lib.luau"] = "",
+			}
+			expect(rerun({ files = command }, "tools/check.luau")):toBe("tools/check.luau")
+			expect(rerun({ files = command }, "tools/lib.luau")):toBeNil()
+			local entries = { "a.verify.luau", "tools/check.luau" }
+			expect(rerun({ files = command, entries = entries }, "tools/lib.luau")):toBe("tools/lib.luau")
 		end)
 
 		test.it("follows links, and runs a unit again when the links themselves change", function()

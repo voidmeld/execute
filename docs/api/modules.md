@@ -295,7 +295,7 @@ Reuses one unit of a group after the tree changed. Referred to as `UnitReuse`. S
 | `UnitReuse.edges(file, tree) -> { string }` | Returns the paths that the file's requires probe and its links, cached per tree. |
 | `UnitReuse.dependencies(entries, tree) -> Dependencies` | Collects the entries, everything they reach, the [paths they name](checks.md#check-reuse), and the untracked files among them. `open` says why the unit's inputs cannot be known. |
 | `UnitReuse.cause(changed, dependencies) -> string?` | Returns the first changed path that the dependencies cover, or nil. |
-| `UnitReuse.stamp(runtime, dependencies, hashes) -> string?` | Returns the fingerprint: the runtime, and a digest of the links and of each untracked file's hash. Returns nil when such a file has no hash. |
+| `UnitReuse.stamp(runtime, dependencies, hashes) -> string?` | Returns the fingerprint: the runtime, and a digest of the links, the aliases in use and each untracked file's hash. Returns nil when such a file has no hash. |
 | `UnitReuse.recorded(records, group, unit, stamp) -> ({ string }, boolean)` | Returns the recorded commits whose stamp matches, newest first, and whether the unit has any record. |
 | `UnitReuse.record(records, group, unit, commit, stamp, now)` | Stores the stamp under the commit. It then removes older records beyond `keep` or older than `keepSeconds`. |
 | `UnitReuse.plan(lookup) -> Plan` | Returns `skips`, `causes` and `stamps` keyed by row index. Rows that share a fixture are skipped only when all of them can be. |

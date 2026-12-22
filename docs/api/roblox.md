@@ -238,6 +238,8 @@ Two cases were not checked: a place that has never been published, and a list lo
 | --- | --- |
 | `live_version_unreadable:<why>` | Nothing was uploaded to this place. `unauthorized:asset:read` means that the key lacks the `asset:read` scope. |
 | `unconfirmed:<why>` | The place was uploaded, but its live version could not be read or the list does not show it yet. Run again: it reads and uploads nothing twice. |
+| `live_version_behind:<n>` | The newest version in the list is `n`, older than one that this transaction got as an answer. After an upload it follows `unconfirmed:`. Nothing is uploaded until the list catches up, so run again later. If the list never shows the answered version, only a newer version that you publish by hand ends this. Then handle it as `place_changed`. |
+| `publish_claim_slow` | Recording the claim on the place took longer than one second, a fixed limit, so nothing was sent. Run again: it starts the upload afresh. |
 | `place_changed:<version>` | The live version is not one that this transaction uploaded. Look at it, then decide as described below. |
 
 ### Versions from someone else
@@ -252,7 +254,7 @@ The platform has no upload that is conditional on the live version. A version th
 
 An upload can still arrive after its caller gave up. So no upload starts on a place until `settleSeconds`, 120 by default, have passed since the previous upload to it ended, whichever transaction sent it.
 After a crash the end is unknown, and the wait also includes `uploadSeconds`, the longest time that one `publish` call can take with its retries. A run returns `publish_unsettled:<seconds>s` during the wait.
-The journal records that wait right before it sends the upload. If the record takes longer than a second to write, nothing is sent and the run returns `publish_claim_slow`. Run it again.
+The journal records that wait right before it sends the upload.
 Then it uploads a place again if its last upload has no proven answer and nothing arrived. The platform promises no limit for a late upload. One that arrives even later shows as `place_changed`.
 
 `lock` must hold one lock for the whole directory while it calls `work`. If you stop waiting for `run` from outside, for example with [`Promotion.bounded`](modules.md#toolslibpromotionluau), the lock stays held until the process ends. Give `publish` its own time limit instead.
