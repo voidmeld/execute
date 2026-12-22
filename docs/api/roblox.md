@@ -126,7 +126,7 @@ or `destination_preflight_failed`.
 
 `liveVersion(apiKey: string, request: Request, placeId: string) -> (number?, string?)`
 
-`liveVersion` returns the newest published version of a place, or 0 when none is published. It needs a key with the `asset:read` scope. The place key for `preflight` cannot also carry that scope, so use a second key. Without the scope it returns `nil` and `unauthorized:asset:read`, and `order_unknown` if the platform stops listing the newest version first. [This read has not run against the live service](#what-published-proves).
+`liveVersion` returns the newest published version of a place, or 0 when none is published. It needs a key with the `asset:read` scope. The place key for `preflight` cannot also carry that scope, so use a second key. Without the scope it returns `nil` and `unauthorized:asset:read`, and `order_unknown` if the platform stops listing the newest version first. [What was checked](#what-published-proves) against the live service is listed with the transaction.
 
 ### `OpenCloud.assetScope`
 
@@ -231,8 +231,8 @@ The platform gives two facts. The answer to an upload names the version that it 
 `run` returns `published` only when both name the same version for every place, read after the last upload. A repeated run reads the live versions again, so an old success never answers for today.
 Nothing on the platform reports the bytes of a live version. That a version holds the uploaded bytes rests on the answer to the upload.
 
-The version read follows the platform's public documentation only. It has never run against the live service.
-Before the first release, call `OpenCloud.liveVersion` for a test place and compare its answer with the version history in Studio.
+The version read was checked against the live service, read only, on real places. Every list came newest first, and the newest number was the live version wherever that was known from another source. A key without `asset:read` got status 403.
+Two cases were not checked: a place that has never been published, and a list longer than one page. `liveVersion` reads one page of 50 versions.
 
 | `reason` | What to do |
 | --- | --- |

@@ -401,7 +401,11 @@ return function(suite: Verify.Harness)
 
 		it("is the newest published version, and refuses a list that it cannot trust", function()
 			local function version(number: number, published: boolean?): unknown
-				return { path = "assets/7/versions/" .. number, published = published }
+				return {
+					path = "assets/7/versions/" .. number,
+					published = published == true,
+					createTime = "2030-01-02T03:04:05.678Z",
+				}
 			end
 			expect(read({ version(12), version(11, true), version(9, true) })):toBe(11)
 			expect(read({})):toBe(0)
@@ -410,7 +414,7 @@ return function(suite: Verify.Harness)
 			expect(select(
 				2,
 				OpenCloud.liveVersion("fixture", function(): OpenCloud.Response
-					return refusal(403, "{}")
+					return refusal(403, '{"code":"PERMISSION_DENIED","message":"User not authenticated"}')
 				end, "7")
 			)):toBe("unauthorized:asset:read")
 		end)
