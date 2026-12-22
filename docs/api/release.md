@@ -19,7 +19,7 @@ Run each stage in a child process with `promotion.supervise(command, supervision
 The child writes heartbeats to `beatPath` with `encodeBeat({ pid, at, phase, budget })`, naming the process
 tree that owns the current phase and how long that phase may stay silent. The supervisor kills that tree
 through `killTree` once the phase stays silent past its budget and returns the child's result with the
-stall reason, so the caller can print where to resume. Creating `stopPath`, `SIGINT` or, when `terminate`
+stall reason, so the caller can print where to resume. A stage that it found silent never returns exit code 0. Creating `stopPath`, `SIGINT` or, when `terminate`
 is set, `SIGTERM` calls `interrupted(code)` and exits with 143 or 130 while the child keeps running for
 reconciliation.
 

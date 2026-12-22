@@ -343,6 +343,30 @@ return function(suite: Verify.Harness)
 			end
 		)
 
+		test.it("reads only the first word of a status that is not pass, after any marks", function()
+			local function facts(status: string): number
+				local rows = Checklist.rows(("| P-1 | Walk | `walk` | %s |\n"):format(status), "P%-%d+", "ledger.md")
+				test.expect(#rows):toBe(1)
+				return #Checklist.pins(rows, known, 0).findings
+			end
+			for _, status in
+				{
+					"not passed yet",
+					"blocked: bypass needed",
+					"open, phone passed",
+					"needs a passing run",
+					"⏳ waiting for the pass",
+					"[ ] passport check missing",
+					"open ✅ on desktop",
+				}
+			do
+				test.expect(facts(status)):toBe(0)
+			end
+			for _, status in { "Passed", "**passing** on phone", "✅ passes", "✅", "[x] pass", "- pass" } do
+				test.expect(facts(status)):toBe(1)
+			end
+		end)
+
 		test.it("lets open rows wait for a check and never lets their count rise", function()
 			local rows = {
 				cited("P-1", "`walk`", "partial"),

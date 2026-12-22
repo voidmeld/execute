@@ -174,9 +174,12 @@ function Checklist.ledger(source: string | Index): { Row }
 	return rows
 end
 
+local CLAIMS: { [string]: boolean } = { pass = true, passed = true, passes = true, passing = true }
+
 local function mixed(cell: string, status: string): boolean
 	if status ~= "pass" then
-		return status == "other" and (cell:lower():find("pass", 1, true) or cell:find("✅", 1, true)) ~= nil
+		local word = cell:lower():gsub("^%W*%[[ x]%]", ""):match("%w+")
+		return status == "other" and (if word then CLAIMS[word] == true else cell:find("✅", 1, true) ~= nil)
 	end
 	local value = " " .. cell:lower():gsub("[^%w]+", " ") .. " "
 	value = value:gsub(" 0 fail%a*", " "):gsub(" no fail%a*", " ")

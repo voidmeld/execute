@@ -269,6 +269,34 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		it(
+			"ends a silent phase whose stage finishes during the callback, and does not call the stage passed",
+			function()
+				Temporary.run(Temporary.root(), "promotion-callback", function(root)
+					local stage = supervision(root)
+					local phase = 0
+					stage.onStall = function(pid: number)
+						phase = assert(Promotion.decodeBeat(fs.readFileToString(stage.beatPath))).pid
+						process.run({ "kill", "-USR1", tostring(pid) })
+						task.wait(1)
+					end
+					local script = [[trap 'exit 0' USR1; sleep 44 & printf %s "$! $1 0 upload" >"$0"; wait]]
+					local silent = tostring(os.time() - 100)
+					local command = { "/bin/sh", "-c", script, stage.beatPath, silent }
+					local result, stalled = Promotion.supervise(command, stage)
+					expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
+					expect(result.exitcode):toBe(137)
+					expect(phase > 0):toBe(true)
+					local limit = os.clock() + 5
+					while #LaneProcess.processes(phase) > 0 and os.clock() < limit do
+						task.wait(0.1)
+					end
+					expect(#LaneProcess.processes(phase)):toBe(0)
+					return true
+				end)
+			end
+		)
+
 		it("ends the stage when its parent is gone and keeps it while the parent's state is unknown", function()
 			Temporary.run(Temporary.root(), "promotion-parent", function(root)
 				local stage = supervision(root)

@@ -177,6 +177,7 @@ function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: strin
 end
 
 local ANNOUNCE = 'printf %s "$$" >"$0" && exec "$@"'
+local STOPPED = 137
 local CAPTURE = 'exec "$@" >"$0.stdout" 2>"$0.stderr"'
 
 function Promotion.supervise(command: { string }, supervision: Supervision): (Result, string?)
@@ -252,6 +253,7 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		if handled == key or #pids == 0 then
 			return
 		end
+		state.killing = true
 		local onStall = supervision.onStall
 		if onStall and not lost and sampled ~= key then
 			sampled = key
@@ -261,7 +263,6 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 			end, ON_STALL_SECONDS)
 		end
 		local killed = true
-		state.killing = true
 		for _, pid in pids do
 			killed = pcall(supervision.killTree, pid) and killed
 		end
@@ -307,6 +308,10 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 	if supervision.capture then
 		settled = table.clone(settled)
 		settled.stdout, settled.stderr = captured[beatPath .. ".stdout"], captured[beatPath .. ".stderr"]
+	end
+	if state.ended and settled.exitcode == 0 then
+		local stopped: Result = { exitcode = STOPPED, stdout = settled.stdout, stderr = settled.stderr, ok = false }
+		return stopped, state.ended
 	end
 	return settled, state.ended
 end

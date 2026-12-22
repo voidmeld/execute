@@ -5,6 +5,7 @@ local Bdd = require("@verify/src/bdd")
 local LandHost = require("./lib/land-host")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
+local Queue = require("./lib/land-queue")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 
@@ -163,6 +164,37 @@ return function(suite: Verify.Harness)
 				expect(failure or "landed"):toContain("ended by signal 9")
 				expect(fs.exists(directory .. "/lane/change")):toBe(true)
 				expect(git(directory .. "/repo", "branch", "--list", "work/lane")):toContain("work/lane")
+				return true
+			end)
+		end)
+
+		test.it("finds lost pushes in the queue's own record with the documented command", function()
+			Temporary.run(Temporary.root(), "lost-push", function(directory)
+				land(directory, {})
+				local repo = directory .. "/repo"
+				local kept = git(repo, "rev-parse", "origin/main")
+				local lost = git(repo, "commit-tree", "HEAD^{tree}", "-m", "lost", "-p", kept)
+				local logged = git(repo, "commit-tree", "HEAD^{tree}", "-m", "logged", "-p", kept)
+				local queue = directory .. "/lost-queue"
+				for _, lane in { "kept", "lost", "broken" } do
+					Queue.enqueue(queue, lane)
+				end
+				Queue.drain(queue, repo, function()
+					return ("LANDED kept %s\nLANDED lost %s release held: ship failed\nFAIL broken: failed check"):format(
+						kept,
+						lost
+					)
+				end, function() end)
+				fs.writeStringToFile(directory .. "/saved.log", ("passed check\nLANDED logged %s\n"):format(logged))
+				local guide = fs.readFileToString("docs/UPGRADING.md")
+				local section = assert(guide:match("### Find landings that passed by mistake.-```sh\n(.-)```"))
+				local command, replaced = section:gsub("<log>%.%.%.", function(_: string): string
+					return "../lost-queue/results ../saved.log"
+				end)
+				expect(replaced):toBe(1)
+				local result = process.run({ "/bin/sh", "-c", command }, { cwd = repo })
+				expect(result.stdout):toBe(("missing: lost %s\nmissing: logged %s\n"):format(lost, logged))
+				expect(result.exitcode):toBe(0)
 				return true
 			end)
 		end)

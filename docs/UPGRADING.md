@@ -43,16 +43,17 @@ Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release chan
 - The kit pins Lute `1.0.1-nightly.20261219`, luau-lsp 1.71.0, StyLua 2.7.0 and Rojo 7.8.1. Copy `rokit.toml`, `.github/workflows/ci.yml` and `tools/roblox-types.lock.luau` from a scratch scaffold to take them. Execute itself still runs on Lute `1.0.1-nightly.20261120`.
 - luau-lsp 1.71.0 refuses a table whose type leaves out an optional field that the expected type names. Annotate such a table, or the return value of a custom runner, with the exported type, as in `local change: Repin.Change = { ... }`.
 - `UnitReuse.plan` finds more inputs, so some units run where a stale pass was reused before. Read [the two duties of its caller](api/checks.md#check-reuse), and add an entry or a link for each path that arrives as data. A `git` function that you supply yourself must also answer `ls-files --others`, or no unit is reused.
+- `Promotion.supervise` returns exit code 137 instead of 0 when it found the stage silent. The stall reason is unchanged.
 - `Repin.rewrite` throws when an entry records a `commit` and the change does not say which commit the new tag names. Set `commit` in the change.
 
 ### Find landings that passed by mistake
 
 First look for work that never reached the remote. Before 0.57.0, a `git push` that a signal killed counted as done: the landing wrote `LANDED <lane> <commit>`, then deleted the lane's branch and worktree.
-In the primary checkout, give this the landing `results` file and any saved landing logs. It prints each commit that the remote's `main` does not contain:
+In the primary checkout, give this the queue's `results` file and any saved landing logs. It prints each commit that the remote's `main` does not contain:
 
 ```sh
 git fetch origin main
-sed -n 's/^LANDED \([^ ]*\) \([0-9a-f]*\).*/\2 \1/p' <log>... | while read -r commit lane; do
+awk '{ sub(/^[^\t]*\t/, "") } $1 == "LANDED" { print $3, $2 }' <log>... | while read -r commit lane; do
   git merge-base --is-ancestor "$commit" origin/main || echo "missing: $lane $commit"
 done
 ```
