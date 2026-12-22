@@ -4,7 +4,9 @@ local Bdd = require("@verify/src/bdd")
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
 local Verify = require("@verify/src/core")
+local Temporary = require("@verify/src/checks").temporaryDirectory
 local fs = require("@std/fs")
+local process = require("@std/process")
 
 local commit = string.rep("a", 40)
 local manifest = [[
@@ -213,5 +215,83 @@ return { package = {
 			expect(#pin.commit == 40 and Repin.valid(pin.commit)):toBe(true)
 			expect(pin.follows == nil or Pins[pin.follows] ~= nil):toBe(true)
 		end
+	end)
+
+	test.it("moves a recorded commit with its tag and refuses to leave a stale one", function()
+		local text = [[
+return {
+	play = { source = "https://github.com/example/play", rev = "v1.0.0", commit = "OLD" },
+	other = { source = "https://github.com/example/other", rev = "v1.0.0", commit = "OLD" },
+}
+]]
+		local old = string.rep("b", 40)
+		text = text:gsub("OLD", old)
+		local change: Repin.Change = { name = "play", from = "v1.0.0", to = "v1.1.0", commit = commit }
+		local rewritten, count = Repin.rewrite(text, change)
+		expect(count):toBe(2)
+		expect(rewritten):toBe((text:gsub('"v1.0.0", commit = "b+"', '"v1.1.0", commit = "' .. commit .. '"', 1)))
+		expect((Repin.rewrite(text, { name = "play", from = "v1.0.0", to = commit }))):toContain(
+			('rev = "%s", commit = "%s"'):format(commit, commit)
+		)
+		local ok, problem = pcall(Repin.rewrite, text, { name = "play", from = "v1.0.0", to = "v1.1.0" }, nil)
+		expect(ok):toBe(false)
+		expect(problem):toBe("play records the commit of v1.0.0, and v1.1.0 did not resolve to one")
+	end)
+
+	test.it("repins a project and its recorded commits from the remote, or writes nothing", function()
+		Temporary.run(Temporary.root(), "repin-command", function(root)
+			local function git(cwd: string, ...: string): string
+				local result = process.run({ "git", "-c", "user.name=f", "-c", "user.email=f@example.invalid", ... }, {
+					cwd = cwd,
+				})
+				assert(result.ok, result.stderr)
+				return (result.stdout:gsub("%s+$", ""))
+			end
+			local remote, project = root .. "/play", root .. "/project"
+			fs.createDirectory(remote)
+			fs.createDirectory(project .. "/data", { makeParents = true })
+			git(remote, "init", "-q")
+			fs.writeStringToFile(remote .. "/pkg.luau", "return { package = {} }\n")
+			git(remote, "add", ".")
+			git(remote, "commit", "-q", "-m", "one")
+			git(remote, "tag", "v1.0.0")
+			local old = git(remote, "rev-parse", "HEAD")
+			git(remote, "commit", "-q", "--allow-empty", "-m", "two")
+			git(remote, "tag", "-a", "v1.1.0", "-m", "two")
+			local new = git(remote, "rev-parse", "HEAD")
+			git(project, "init", "-q")
+			local function state(source: string, rev: string, named: string)
+				local pin = ('play = { sourceKind = "github", source = "%s", rev = "%s"'):format(source, rev)
+				return "return { package = { dependencies = { " .. pin .. " } } } }\n",
+					"return { " .. pin .. ', commit = "' .. named .. '" } }\n'
+			end
+			local function run(source: string): (process.ProcessResult, string, string)
+				local manifestText, recorded = state(source, "v1.0.0", old)
+				fs.writeStringToFile(project .. "/pkg.luau", manifestText)
+				fs.writeStringToFile(project .. "/data/pins.luau", recorded)
+				local result = process.run({
+					tostring(process.execPath()),
+					"run",
+					tostring(process.cwd()) .. "/tools/repin.luau",
+					"play=v1.1.0",
+				}, { cwd = project })
+				return result,
+					fs.readFileToString(project .. "/pkg.luau"),
+					fs.readFileToString(project .. "/data/pins.luau")
+			end
+			local moved, manifestText, recorded = run(remote)
+			expect(moved.stderr):toBe("")
+			local wantedManifest, wantedRecord = state(remote, "v1.1.0", new)
+			expect(manifestText):toBe(wantedManifest)
+			expect(recorded):toBe(wantedRecord)
+			local refused, kept, stale = run(root .. "/missing")
+			expect(refused.ok):toBe(false)
+			expect(refused.stdout .. refused.stderr):toContain(
+				"repin: data/pins.luau: play records the commit of v1.0.0, and v1.1.0 did not resolve to one. Nothing was written."
+			)
+			local before, beforeRecord = state(root .. "/missing", "v1.0.0", old)
+			expect({ kept, stale }):toEqual({ before, beforeRecord })
+			return true
+		end)
 	end)
 end

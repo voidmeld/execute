@@ -45,7 +45,7 @@ for _, name in names do
 	end
 	if audit.behind then
 		table.insert(behind, ("%s: %s pins %s and the latest release is %s"):format(path, name, pin.rev, audit.rev))
-		text = Repin.rewrite(text, { name = name, from = pin.rev, to = audit.rev })
+		text = Repin.rewrite(text, { name = name, from = pin.rev, to = audit.rev, commit = audit.commit })
 	end
 	text = text:gsub(pin.commit, audit.commit)
 end

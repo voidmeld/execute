@@ -28,6 +28,7 @@ local manifest = fs.readFileToString("pkg.luau")
 local pins = Repin.pins(manifest)
 
 local scratch = ".lute/tmp/repin-" .. tostring(process.pid())
+local commits: { [string]: string } = {}
 local function fetch(source: string, ref: string): string?
 	fs.createDirectory(scratch, { makeParents = true })
 	local function git(...: string): process.ProcessResult
@@ -37,6 +38,8 @@ local function fetch(source: string, ref: string): string?
 	if git("init", "-q", "--bare").ok and git("fetch", "-q", "--depth=1", source, ref).ok then
 		local shown = git("show", "FETCH_HEAD:pkg.luau")
 		found = if shown.ok then shown.stdout else ""
+		local named = git("rev-parse", "--verify", "FETCH_HEAD^{commit}")
+		commits[source .. " " .. ref] = if named.ok then named.stdout:match("^%x+") else nil
 	end
 	fs.removeDirectory(scratch, { recursive = true })
 	return found
@@ -86,8 +89,22 @@ if #changes == 0 then
 	print("repin: every named pin is already current")
 	return
 end
+local moves: { Repin.Change } = {}
+for _, change in changes do
+	local source, ref = pins[change.name].source, "refs/tags/" .. change.to
+	if change.to:match("^v") and not commits[source .. " " .. ref] then
+		fetch(source, ref)
+	end
+	table.insert(moves, {
+		name = change.name,
+		from = change.from,
+		to = change.to,
+		commit = commits[source .. " " .. ref],
+	})
+end
 local listed = process.run({ "git", "ls-files", "--cached", "--others", "--exclude-standard" })
 assert(listed.ok, "repin: run inside a Git checkout\n" .. listed.stderr)
+local written: { { path: string, text: string, total: number } } = {}
 local suffixes = { "%.luau$", "%.lua$", "%.md$", "%.json$", "%.toml$", "%.ya?ml$", "%.policy$" }
 for path in listed.stdout:gmatch("[^\r\n]+") do
 	local text = false
@@ -97,16 +114,21 @@ for path in listed.stdout:gmatch("[^\r\n]+") do
 	if text and not excluded[path] and fs.exists(path) then
 		local before = fs.readFileToString(path)
 		local after, total = before, 0
-		for _, change in changes do
-			local count
-			after, count = Repin.rewrite(after, change, pins[change.name].source)
-			total += count
+		for _, change in moves do
+			local ok, result, count = pcall(Repin.rewrite, after, change, pins[change.name].source)
+			if not ok then
+				error(("repin: %s: %s. Nothing was written."):format(path, tostring(result)), 0)
+			end
+			after, total = result, total + count
 		end
 		if total > 0 then
-			fs.writeStringToFile(path, after)
-			print(("repinned %s (%d)"):format(path, total))
+			table.insert(written, { path = path, text = after, total = total })
 		end
 	end
+end
+for _, file in written do
+	fs.writeStringToFile(file.path, file.text)
+	print(("repinned %s (%d)"):format(file.path, file.total))
 end
 for _, change in changes do
 	print(("%s %s -> %s"):format(change.name, change.from, change.to))

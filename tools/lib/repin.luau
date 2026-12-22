@@ -1,7 +1,7 @@
 --!strict
 
 export type Pins = { [string]: { source: string, rev: string } }
-export type Change = { name: string, from: string, to: string }
+export type Change = { read name: string, read from: string, read to: string, read commit: string? }
 export type Recorded = { read source: string, read rev: string, read commit: string, read follows: string? }
 export type Audit = { rev: string, commit: string, behind: boolean, moved: boolean }
 
@@ -80,6 +80,25 @@ local function repository(source: string): string
 	return (source:gsub("/+$", ""):gsub("%.git$", ""))
 end
 
+local function commit(rev: string): boolean
+	return #rev == 40 and rev:match("^%x+$") ~= nil
+end
+
+local function record(body: string, change: Change): (string, number)
+	local prefix, recorded = body:match('([%s{,]commit%s*=%s*")([^"]*)"')
+	if not prefix or not recorded then
+		return body, 0
+	end
+	local target = change.commit or (if commit(change.to) then change.to else nil)
+	if not target then
+		error(
+			("%s records the commit of %s, and %s did not resolve to one"):format(change.name, change.from, change.to),
+			0
+		)
+	end
+	return body:gsub(escape(prefix .. recorded), (prefix .. target):gsub("%%", "%%%%"), 1)
+end
+
 local function rewrite(text: string, change: Change, source: string?): (string, number)
 	local count = 0
 	local pieces: { string } = {}
@@ -91,10 +110,11 @@ local function rewrite(text: string, change: Change, source: string?): (string, 
 		local replaced, hits =
 			body:gsub('(rev%s*=%s*")' .. escape(change.from) .. '"', "%1" .. change.to:gsub("%%", "%%%%") .. '"')
 		if hits > 0 then
+			local dated, records = record(replaced, change)
 			table.insert(pieces, text:sub(cursor, start - 1))
-			table.insert(pieces, replaced)
+			table.insert(pieces, dated)
 			cursor = start + #body
-			count += hits
+			count += hits + records
 		end
 	end)
 	table.insert(pieces, text:sub(cursor))
@@ -184,10 +204,6 @@ local function audit(pin: Recorded, listing: string, newest: boolean): (Audit?, 
 		return nil, pin.source .. " has no tag " .. (if current then wanted else pin.rev)
 	end
 	return { rev = wanted, commit = target, behind = wanted ~= pin.rev, moved = current ~= pin.commit }, nil
-end
-
-local function commit(rev: string): boolean
-	return #rev == 40 and rev:match("^%x+$") ~= nil
 end
 
 local function latestFor(
