@@ -4,16 +4,22 @@ local json = require("@std/json")
 
 local ProjectLinks = {}
 
-local function join(base: string, rest: string): string
+local function within(base: string, rest: string): string?
 	local parts: { string } = {}
 	for part in (base .. "/" .. rest):gsub("\\", "/"):gmatch("[^/]+") do
 		if part == ".." then
-			assert(table.remove(parts), "a project path leaves the repository: " .. rest)
+			if not table.remove(parts) then
+				return nil
+			end
 		elseif part ~= "." then
 			table.insert(parts, part)
 		end
 	end
 	return table.concat(parts, "/")
+end
+
+local function join(base: string, rest: string): string
+	return (assert(within(base, rest), "a project path leaves the repository: " .. rest))
 end
 
 local function pattern(glob: string): string
@@ -105,19 +111,21 @@ end
 
 function ProjectLinks.links(read: (path: string) -> string?, paths: { string }): Impacted.Links
 	return function(path)
-		local text = read(path)
+		local project = path:match("%.project%.json$") ~= nil
+		local text = if project or path:match("%.luau?$") then read(path) else nil
 		if not text then
 			return {}
-		elseif path:match("%.project%.json$") then
+		elseif project then
 			return ProjectLinks.mounts(path, text, paths)
-		elseif not path:match("%.luau?$") then
-			return {}
 		end
 		local found: { string } = {}
-		for _, project in text:gmatch("([\"'`])([%w_%-%./]+%.project%.json)%1") do
-			local target = join("", project or "")
-			if read(target) then
-				table.insert(found, target)
+		local folder = path:match("^(.*)/[^/]+$") or ""
+		for _, literal in text:gmatch("([\"'`])([%w_%-%./]+%.project%.json)%1") do
+			for _, base in { "", folder } do
+				local target = within(base, literal or "")
+				if target then
+					table.insert(found, target)
+				end
 			end
 		end
 		return found

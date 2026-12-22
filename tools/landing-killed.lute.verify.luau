@@ -38,6 +38,7 @@ type Case = {
 	beforeCheck: { string }?,
 	beforePush: { string }?,
 	install: { string }?,
+	push: string?,
 }
 
 local function land(directory: string, case: Case): (string?, boolean)
@@ -53,6 +54,11 @@ local function land(directory: string, case: Case): (string?, boolean)
 	git(repo, "commit", "--quiet", "--allow-empty", "-m", "base")
 	git(repo, "push", "--quiet", "origin", "main")
 	local base = git(origin, "rev-parse", "main")
+	if case.push then
+		fs.createDirectory(repo .. "/.git/hooks", { makeParents = true })
+		fs.writeStringToFile(repo .. "/.git/hooks/pre-push", "#!/bin/sh\n" .. case.push .. "\n")
+		assert(process.run({ "chmod", "+x", repo .. "/.git/hooks/pre-push" }).ok)
+	end
 	git(repo, "worktree", "add", "--quiet", "-b", "work/lane", worktree)
 	fs.writeStringToFile(worktree .. "/change", "lane\n")
 	git(worktree, "add", "change")
@@ -149,6 +155,17 @@ return function(suite: Verify.Harness)
 			holds("does not push after a step before the push " .. ending.name, { beforePush = command }, reason)
 			holds("reports a package install that " .. ending.name, { install = command }, reason, true)
 		end
+
+		test.it("does not count a push that was killed before it sent anything, and keeps the lane", function()
+			Temporary.run(Temporary.root(), "killed-push", function(directory)
+				local failure, pushed = land(directory, { push = "kill -KILL $PPID" })
+				expect(pushed):toBe(false)
+				expect(failure or "landed"):toContain("ended by signal 9")
+				expect(fs.exists(directory .. "/lane/change")):toBe(true)
+				expect(git(directory .. "/repo", "branch", "--list", "work/lane")):toContain("work/lane")
+				return true
+			end)
+		end)
 
 		test.it("pushes the same lane when every command passes", function()
 			Temporary.run(Temporary.root(), "passing-landing", function(directory)

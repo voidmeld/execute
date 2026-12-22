@@ -14,7 +14,14 @@ lute run .lpm/execute@<new rev>/tools/package-skills.luau
 lute run tools/check.luau
 ```
 
-The command ships from 0.56.0 on. A product on an older release takes the [0.56.0 steps](#0560) first.
+The command ships from 0.56.0 on. On an older release, run it once from a checkout of the new one instead, before you change any pin by hand:
+
+```sh
+git clone --depth 1 --branch <new rev> https://github.com/voidmeld/execute ../execute-next
+lute run ../execute-next/tools/repin.luau execute=<new rev> verify=<new rev>
+```
+
+Then continue with the install above. This moves straight to the new release, so no release between needs its own repin.
 
 It rewrites the `rev` in `pkg.luau` and in any file that records the pin, with the `commit` recorded beside it. It also rewrites each `<name>@<old rev>` mount in aliases, lint rule paths and Rojo projects, and pinned `/blob/<old rev>/` links to that library.
 It reads every tracked text file except the lock and `CHANGELOG.md`, and `--exclude=<path>` skips another file. It prints each file it changed.
@@ -37,7 +44,19 @@ Run the [repin](#repin) with `execute=v0.57.0`, then apply what the release chan
 
 ### Find landings that passed by mistake
 
-Before 0.57.0, a check that a signal killed could count as a pass. The 0.57.0 [release notes](../CHANGELOG.md) list the versions and commands.
+First look for work that never reached the remote. Before 0.57.0, a `git push` that a signal killed counted as done: the landing wrote `LANDED <lane> <commit>`, then deleted the lane's branch and worktree.
+In the primary checkout, give this the landing `results` file and any saved landing logs. It prints each commit that the remote's `main` does not contain:
+
+```sh
+git fetch origin main
+sed -n 's/^LANDED \([^ ]*\) \([0-9a-f]*\).*/\2 \1/p' <log>... | while read -r commit lane; do
+  git merge-base --is-ancestor "$commit" origin/main || echo "missing: $lane $commit"
+done
+```
+
+Restore a missing one with `git branch <name> <commit>` and land it again. Do this soon, because Git deletes an unreferenced commit after some weeks. If Git no longer knows the commit, look for it in another clone.
+
+A check that a signal killed could also count as a pass. The 0.57.0 [release notes](../CHANGELOG.md) list the versions and commands.
 Any signal that ends the command Execute itself started has this effect, on macOS and Linux alike. Examples are an out-of-memory `KILL`, a crash such as `SEGV`, and a `TERM` from another program.
 A command that starts the real work as a child is safer. When only that child dies, a shell or a tool launcher usually returns a failing exit code of its own.
 
@@ -67,12 +86,7 @@ Let the workers of an old `tick-lanes` state file finish before you switch, beca
 
 ## 0.56.0
 
-1. In `pkg.luau`, set the `execute` rev to `v0.56.0` by hand, and change `execute@<old rev>` to `execute@v0.56.0` in `.config.luau` and in the tools path of `tools/check.luau`.
-2. Run `lute pkg install --vendor`.
-3. Run `lute run .lpm/execute@v0.56.0/tools/repin.luau execute=v0.56.0 verify=v0.20.0`. It moves Verify and the pinned guide links.
-4. Run `lute pkg install --vendor` again, then `lute run .lpm/execute@v0.56.0/tools/package-skills.luau`.
-
-Then apply what the release changed:
+Run the [repin](#repin), then apply what the release changed:
 
 - Verify `v0.20.0` is required. Since `v0.15.0`, `Scenario.walkTraversal` became a table with a `run` function. Simulated text metrics now match Studio: a missing font family at Heavy weight raises `unsupported_text_metrics`, and a few symbol widths at SemiBold and Bold are 1 to 2 pixels narrower. Update a spec expectation that measured those.
 - Replace `tools/check.luau` with the scratch scaffold's file, keeping your own checks. It reads the Execute tools path from the `execute` alias, so a later repin no longer edits it. It also runs `check-links.luau` and refuses a lock that resolves one package at two revisions.

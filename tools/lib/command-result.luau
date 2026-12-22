@@ -14,12 +14,10 @@ function CommandResult.code(result: Ended): number
 	if result.timedOut then
 		return TIMED_OUT
 	end
-	local fallback = if result.exitcode ~= 0 then result.exitcode else 1
 	if result.signal then
-		local number = tonumber(result.signal)
-		return if number then 128 + number else fallback
+		return 128 + (tonumber(result.signal) or 0)
 	end
-	return if result.ok == false then fallback else result.exitcode
+	return if result.ok == false and result.exitcode == 0 then 1 else result.exitcode
 end
 
 function CommandResult.passed(result: Ended): boolean

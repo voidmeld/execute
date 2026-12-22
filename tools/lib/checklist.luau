@@ -174,7 +174,10 @@ function Checklist.ledger(source: string | Index): { Row }
 	return rows
 end
 
-local function mixed(cell: string): boolean
+local function mixed(cell: string, status: string): boolean
+	if status ~= "pass" then
+		return status == "other" and (cell:lower():find("pass", 1, true) or cell:find("✅", 1, true)) ~= nil
+	end
 	local value = " " .. cell:lower():gsub("[^%w]+", " ") .. " "
 	value = value:gsub(" 0 fail%a*", " "):gsub(" no fail%a*", " ")
 	for _, word in { "fail", "failed", "failing", "fails", "partial", "unmeasured", "unproven", "unproved", "blocked" } do
@@ -200,7 +203,7 @@ function Checklist.rows(text: string, idPattern: string, path: string?): { Row }
 					unscripted = scenario == "" or string.find(scenario, "new:", 1, true) ~= nil,
 					file = path,
 					line = if path then number else nil,
-					mixed = if status == "pass" and mixed(row[#row]) then true else nil,
+					mixed = if mixed(row[#row], status) then true else nil,
 				})
 			end
 		end
@@ -292,15 +295,19 @@ function Checklist.pins(rows: { Row }, known: Known, baseline: number): Pins
 				break
 			end
 		end
-		local passing = row.status == "pass"
+		local unread = row.status == "other" and row.mixed == true
+		local passing = row.status == "pass" or unread
 		if problem then
 			unpinned += 1
 			if not passing then
 				table.insert(open, row.id)
 			end
-		elseif passing and unbuilt then
+		end
+		if unread then
+			problem = "does not start its status with the word pass"
+		elseif not problem and passing and unbuilt then
 			problem = "still lists a new: scenario that is not built"
-		elseif passing and row.mixed then
+		elseif not problem and passing and row.mixed then
 			problem = "has a passing status that also names a failure or a gap"
 		end
 		if passing and problem then

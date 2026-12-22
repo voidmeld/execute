@@ -34,7 +34,7 @@ every two seconds. These options are off by default:
 | `pidPath` | A scratch file for the stage's process ID, so any command can be ended. |
 | `parentAlive()` | Asked every two seconds. `false` ends the trees and returns `parent_lost` as the reason, so no stage outlives the process that wanted it. `nil` or an error means unknown and changes nothing. |
 | `onStall(pid)` | Runs once before a silent tree is killed, for example to save process samples. It gets the stage's process ID when `pidPath` is set and the phase's otherwise. It has 60 seconds, and an error in it does not stop the kill. |
-| `capture` | Returns the child's output in the result, up to the point it ended, instead of passing it through. |
+| `capture` | Returns the child's output in the result, up to the point it ended, instead of passing it through. The output goes to files beside `beatPath` meanwhile, so a process that outlives the stage cannot delay the result. |
 
 Limit one call with `bounded(call, seconds, log)`. It returns the call's value, `nil` and the error text, or `nil` and
 `bounded_timed_out:<seconds>s`. It cancels a call that is still waiting at the limit, so its later steps never run.

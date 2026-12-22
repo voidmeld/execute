@@ -1,5 +1,6 @@
 --!strict
 
+local Command = require("@execute/tools/lib/command-result")
 local ComposeMount = require("@facet/compose_mount")
 local Lute = require("@verify/src/lute")
 local Policy = require("@execute/tools/lib/product-lint")
@@ -79,7 +80,7 @@ local function check()
 	singleCompose()
 	fs.createDirectory(".lute", { makeParents = true })
 	local built = process.run({ "rojo", "build", PROJECT, "--output", OUTPUT })
-	assert(built.ok, "rojo build failed:\n" .. built.stdout .. built.stderr)
+	assert(Command.passed(built), "rojo build failed:\n" .. built.stdout .. built.stderr)
 	boot()
 end
 

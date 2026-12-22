@@ -7,6 +7,7 @@ function PinLinks.values(lock: string): { [string]: string }
 	if lock:match("^%s*$") then
 		return {}
 	end
+	assert(not lock:find("'", 1, true), "the lock file has a single quote, but Lute writes double quotes")
 	local packages = lock:match("%f[%w_]packages%s*=%s*(%b{})")
 	assert(packages, "the lock file has no packages table")
 	local entries: { [string]: string } = {}

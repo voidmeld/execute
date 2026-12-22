@@ -175,6 +175,12 @@ return function(suite: Verify.Harness)
 			write("checklist.md", "| C-1 | Walk | `walk` | pass |\n")
 			policy.ledger, policy.idPattern = "checklist.md", "%u%-%d+"
 			expect(Host.pins(root, policy, false, "again")):toBe(0)
+			for _, status in { "passed", "**pass**", "✅ pass", "✅", "[x] pass" } do
+				write("checklist.md", ("| C-1 | Walk | `walk` | %s |\n"):format(status))
+				expect(Host.pins(root, policy, false, "again")):toBe(1)
+			end
+			write("checklist.md", "| C-1 | Walk | `walk` | open |\n")
+			expect(Host.pins(root, policy, false, "again")):toBe(0)
 			policy.idPattern = "none"
 			expect(Host.pins(root, policy, false, "again")):toBe(1)
 		end)

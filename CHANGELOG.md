@@ -13,7 +13,9 @@ Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
   - Through v0.45.0, a setup, group or precheck command that reached its time limit also counted as a pass.
   - From v0.8.0 through v0.56.0, a `beforeCheck`, `beforePush` or `install` command that reached its time limit and then exited with code 0 also counted as a pass.
   - Every reusable pass that an earlier release recorded is ignored, because a killed check could write one: `pass-records`, `unit-reuse` and `checkout-check` alike. Each cached check runs once more.
-  - [Find past landings it let through](docs/UPGRADING.md#find-landings-that-passed-by-mistake).
+  - A `git push` that a signal killed counted as done too, and the lane's branch and worktree were then deleted. Check that each `LANDED` commit reached the remote.
+  - [Find past landings it let through](docs/UPGRADING.md#find-landings-that-passed-by-mistake), and the lost pushes.
+- `worker-setup` reports a Git command that failed or was killed. `check` used to call the worktree fresh when Git could not list its sources, its LFS files or its generated manifests.
 - `extensions/roblox/place-transaction.luau` publishes several places as one transaction that can resume after a crash at any point. It answers `published` only when the live version of every place is the one that its own upload created, and it replaces a version from someone else only when the caller names it. `tools/lib/release-candidate.luau` freezes the checkout and files that a transaction may upload.
 - `OpenCloud.liveVersion` reads which version of a place is live. It was built from the public documentation and has not run against the live service, so try it on a test place first. `listEntries` lists data store entries by prefix without ever returning part of a list, and `writeEntry` replaces one entry. `entryUrl` and `readEntry` accept a `scope`.
 - Impacted groups can follow links besides requires. `project-links` adds what a Rojo project mounts, `scan-roots` adds the directories that a file declares it scans, and `pin-links` adds the packages that a file uses, so a pin change selects only the checks that reach it.
@@ -25,7 +27,7 @@ Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
 - `reportedIdleSeconds` now measures the CPU time of a helper's whole process tree and ends the whole tree, so a helper that waits on a busy child is no longer ended. `reportedIdleChildren` names the children that may end with it.
 - `Checklist.pins(rows, known, baseline)` requires each name a passing acceptance row cites to belong to something that runs, and lets the count of unpinned rows only fall. `Checklist.evaluators` builds the known names from registrations in code, and `ChecklistHost.pins` checks a working tree.
 - The post-publish smoke check enforces `timeoutSeconds` while the probe runs. It used to compare the time only after the probe returned, so a stuck probe held the release.
-- `tools/repin.luau` updates the commit recorded beside a pin with its tag, and plans every file before it writes the first.
+- `tools/repin.luau` updates the commit recorded beside a pin with its tag, and plans every file before it writes the first. [Upgrading](docs/UPGRADING.md#repin) now moves a product from any older release in one step.
 - **Breaking:** `tools/lib/lane-operations.luau` is the one lane module. `extensions/luau/lanes.luau`, `tools/tick-lanes.luau` and `tools/supervise-lanes.luau` are removed, and the package's `Lanes` export names `lane-operations`. `classify`, `Status` and `Observation` moved there, and `Landing.Config` replaces `Lanes.Landing` without the unused `otherPids` and `pausePatterns`.
 - **Breaking:** `lane-operations.host` returns `tree` instead of `cpuTime`. A `cpuTime` that a host sets itself still takes precedence.
 - **Breaking:** `Repin.rewrite` throws instead of leaving a recorded commit that no longer matches its tag.

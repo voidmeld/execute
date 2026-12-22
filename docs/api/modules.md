@@ -100,7 +100,7 @@ Parses the acceptance ledger and the feature map. Referred to as `Checklist`. Se
 | `Checklist.status(text) -> string` | Returns the status that the text starts with, or `other`. |
 | `Checklist.files(entry, read?) -> { File }` | Returns the entry itself when it holds a table or no reader is given. Otherwise it returns the linked ledger files. It throws `<path>:<line>: links to ...` for a link that does not resolve or has no table. |
 | `Checklist.ledger(source) -> { Row }` | Parses and validates the five-column ledger. It throws `<path>:<line>: <fact>` for the first malformed row, and when there are no rows. |
-| `Checklist.rows(text, idPattern, path?) -> { Row }` | Reads table rows whose first cell matches the pattern, without validating them. A path adds `file` and `line` to each row. A passing row whose status cell also names a failure or a gap has `mixed` set. |
+| `Checklist.rows(text, idPattern, path?) -> { Row }` | Reads table rows whose first cell matches the pattern, without validating them. A path adds `file` and `line` to each row. A passing row whose status cell also names a failure or a gap has `mixed` set, and so does one that claims a pass without starting with `pass`. |
 | `Checklist.citations(cell) -> ({ string }, boolean)` | Returns the names a scenario cell cites before any `new:` marker, and whether it has that marker. |
 | `Checklist.evaluators(files, registrations) -> Known` | Maps each name that the registrations define to its file, line and runner. A definition that a runner reaches wins over one that nothing runs. |
 | `Checklist.pins(rows, known, baseline) -> Pins` | Checks that [each cited name runs](product-kit.md#pinning-rows-to-checks-that-run) and that no more than `baseline` rows are unpinned. It throws for a baseline that is not a nonnegative whole number. |
@@ -202,15 +202,17 @@ Ends a check command. The module returns one function, referred to as `CheckResu
 ### `tools/lib/command-result.luau`
 
 Turns the result of a command into one verdict. Referred to as `CommandResult`.
-Lute reports exit code 0 for a command that a signal ended. It also reports `ok` for a command that reached its time limit and then exited 0. No single field of a result proves a pass, so every module of Execute asks this one, and a gate check rejects any other reader.
+Lute reports exit code 0 for a command that a signal ended. It also reports `ok` for a command that reached its time limit and then exited 0. No single field of a result proves a pass, so every module of Execute asks this one.
 
 | Export | What it does |
 | --- | --- |
-| `CommandResult.code(result) -> number` | Returns 124 for a timeout, 128 plus the number for a signal, and otherwise the exit code. A result whose `ok` is false or whose signal has no number never gives 0. |
+| `CommandResult.code(result) -> number` | Returns 124 for a timeout, 128 plus the number for a signal, and otherwise the exit code. A signal without a number gives 128, and a result whose `ok` is false never gives 0. |
 | `CommandResult.passed(result) -> boolean` | True only when that code is 0. |
 | `CommandResult.timedOut(result) -> boolean` | True only when that code is 124. |
 | `CommandResult.interruption(result) -> string?` | Returns `timed out`, `ended by signal <n>`, or nil when the command ended by itself. |
 | `CommandResult.settle(result) -> result` | Returns a copy whose `exitcode` and `ok` agree with the verdict. Use it where a result leaves your own runner. |
+
+The gate's `command-results` check rejects any other read of `ok`, `exitcode`, `signal` or `timedOut` by name or by index. It cannot see `rawget`, a loop over the fields or a result that nobody reads, so ask for the verdict before you use `stdout`.
 
 Type: `CommandResult.Ended` is `{ exitcode, ok?, signal?, timedOut? }`, which `process.run` returns.
 Pass the whole result through your own runner, not only `exitcode`, `stdout` and `stderr`.

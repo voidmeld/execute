@@ -273,11 +273,14 @@ return function(suite: Verify.Harness)
 				['--[[ a ]] one("x")'] = '--[[ a ]] two("x")',
 				['one("a")\ntwo("b")'] = 'two("a")\none("b")',
 				['title = "Old"' .. "\n"] = "",
+				["local a\nb = 1"] = "local ab = 1",
+				["return a\n- 1"] = "return a1",
 			}
 			for before, after in code do
 				expect(covered(before, after)):toBe(false)
 			end
 			expect(covered('a = "x" -- one', 'a = "x" -- two', "app/a.js")):toBe(false)
+			expect(covered("a: 1\nb: 2", "a: 1 b: 2", "app/a.yml")):toBe(false)
 			expect(judge(own, wording, { ["app/a.png"] = "Binary files a/x and b/x differ\n" })):toContain(
 				"a text-only waiver does not cover app/a.png, which changes more than quoted text"
 			)

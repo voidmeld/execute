@@ -70,6 +70,7 @@ return function(suite: Verify.Harness)
 		test.it("refuses a lock file that it cannot read", function()
 			local refused: { [string]: string } = {
 				["return {"] = "no packages table",
+				["return { dependencies = { ui = 'ui@v1' }, packages = {} }"] = "has a single quote",
 				['return { dependencies = { ui = "ui@v1" }, packages = {} }'] = "does not list ui@v1",
 			}
 			for text, problem in refused do

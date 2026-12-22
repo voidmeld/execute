@@ -170,10 +170,12 @@ function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: strin
 end
 
 local ANNOUNCE = 'printf %s "$$" >"$0" && exec "$@"'
+local CAPTURE = 'exec "$@" >"$0.stdout" 2>"$0.stderr"'
 
 function Promotion.supervise(command: { string }, supervision: Supervision): (Result, string?)
 	local pidPath = supervision.pidPath
-	local files = { supervision.stopPath, supervision.beatPath }
+	local beatPath = supervision.beatPath
+	local files = { supervision.stopPath, beatPath, beatPath .. ".stdout", beatPath .. ".stderr" }
 	if pidPath then
 		table.insert(files, pidPath)
 	end
@@ -187,6 +189,9 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 	local argv = command
 	if pidPath then
 		argv = table.move(command, 1, #command, 5, { "/bin/sh", "-c", ANNOUNCE, pidPath })
+	end
+	if supervision.capture then
+		argv = table.move(argv, 1, #argv, 5, { "/bin/sh", "-c", CAPTURE, beatPath })
 	end
 	local stopping = false
 	local function stop(code: number)
@@ -268,7 +273,7 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 		end
 	end)
 	local options: process.ProcessRunOptions = {
-		stdio = if supervision.capture then "default" else "inherit",
+		stdio = if supervision.capture then "none" else "inherit",
 		timeout = supervision.timeout,
 		env = supervision.env,
 	}
@@ -278,13 +283,20 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 	if terminate ~= nil then
 		terminate:close()
 	end
+	local captured: { [string]: string } = {}
 	for _, path in files do
+		captured[path] = if supervision.capture and fs.exists(path) then fs.readFileToString(path) else ""
 		removeIfPresent(path)
 	end
 	if not ok then
 		error(tostring(result), 0)
 	end
-	return Command.settle(result), state.ended
+	local settled = Command.settle(result)
+	if supervision.capture then
+		settled = table.clone(settled)
+		settled.stdout, settled.stderr = captured[beatPath .. ".stdout"], captured[beatPath .. ".stderr"]
+	end
+	return settled, state.ended
 end
 
 function Promotion.boundedRead(read: (string) -> string?, path: string, host: ReadHost): string?

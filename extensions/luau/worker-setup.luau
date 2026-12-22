@@ -273,13 +273,13 @@ end
 local function lockStale(lock: Lock, host: Host): string?
 	local current = lockHash(lock, host)
 	if current == nil then
-		return nil
+		return "cannot hash " .. lock.path
 	end
 	local recorded = host.read(lock.marker)
 	if recorded ~= nil and trimmed(recorded) == current then
 		return nil
 	end
-	return current
+	return "dependency cache was not synced to the current lock"
 end
 
 local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
@@ -303,17 +303,25 @@ local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
 	return synced
 end
 
-local function newestSource(input: Input, host: Host): (string?, number)
-	local listed = git(host, pathspecArguments({ "ls-files" }, input.sources))
+local function listing(host: Host, arguments: { string }): ({ string }, string?)
+	local listed = git(host, arguments)
+	if not Command.passed(listed) then
+		return {}, ("git %s: %s"):format(arguments[1], detailOf(listed))
+	end
+	return lines(listed.stdout), nil
+end
+
+local function newestSource(input: Input, host: Host): (string?, number, string?)
+	local listed, problem = listing(host, pathspecArguments({ "ls-files" }, input.sources))
 	local newest: string? = nil
 	local newestTime = 0
-	for _, path in lines(listed.stdout) do
+	for _, path in listed do
 		local modified = host.modified(path)
 		if modified ~= nil and modified > newestTime then
 			newest, newestTime = path, modified
 		end
 	end
-	return newest, newestTime
+	return newest, newestTime, problem
 end
 
 local function inputProblem(input: Input, host: Host): (("input_missing" | "input_stale")?, string?)
@@ -331,8 +339,10 @@ local function inputProblem(input: Input, host: Host): (("input_missing" | "inpu
 	if #input.sources == 0 then
 		return nil, nil
 	end
-	local source, sourceTime = newestSource(input, host)
-	if source ~= nil and sourceTime > oldestTime then
+	local source, sourceTime, problem = newestSource(input, host)
+	if problem then
+		return "input_stale", "cannot list the sources: " .. problem
+	elseif source ~= nil and sourceTime > oldestTime then
 		return "input_stale", ("%s is older than source %s"):format(assert(oldest), source)
 	end
 	return nil, nil
@@ -359,29 +369,32 @@ local function inputStep(input: Input, host: Host): StepOutcome
 	return outcome
 end
 
-local function staleManifests(config: Config, host: Host): { string }
+local function staleManifests(config: Config, host: Host): ({ string }, string?)
 	local manifests = config.manifests
 	if manifests == nil then
-		return {}
+		return {}, nil
 	end
-	local listed = git(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
+	local listed, problem =
+		listing(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
 	local keep: { [string]: boolean } = {}
 	for _, path in manifests.keep do
 		keep[path] = true
 	end
 	local stale: { string } = {}
-	for _, path in lines(listed.stdout) do
+	for _, path in listed do
 		if not keep[path] and string.sub(path, -1) ~= "/" then
 			table.insert(stale, path)
 		end
 	end
-	return stale
+	return stale, problem
 end
 
 local function manifestStep(config: Config, host: Host): StepOutcome
 	local name = "stale generated manifests"
-	local stale = staleManifests(config, host)
-	if #stale == 0 then
+	local stale, unlisted = staleManifests(config, host)
+	if unlisted then
+		return { name = name, status = "FAIL", detail = unlisted }
+	elseif #stale == 0 then
 		return { name = name, status = "SKIP", detail = "none" }
 	end
 	for _, path in stale do
@@ -442,23 +455,24 @@ local function freshness(config: Config, host: Host): { Finding }
 	end
 	if config.lock ~= nil then
 		local lock = config.lock
-		if lockStale(lock, host) ~= nil then
+		local stale = lockStale(lock, host)
+		if stale ~= nil then
 			local finding: Finding = {
 				kind = "lock_changed",
 				subject = lock.path,
-				detail = "dependency cache was not synced to the current lock",
+				detail = stale,
 				remedy = table.concat(lock.sync, " "),
 			}
 			table.insert(findings, finding)
 		end
 	end
 	if config.lfs then
-		local pointers: { string } = lfsPointers(host) or {}
-		for _, path in pointers do
+		local pointers, problem = lfsPointers(host)
+		for _, path in pointers or { "git lfs ls-files" } do
 			local finding: Finding = {
 				kind = "lfs_pointer",
 				subject = path,
-				detail = "file is an LFS pointer, not its content",
+				detail = problem or "file is an LFS pointer, not its content",
 				remedy = "git lfs pull",
 			}
 			table.insert(findings, finding)
@@ -476,12 +490,13 @@ local function freshness(config: Config, host: Host): { Finding }
 			table.insert(findings, finding)
 		end
 	end
-	for _, path in staleManifests(config, host) do
+	local stale, problem = staleManifests(config, host)
+	for _, path in if problem then { "generated manifests" } else stale do
 		local finding: Finding = {
 			kind = "stale_manifest",
 			subject = path,
-			detail = "generated manifest is not declared by the current sources",
-			remedy = "delete it; setup removes it",
+			detail = problem or "generated manifest is not declared by the current sources",
+			remedy = if problem then "fix Git, then rerun setup" else "delete it; setup removes it",
 		}
 		table.insert(findings, finding)
 	end

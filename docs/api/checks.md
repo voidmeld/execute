@@ -219,7 +219,7 @@ local source = ImpactedGroups.linked(PinLinks.source(ConfigSource.new(read), loc
 
 | Input | How a check reaches it |
 | --- | --- |
-| Rojo project | `ProjectLinks.links(read, paths)` follows a `*.project.json` file to each file it mounts, and a Luau file to each project it names in quotes. |
+| Rojo project | `ProjectLinks.links(read, paths)` follows a `*.project.json` file to each file it mounts, and a Luau file to each project it names in quotes, from the repository root or from its own folder. |
 | Scanned directory | `ScanRoots.links(read)` follows a file to each directory in its `local SCAN_ROOTS = { "docs" }` list. |
 | Package | `PinLinks.source(source, lock, folders?)` follows a file to `pin:<alias>` for each package it requires. |
 

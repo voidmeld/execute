@@ -188,7 +188,7 @@ process.exit(Host.pins(".", {
 
 A row cites the names in backticks, or else each single word between commas or semicolons, up to a `new:` marker.
 A `pass` row is refused when it cites no name, a name nothing runs, or a `new:` scenario that is still unbuilt.
-In an ordinary checklist it is also refused when its status cell names a failure or a gap, as in `pass on desktop, phone unmeasured`.
+In an ordinary checklist it is also refused when its status cell names a failure or a gap, as in `pass on desktop, phone unmeasured`, or says that it passed in any form other than a leading `pass`.
 Any other row may stay unpinned, but the count of unpinned rows may only fall. The baseline file holds that count, and a missing file means zero.
 `--write` in the example lowers the file after a run with no findings, and never raises it.
 Set `idPattern` in the policy to read an ordinary checklist instead of the five-column ledger.

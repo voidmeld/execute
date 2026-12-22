@@ -201,9 +201,13 @@ end
 local function literalsOnly(diff: string, path: string): boolean
 	local luau = path:match("%.luau?$") ~= nil
 	local hunk, compared, same = false, false, true
+	local between = if luau then " " else "\0"
 	local removed, added = "", ""
+	local function code(text: string): string
+		return (text:gsub("%s+", " "):gsub(" ?([^%w_]) ?", "%1"))
+	end
 	local function settle()
-		same = same and removed == added
+		same = same and code(removed) == code(added)
 		removed, added = "", ""
 	end
 	for line in diff:gmatch("[^\n]+") do
@@ -214,11 +218,11 @@ local function literalsOnly(diff: string, path: string): boolean
 			hunk = true
 		elseif hunk and line:match("^[+-]") then
 			compared = true
-			local code = shape(line:sub(2), luau):gsub("%s+", " "):gsub(" ?([^%w_]) ?", "%1")
+			local shaped = shape(line:sub(2), luau) .. between
 			if line:sub(1, 1) == "+" then
-				added ..= code
+				added ..= shaped
 			else
-				removed ..= code
+				removed ..= shaped
 			end
 		end
 	end

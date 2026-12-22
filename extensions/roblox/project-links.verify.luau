@@ -2,6 +2,7 @@
 local Bdd = require("@verify/src/bdd")
 local Impacted = require("../luau/impacted-groups")
 local ProjectLinks = require("./project-links")
+local ScanRoots = require("../luau/scan-roots")
 local Verify = require("@verify/src/core")
 
 local LOBBY = [[{
@@ -31,6 +32,7 @@ local files: { [string]: string } = {
 	["rules/score.luau"] = "",
 	["lobby.verify.luau"] = 'boot("lobby.project.json", "missing.project.json")',
 	["arena.verify.luau"] = "boot('places/arena/arena.project.json')",
+	["rules/near.verify.luau"] = 'boot("../places/arena/arena.project.json", "../../outside.project.json")',
 }
 local paths: { string } = {}
 for path in files do
@@ -82,6 +84,24 @@ return function(suite: Verify.Harness)
 			expect(selected("shared/draft1.luau")):toEqual({ "arena" })
 			expect(selected("places/lobby/notes/a.luau")):toEqual({})
 			expect(selected("shared-old/init.luau")):toEqual({})
+			expect(selected("missing.project.json")):toEqual({ "lobby" })
+		end)
+
+		test.it("finds a project named from the file's own folder, and works beside scanned directories", function()
+			local function strict(path: string): string?
+				assert(path:match("%.%w+$"), "is a directory: " .. path)
+				return files[path] or if path == "scan.luau" then 'local SCAN_ROOTS = { "docs" }' else nil
+			end
+			local source = Impacted.linked(
+				{ read = strict, aliases = { rules = "rules" } },
+				{ ProjectLinks.links(strict, paths), ScanRoots.links(strict) }
+			)
+			local groups: { Impacted.Group } = {
+				{ name = "near", entries = { "rules/near.verify.luau" } },
+				{ name = "scan", entries = { "scan.luau" } },
+			}
+			expect((Impacted.select({ "places/arena/arena.server.luau" }, groups, source))):toEqual({ "near" })
+			expect((Impacted.select({ "docs/a.md" }, groups, source))):toEqual({ "scan" })
 		end)
 
 		test.it("refuses a project that it cannot read", function()

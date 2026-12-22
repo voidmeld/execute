@@ -232,6 +232,23 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		it("returns when the stage ends, even while a child that left its tree holds the output open", function()
+			Temporary.run(Temporary.root(), "promotion-pipe", function(root)
+				local stage = supervision(root)
+				stage.budget = 0
+				local started = os.clock()
+				local script = "(sleep 12 & echo $! >&2); echo out; exec sleep 41"
+				local result, stalled = Promotion.supervise({ "/bin/sh", "-c", script }, stage)
+				local left = assert(tonumber(result.stderr:match("^(%d+)")))
+				process.run({ "kill", tostring(left) })
+				expect(os.clock() - started < 10):toBe(true)
+				expect(stalled):toBeTruthy()
+				expect(result.exitcode):toBe(137)
+				expect(result.stdout):toBe("out\n")
+				return true
+			end)
+		end)
+
 		it("ends the stage when its parent is gone and keeps it while the parent's state is unknown", function()
 			Temporary.run(Temporary.root(), "promotion-parent", function(root)
 				local stage = supervision(root)
@@ -258,7 +275,7 @@ return function(suite: Verify.Harness)
 		it("tries again after a failed kill and ends a later phase that goes silent too", function()
 			Temporary.run(Temporary.root(), "promotion-retry", function(root)
 				local stage = supervision(root)
-				stage.pidPath = nil
+				stage.pidPath, stage.capture = nil, nil
 				local attempts: { number } = {}
 				local samples: { number } = {}
 				local function beat(pid: number)
