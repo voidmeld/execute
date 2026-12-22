@@ -4,6 +4,12 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.57.1
+
+Nothing changes for an existing product; its own pins stay as they are.
+
+- A new product from the scaffold with `--roblox-ecosystem` starts on Compose 0.9.2, Facet 0.23.0, Generate 0.17.0, Play 0.42.2 and Verify 0.21.1.
+
 ## 0.57.0
 
 Follow [Upgrading](docs/UPGRADING.md#0570) to move a product to this release.
