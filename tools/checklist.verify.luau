@@ -253,4 +253,113 @@ return function(suite: Verify.Harness)
 			{ path = "acceptance/move.md", line = 1, fact = "no row ID matches C%d%-%u%u%-%d+" },
 		})
 	end)
+
+	test.describe("cited checks", function()
+		local registrations: { Checklist.Registration } = {
+			{ files = "^scenarios/(.+)%.luau$", runner = "lute run tools/scenario.luau" },
+			{
+				files = "^specs/.*%.luau$",
+				calls = { ".it(", ":check(" },
+				runner = "lute run tools/check.luau",
+				reached = function(path)
+					return path ~= "specs/orphan.luau"
+				end,
+			},
+			{
+				files = "%.routes$",
+				names = function(file)
+					return file.text:split(" ")
+				end,
+				runner = "replay",
+			},
+		}
+		local files: { Checklist.File } = {
+			{ path = "scenarios/walk.luau", text = "return {}\n" },
+			{
+				path = "specs/move.luau",
+				text = '-- test.it("commented", run)\nlocal text = \'test.it("quoted", run)\'\ntest.it("turns", run)\nprobe:check(\'stops\', 3)\ntest.it("a" .. b, run)\n',
+			},
+			{ path = "specs/orphan.luau", text = 'test.it("floats", run)\ntest.it("turns", run)\n' },
+			{ path = "town.routes", text = "gate market" },
+			{ path = "notes/idea.md", text = "ghost turns stops\n" },
+		}
+		local known = Checklist.evaluators(files, registrations)
+		local function cited(id: string, scenario: string, status: string): Checklist.Row
+			return Checklist.rows(("| %s | Walk | %s | %s |"):format(id, scenario, status), "%u%-%d+", "ledger.md")[1]
+		end
+
+		test.it("resolves a name to the code that registers it, never to a comment, a string or prose", function()
+			local names: { string } = {}
+			for name in known do
+				table.insert(names, name)
+			end
+			table.sort(names)
+			test.expect(names):toEqual({ "floats", "gate", "market", "stops", "turns", "walk" })
+			test.expect(known.turns)
+				:toEqual({ path = "specs/move.luau", line = 3, runner = "lute run tools/check.luau" })
+			test.expect(known.floats):toEqual({ path = "specs/orphan.luau", line = 1 })
+			test.expect(known.gate.runner):toBe("replay")
+			test.expect(Checklist.citations("`walk`, `turns`; new: `fly`")):toEqual({ "walk", "turns" })
+			test.expect(Checklist.citations("walk, combat/turns")):toEqual({ "walk", "combat/turns" })
+			test.expect(Checklist.citations("walk through the town")):toEqual({})
+			test.expect(Checklist.citations("`new: fly`")):toEqual({})
+		end)
+
+		test.it(
+			"refuses a passing row whose names do not all run, are not all built or whose status is mixed",
+			function()
+				local rows = {
+					cited("P-1", "`walk`, `turns`", "pass (0 failed)"),
+					cited("P-2", "`walk`, `ghost`", "pass"),
+					cited("P-3", "`floats`", "pass"),
+					cited("P-4", "`walk`; new: `fly`", "pass"),
+					cited("P-5", "`walk`", "pass on desktop, phone unmeasured"),
+					cited("P-6", "", "pass"),
+				}
+				test.expect(Checklist.pins(rows, known, 3)):toEqual({
+					rows = 6,
+					unpinned = 3,
+					baseline = 3,
+					findings = {
+						{ path = "ledger.md", line = 1, fact = "P-2 passes but cites ghost, which nothing evaluates" },
+						{
+							path = "ledger.md",
+							line = 1,
+							fact = "P-3 passes but cites floats, which specs/orphan.luau:1 defines and nothing runs",
+						},
+						{
+							path = "ledger.md",
+							line = 1,
+							fact = "P-4 passes but still lists a new: scenario that is not built",
+						},
+						{
+							path = "ledger.md",
+							line = 1,
+							fact = "P-5 passes but has a passing status that also names a failure or a gap",
+						},
+						{ path = "ledger.md", line = 1, fact = "P-6 passes but names no scenario or check" },
+					},
+				})
+			end
+		)
+
+		test.it("lets open rows wait for a check and never lets their count rise", function()
+			local rows = {
+				cited("P-1", "`walk`", "partial"),
+				cited("P-2", "new: `fly`", "unmeasured"),
+				cited("P-3", "`ghost`", "fail"),
+			}
+			test.expect(Checklist.pins(rows, known, 2).findings):toEqual({})
+			test.expect(Checklist.pins(rows, known, 1).findings):toEqual({
+				{
+					path = "ledger.md",
+					line = 1,
+					fact = "2 rows cite nothing that runs, above the baseline 1: P-2, P-3",
+				},
+			})
+			test.expect(Checklist.pinLine("pins", Checklist.pins(rows, known, 5)))
+				:toBe("pins: 2 of 3 rows cite nothing that runs, baseline 5, findings 0")
+			test.expect(pcall(Checklist.pins, rows, known, -1)):toBe(false)
+		end)
+	end)
 end

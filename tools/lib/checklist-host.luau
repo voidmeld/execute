@@ -1,7 +1,16 @@
 --!strict
 
 local Checklist = require("./checklist")
+local Files = require("./ops-files")
 local fs = require("@std/fs")
+local process = require("@std/process")
+
+export type PinPolicy = {
+	ledger: string,
+	idPattern: string?,
+	registrations: { Checklist.Registration },
+	baseline: string,
+}
 
 local Host = {}
 
@@ -88,6 +97,77 @@ function Host.features(ledger: string, paths: { string }, columns: Checklist.Fea
 		print(line)
 	end
 	return if findings > 0 then 1 else 0
+end
+
+function Host.evaluators(root: string, registrations: { Checklist.Registration }): Checklist.Known
+	local listed = process.run(
+		{ "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard" },
+		{ cwd = root }
+	)
+	assert(listed.ok, "could not list files in " .. root .. ": " .. listed.stderr)
+	local files: { Checklist.File } = {}
+	for path in listed.stdout:gmatch("[^%z]+") do
+		for _, registration in registrations do
+			if path:match(registration.files) and fs.exists(root .. "/" .. path) then
+				table.insert(files, { path = path, text = fs.readFileToString(root .. "/" .. path) })
+				break
+			end
+		end
+	end
+	return Checklist.evaluators(files, registrations)
+end
+
+function Host.pins(root: string, policy: PinPolicy, write: boolean, rerun: string): number
+	local lines: { string } = {}
+	local ok, problem = pcall(function(): boolean
+		local read = reader(root)
+		local entry: Checklist.File = {
+			path = policy.ledger,
+			text = assert(read(policy.ledger), policy.ledger .. ":1: does not exist"),
+		}
+		local rows: { Checklist.Row } = {}
+		if policy.idPattern then
+			for _, file in Checklist.files(entry, read) do
+				local found = Checklist.rows(file.text, policy.idPattern, file.path)
+				table.move(found, 1, #found, #rows + 1, rows)
+			end
+			assert(#rows > 0, policy.ledger .. ":1: no row ID matches " .. policy.idPattern)
+		else
+			rows = Checklist.ledger({ path = entry.path, text = entry.text, read = read })
+		end
+		local recorded = read(policy.baseline)
+		local baseline = tonumber((recorded or "0"):match("^%s*(%d+)%s*$") or "")
+		assert(baseline, policy.baseline .. ":1: expected one whole number")
+		local pins = Checklist.pins(rows, Host.evaluators(root, policy.registrations), baseline)
+		for _, finding in pins.findings do
+			table.insert(lines, ("%s:%d: %s"):format(finding.path, finding.line, finding.fact))
+		end
+		table.insert(lines, Checklist.pinLine("pins", pins))
+		if #pins.findings == 0 and pins.unpinned < baseline then
+			if write then
+				Files.writeFile(root .. "/" .. policy.baseline, pins.unpinned .. "\n")
+			end
+			table.insert(
+				lines,
+				(if write then "Recorded %d in %s" else "Lower the baseline to %d in %s"):format(
+					pins.unpinned,
+					policy.baseline
+				)
+			)
+		end
+		return #pins.findings == 0
+	end)
+	if not ok then
+		table.insert(lines, tostring(problem))
+	end
+	local passed = ok and problem == true
+	if not passed then
+		table.insert(lines, "Fix each finding, then rerun: " .. rerun)
+	end
+	for _, line in lines do
+		print(line)
+	end
+	return if passed then 0 else 1
 end
 
 return table.freeze(Host)
