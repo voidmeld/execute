@@ -13,8 +13,8 @@ local pins: { read [string]: Pin } = {
 	},
 	facet = {
 		source = "https://github.com/josha/Facet",
-		rev = "v0.23.4",
-		commit = "38fff6d2318ad20ca6d09aa9b1d7d7b6d8460578",
+		rev = "v0.23.5",
+		commit = "d65ee80ee6eb18459e951820be2e91cf8e07058c",
 		dev = false,
 	},
 	generate = {
@@ -25,8 +25,8 @@ local pins: { read [string]: Pin } = {
 	},
 	play = {
 		source = "https://github.com/voidmeld/play",
-		rev = "v0.42.4",
-		commit = "2dabdda1776994006d02ec96203f08f169cac3a1",
+		rev = "v0.42.5",
+		commit = "3ba845aa481f880def079f37c97fc8e2eec71f9f",
 		dev = false,
 	},
 	verify = {
