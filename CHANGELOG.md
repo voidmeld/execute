@@ -4,6 +4,14 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.59.0
+
+Follow [Upgrading](docs/UPGRADING.md#0590) to move a product to this release.
+
+- **Breaking:** a product scaffolded from v0.47.0 through v0.58.0 did not run in strict mode. Its `.config.luau` spelled `languageMode`, `typeErrors` and `lintErrors` in camelCase, and luau-lsp 1.70.1 and 1.71.0 read only the lowercase `languagemode`, `typeerrors` and `linterrors`, so they ignored all three without a warning. The scaffold now writes the lowercase keys, and its specification rejects a camelCase key. Rename the keys in an existing product and fix the type errors that strict mode then reports.
+- `SourceText.scan`, which `UnitReuse` runs on every file that a unit reaches, takes about 28% less time and returns the same literals and texts. `check-links` probes only tracked Markdown files, and `Checklist` builds its row patterns once per call.
+- Depend on Verify `v0.23.0`; new products scaffolded with `--roblox-ecosystem` start on Compose 0.11.0, Facet 0.25.0, Generate 0.19.0, Play 0.44.0, and Verify 0.23.0.
+
 ## 0.58.0
 
 - Optimize `source-text`, `impacted-groups`, `unit-reuse`, `checklist`, `row-merge`, `land-queue`, `ops-files`, `product-lint`, `check-links`, and `check-command-results` with `--!native` and reduced allocations/string passes.

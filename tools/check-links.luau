@@ -20,7 +20,7 @@ end
 local function trackedFiles(): { string }
 	local files: { string } = {}
 	for path in string.gmatch(run({ "git", "ls-files", "--cached", "--others", "--exclude-standard" }), "[^\r\n]+") do
-		if fs.exists(path) then
+		if string.match(path, "%.md$") and fs.exists(path) then
 			table.insert(files, path)
 		end
 	end
