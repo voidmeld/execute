@@ -5,10 +5,9 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 
 local repo = ".lute/tmp/lanes-example-" .. tostring(process.pid())
-local trees = repo .. "/trees"
-local queue = repo .. "/.ops/lanes/queue"
-local clock = 1000
-local running = true
+local trees, queue = repo .. "/trees", repo .. "/.ops/lanes/queue"
+local clock, running = 1000, true
+local models = { heavy = "large", medium = "mid", light = "small" }
 
 local policy: Lanes.Policy = {
 	stateDir = ".ops/lanes",
@@ -25,11 +24,11 @@ local policy: Lanes.Policy = {
 }
 
 local deps: Lanes.Deps = {
-	primary = { engine = "native", models = { heavy = "large", medium = "mid", light = "small" }, native = true },
+	primary = { engine = "native", models = models, native = true },
 	secondary = {
 		engine = "worker",
 		command = "./start-worker",
-		models = { heavy = "large", medium = "mid", light = "small" },
+		models = models,
 		args = function(tree: string, report: string, model: string): { string }
 			return { tree, report, model }
 		end,
@@ -63,11 +62,9 @@ local deps: Lanes.Deps = {
 
 fs.createDirectory(queue, { makeParents = true })
 for _, name in { "docs", "api" } do
-	fs.writeStringToFile(
-		queue .. "/" .. name .. ".txt",
-		"workbench: no\ncap: 10m\nmodel: light\nImprove " .. name .. ".\n"
-	)
-	Lanes.run(policy, "admit", repo, trees, deps, queue .. "/" .. name .. ".txt")
+	local brief = queue .. "/" .. name .. ".txt"
+	fs.writeStringToFile(brief, "workbench: no\ncap: 10m\nmodel: light\nImprove " .. name .. ".\n")
+	Lanes.run(policy, "admit", repo, trees, deps, brief)
 end
 
 Lanes.run(policy, "tick", repo, trees, deps)
@@ -76,5 +73,4 @@ running = false
 fs.writeStringToFile(repo .. "/.ops/lanes/reports/api.txt", "Verdict: ready\n")
 Lanes.run(policy, "status", repo, trees, deps)
 print("docs", Lanes.classify({ startedAt = 1000, reported = false, alive = true }, clock, 600))
-
 fs.removeDirectory(repo, { recursive = true })

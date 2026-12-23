@@ -58,8 +58,11 @@ export type Restack = (lane: string, reason: string?) -> ()
 export type Born = (lane: string) -> number?
 export type Clean = (lane: string) -> string?
 
+local LEADER_EXTENSIONS = table.freeze({ ".pid", ".log" })
+local ENTRY_EXTENSIONS = table.freeze({ ".running", ".txt", ".tip", ".requeued", ".queued", ".hold", ".front" })
+
 local function clearLeaderFiles(path: string)
-	for _, ext in { ".pid", ".log" } do
+	for _, ext in LEADER_EXTENSIONS do
 		if fs.exists(path .. ext) then
 			fs.remove(path .. ext)
 		end
@@ -67,10 +70,10 @@ local function clearLeaderFiles(path: string)
 end
 
 local function clear(path: string, keepLeader: boolean?)
-	local extensions = if keepLeader
-		then { ".running", ".txt", ".tip", ".requeued", ".queued", ".hold", ".front" }
-		else { ".pid", ".log", ".running", ".txt", ".tip", ".requeued", ".queued", ".hold", ".front" }
-	for _, ext in extensions do
+	if not keepLeader then
+		clearLeaderFiles(path)
+	end
+	for _, ext in ENTRY_EXTENSIONS do
 		if fs.exists(path .. ext) then
 			fs.remove(path .. ext)
 		end
@@ -511,28 +514,35 @@ local function drain(
 	local limit = maxBatch or math.huge
 	local requests = Lock.with(dir .. "/enqueue.lock", "tick", function(): { Request }
 		local alone: Entry? = nil
+		local reasons: { [string]: string } = {}
 		for _, entry in pending do
 			local reason = Files.readFile(dir .. "/" .. entry.id .. ".txt")
-			if reason ~= nil and not recorded[entry.id] then
-				if Outcome.namesFix(reason) then
-					alone = entry
-					break
-				elseif entry.hold and not alone then
-					alone = entry
+			if reason ~= nil then
+				reasons[entry.id] = reason
+				if not recorded[entry.id] then
+					if Outcome.namesFix(reason) then
+						alone = entry
+						break
+					elseif entry.hold and not alone then
+						alone = entry
+					end
 				end
 			end
 		end
 		local selected: { Request } = {}
 		for _, entry in pending do
 			local path = dir .. "/" .. entry.id
-			if not fs.exists(path .. ".txt") then
+			local reason = reasons[entry.id]
+			if reason == nil then
+				reason = Files.readFile(path .. ".txt")
+			end
+			if reason == nil then
 				continue
 			end
 			if recorded[entry.id] then
 				clear(path)
 			elseif (alone == nil or alone == entry) and #batch < limit then
 				fs.move(path .. ".txt", path .. ".running")
-				local reason = fs.readFileToString(path .. ".running")
 				table.insert(batch, entry)
 				table.insert(selected, { name = entry.lane, reason = if reason == "" then nil else reason })
 			end

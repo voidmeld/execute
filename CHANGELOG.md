@@ -4,6 +4,12 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.58.0
+
+- Optimize `source-text`, `impacted-groups`, `unit-reuse`, `checklist`, `row-merge`, `land-queue`, `ops-files`, `product-lint`, `check-links`, and `check-command-results` with `--!native` and reduced allocations/string passes.
+- Tighten documentation across `docs/` and `extensions/roblox/docs/` without removing agent or operator guidance.
+- Depend on Verify `v0.22.3`; new products scaffolded with `--roblox-ecosystem` start on Compose 0.10.2, Facet 0.24.0, Generate 0.18.0, Play 0.43.0, and Verify 0.22.3.
+
 ## 0.57.4
 
 Nothing changes for an existing product; its own pins stay as they are.

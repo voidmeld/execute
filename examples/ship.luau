@@ -1,29 +1,26 @@
 --!strict
 
 local Command = require("../tools/lib/command-result")
+local LaneProcess = require("../tools/lib/lane-process")
+local PhaseTiming = require("../tools/lib/phase-timing")
+local PlacePublication = require("../extensions/roblox/place-publication")
+local Promotion = require("../tools/lib/promotion")
+local PublishSmoke = require("../extensions/roblox/publish-smoke")
+local PublishTargets = require("../extensions/roblox/publish-targets")
+local ReleaseJournal = require("../tools/lib/release-journal")
+local ReleasePlan = require("../tools/lib/release-plan")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
-local PlacePublication = require("../extensions/roblox/place-publication")
-local PublishSmoke = require("../extensions/roblox/publish-smoke")
-local PublishTargets = require("../extensions/roblox/publish-targets")
-local LaneProcess = require("../tools/lib/lane-process")
-local PhaseTiming = require("../tools/lib/phase-timing")
-local Promotion = require("../tools/lib/promotion")
-local ReleaseJournal = require("../tools/lib/release-journal")
-local ReleasePlan = require("../tools/lib/release-plan")
 
-local SOURCE = string.rep("c", 40)
-local UNPROVEN_LIMIT = 1
-local SLOW_AFTER_SECONDS = 20
-
+local SOURCE, UNPROVEN_LIMIT, SLOW_AFTER = string.rep("c", 40), 1, 20
 local child = process.args[2] == "stage"
 local root = if child then assert(process.args[4]) else ".lute/tmp/ship-example-" .. tostring(process.pid())
 local beatPath = root .. "/beat"
-
 local now = 1000
-local function spend(seconds: number)
-	now += seconds
+
+local function clock(): number
+	return now
 end
 
 local store: ReleaseJournal.Store = {
@@ -83,26 +80,21 @@ local function publish(target: PublishTargets.Target): (string, string, string?)
 	return status, reason, version
 end
 
-local function beat(phase: string, budget: number)
-	local line = Promotion.encodeBeat({ pid = process.pid(), at = os.time(), phase = phase, budget = budget })
-	fs.writeStringToFile(assert(process.env.SHIP_BEAT), line)
-end
-
 if child then
 	local selected = assert(PublishTargets.select(targets, { process.args[3] }))
-	beat("publish " .. selected[1].name, 120)
+	local line = Promotion.encodeBeat({
+		pid = process.pid(),
+		at = os.time(),
+		phase = "publish " .. selected[1].name,
+		budget = 120,
+	})
+	fs.writeStringToFile(assert(process.env.SHIP_BEAT), line)
 	local unsettled = PublishTargets.settled(PublishTargets.each(selected, publish))
 	print(if unsettled then unsettled.status .. " " .. unsettled.reason else "published " .. selected[1].name)
 	process.exit(if unsettled then 1 else 0)
 end
 
-local timer = PhaseTiming.new({
-	clock = function(): number
-		return now
-	end,
-	log = print,
-})
-
+local timer = PhaseTiming.new({ clock = clock, log = print })
 local channels: { string } = {}
 local destinations: { ReleasePlan.Destination } = {}
 for _, target in targets do
@@ -142,7 +134,7 @@ end
 
 local builds = timer.run("build", function(): { PublishTargets.Build }
 	return PublishTargets.build(targets, function(command: { string }): PublishTargets.CommandResult
-		spend(6)
+		now += 6
 		store.write(command[5], "place built from " .. command[3])
 		return { exitcode = 0, stdout = "", stderr = "" }
 	end)
@@ -153,29 +145,17 @@ for _, build in builds do
 	print("build", build.target.name, build.detail)
 end
 gate("build", built, ("%d targets"):format(#builds))
-
 timer.run("checks", function()
-	spend(14)
+	now += 14
 end)
 gate("checks", true, "all specifications passed")
-
 timer.run("scenario proof", function()
-	spend(31)
+	now += 31
 end)
 gate("scenario-proof", true, "frames and clips reviewed")
 
 local versions: { [string]: string } = {}
 local ledger: string? = nil
-
-local function probe(target: PublishTargets.Target, version: string): PublishSmoke.Reading
-	spend(if target.name == "staging" then 12 else 8)
-	return {
-		ok = true,
-		value = if target.name == "staging" then 12 else 8,
-		detail = "user could act on version " .. version,
-	}
-end
-
 local environment = table.clone(process.env)
 environment.SHIP_BEAT = beatPath
 local supervision: Promotion.Supervision = {
@@ -202,9 +182,11 @@ local supervision: Promotion.Supervision = {
 local function stage(channel: string): Promotion.Outcome
 	local selected = assert(PublishTargets.select(targets, { channel }))
 	local result, stalled = timer.run("publish " .. channel, function(): (Promotion.Result, string?)
-		spend(9)
-		local command = { tostring(process.execPath()), "run", process.args[1], "stage", channel, root }
-		return Promotion.supervise(command, supervision)
+		now += 9
+		return Promotion.supervise(
+			{ tostring(process.execPath()), "run", process.args[1], "stage", channel, root },
+			supervision
+		)
 	end)
 	if stalled or not Command.passed(result) then
 		return { ok = false, lines = { ("%s HOLD %s %s"):format(channel, stalled or "stage_failed", result.stderr) } }
@@ -215,13 +197,11 @@ local function stage(channel: string): Promotion.Outcome
 		versions[target.name] = tostring(assert(record).placeVersionId)
 	end
 	local outcomes = timer.run("smoke " .. channel, function(): { PublishSmoke.Outcome }
-		return PublishSmoke.all(selected, versions, probe, {
-			clock = function(): number
-				return now
-			end,
-			slowAfter = SLOW_AFTER_SECONDS,
-			timeoutSeconds = 60,
-		})
+		return PublishSmoke.all(selected, versions, function(target: PublishTargets.Target, version: string)
+			local elapsed = if target.name == "staging" then 12 else 8
+			now += elapsed
+			return { ok = true, value = elapsed, detail = "user could act on version " .. version }
+		end, { clock = clock, slowAfter = SLOW_AFTER, timeoutSeconds = 60 })
 	end)
 	local lines: { string } = {}
 	for _, outcome in outcomes do

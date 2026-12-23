@@ -244,6 +244,10 @@ return function(suite: Verify.Harness)
 					pins = pins:gsub("\n\t\tdependencies = {", "\n\t\tdependencies = { " .. pin)
 				end
 				fs.createDirectory(repo .. "/" .. folder, { makeParents = true })
+				fs.writeStringToFile(
+					repo .. "/" .. folder .. "../lint-finding.luau",
+					fs.readFileToString(verify .. "../lint-finding.luau")
+				)
 				for _, suffix in { "first", "second" } do
 					local rule = folder .. name .. suffix .. ".luau"
 					local fixture = fs.readFileToString(verify .. "global_table_usage.luau")

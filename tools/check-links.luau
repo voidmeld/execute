@@ -34,25 +34,36 @@ local function available(path: string): boolean
 	return packed == nil or packed[path] == true
 end
 
+local anchorCache: { [string]: { [string]: boolean } } = {}
+local textCache: { [string]: string } = {}
+
+local function readMarkdown(path: string): string
+	local cached = textCache[path]
+	if cached == nil then
+		cached = fs.readFileToString(path)
+		textCache[path] = cached
+	end
+	return cached
+end
+
 local function checkLinks(files: { string })
-	local cache: { [string]: { [string]: boolean } } = {}
 	for _, path in files do
 		if string.match(path, "%.md$") then
 			local fenced = false
 			local prose: { string } = {}
-			for line in string.gmatch(fs.readFileToString(path) .. "\n", "([^\r\n]*)\r?\n") do
+			for line in string.gmatch(readMarkdown(path) .. "\n", "([^\r\n]*)\r?\n") do
 				if string.match(line, "^%s*```") or string.match(line, "^%s*~~~") then
 					fenced = not fenced
 				elseif not fenced then
 					table.insert(prose, line)
 					local reference = string.match(line, "^%s*%[[^]]+%]:%s*(%S+)")
 					if reference ~= nil then
-						Destination.check(path, reference, cache, available)
+						Destination.check(path, reference, anchorCache, available)
 					end
 				end
 			end
 			for target in string.gmatch(table.concat(prose, "\n"), "%b[]%(([^%)]+)%)") do
-				Destination.check(path, target, cache, available)
+				Destination.check(path, target, anchorCache, available)
 			end
 		end
 	end

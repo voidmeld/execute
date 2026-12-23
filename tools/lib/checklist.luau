@@ -29,6 +29,15 @@ export type Pins = { rows: number, unpinned: number, baseline: number, findings:
 local Checklist = {}
 
 Checklist.STATUSES = table.freeze({ "pass", "source-pass", "partial", "fail", "unmeasured" })
+local STATUS_SET: { [string]: boolean } = {
+	pass = true,
+	["source-pass"] = true,
+	partial = true,
+	fail = true,
+	unmeasured = true,
+}
+local MIXED_WORDS =
+	table.freeze({ "fail", "failed", "failing", "fails", "partial", "unmeasured", "unproven", "unproved", "blocked" })
 Checklist.FEATURE_COLUMNS = table.freeze({
 	id = "[%u%d]+%-%d+",
 	acceptance = "Acceptance rows",
@@ -75,7 +84,7 @@ end
 
 function Checklist.status(text: string): string
 	local label = text:lower():gsub("^source pass", "source-pass"):match("^([%a%-]+)") or ""
-	return if table.find(Checklist.STATUSES, label) then label else "other"
+	return if STATUS_SET[label] then label else "other"
 end
 
 function Checklist.files(entry: File, read: ((path: string) -> string?)?): { File }
@@ -138,10 +147,7 @@ function Checklist.ledger(source: string | Index): { Row }
 			seen[id] = ("%s:%d"):format(file.path, number)
 			need(requirement ~= "" and measure ~= "", id .. " needs a requirement and measure")
 			local status = value:match("^([^:]+)") or ""
-			need(
-				table.find(Checklist.STATUSES, status),
-				id .. " needs one of " .. table.concat(Checklist.STATUSES, ", ")
-			)
+			need(STATUS_SET[status], id .. " needs one of " .. table.concat(Checklist.STATUSES, ", "))
 			local unscripted = scenario == "" or scenario:lower():match("^new:") ~= nil
 			if status == "pass" then
 				local run, frames, clips = value:match("^pass:%s+live=(%S+)%s+frames=(%S+)%s+clips=(%S+)$")
@@ -183,7 +189,7 @@ local function mixed(cell: string, status: string): boolean
 	end
 	local value = " " .. cell:lower():gsub("[^%w]+", " ") .. " "
 	value = value:gsub(" 0 fail%a*", " "):gsub(" no fail%a*", " ")
-	for _, word in { "fail", "failed", "failing", "fails", "partial", "unmeasured", "unproven", "unproved", "blocked" } do
+	for _, word in MIXED_WORDS do
 		if value:find(" " .. word .. " ", 1, true) then
 			return true
 		end
@@ -255,12 +261,15 @@ function Checklist.evaluators(files: { File }, registrations: { Registration }):
 			if not captured then
 				continue
 			end
-			for _, call in registration.calls or {} do
+			local calls = registration.calls
+			if calls and #calls > 0 then
 				local CallScanner = require("../../extensions/luau/call-scanner")
-				for _, found in CallScanner.findCalls(file.text, call) do
-					local name = literal(found.args[1])
-					if name then
-						add(file, name, CallScanner.lineOf(file.text, found.start))
+				for _, call in calls do
+					for _, found in CallScanner.findCalls(file.text, call) do
+						local name = literal(found.args[1])
+						if name then
+							add(file, name, CallScanner.lineOf(file.text, found.start))
+						end
 					end
 				end
 			end
@@ -447,10 +456,16 @@ function Checklist.featureMap(
 		local path = if ledgers[1] then ledgers[1].path else "ledger"
 		table.insert(map.findings, { path = path, line = 1, fact = "no row ID matches " .. names.id })
 	end
+	local acceptanceKey = names.acceptance:lower()
+	local checkKey = names.check:lower()
+	local pathCols: { { name: string, key: string } } = {}
+	for _, name in names.paths do
+		table.insert(pathCols, { name = name, key = name:lower() })
+	end
 	local cited: { [string]: boolean } = {}
 	for _, file in files do
 		tables(file, function(number, line, fields, header)
-			local acceptance = header[names.acceptance:lower()]
+			local acceptance = header[acceptanceKey]
 			if not acceptance then
 				return
 			end
@@ -466,7 +481,7 @@ function Checklist.featureMap(
 					report(("cites %s, which the ledger does not define"):format(id))
 				end
 			end
-			local check = header[names.check:lower()]
+			local check = header[checkKey]
 			if unnamed(if check then fields[check] or "" else "") then
 				map.unscripted += 1
 			end
@@ -476,12 +491,12 @@ function Checklist.featureMap(
 					report(("links to %s, which does not resolve"):format(destination))
 				end
 			end
-			for _, name in names.paths do
-				local listed = (fields[header[name:lower()] or 0] or ""):gsub("%b[]%b()", ""):gsub("<br%s*/?>", ",")
+			for _, column in pathCols do
+				local listed = (fields[header[column.key] or 0] or ""):gsub("%b[]%b()", ""):gsub("<br%s*/?>", ",")
 				for entry in listed:gmatch("[^,]+") do
 					local path = entry:match("^%s*`?(.-)`?%s*$") or ""
 					if not unnamed(path) and not (inside(path) and exists((path:gsub("[:#].*$", "")))) then
-						report(("%s names %s, which does not exist"):format(name, path))
+						report(("%s names %s, which does not exist"):format(column.name, path))
 					end
 				end
 			end

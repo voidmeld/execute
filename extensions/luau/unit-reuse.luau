@@ -70,6 +70,10 @@ function UnitReuse.commit(git: Git, fresh: boolean, runtime: string?): string?
 end
 
 function UnitReuse.kind(top: { string }, probe: (path: string) -> string?): Kind
+	local topSet: { [string]: boolean } = {}
+	for _, name in top do
+		topSet[name] = true
+	end
 	local kinds: { [string]: string } = {}
 	local absent: { [string]: boolean } = {}
 	return function(path: string): string?
@@ -80,7 +84,7 @@ function UnitReuse.kind(top: { string }, probe: (path: string) -> string?): Kind
 		if cached then
 			return cached
 		end
-		local found = if table.find(top, path:match("^[^/]+") or "") then probe(path) else nil
+		local found = if topSet[path:match("^[^/]+") or ""] then probe(path) else nil
 		if found then
 			kinds[path] = found
 		else
@@ -171,11 +175,12 @@ function UnitReuse.edges(file: string, tree: Tree): { string }
 		return cached
 	end
 	local probed: { string } = {}
+	local fileText = tree.source.read(file)
 	local stub: Impacted.Source = {
 		aliases = tree.source.aliases,
 		read = function(path: string): string?
 			if path == file then
-				return tree.source.read(path)
+				return fileText
 			end
 			table.insert(probed, path)
 			return if tree.source.read(path) then "" else nil
@@ -192,10 +197,16 @@ function UnitReuse.edges(file: string, tree: Tree): { string }
 	end
 	if tree.aliases then
 		local used: { string } = {}
-		for name in (tree.source.read(file) or ""):gmatch("[\"']@([^/\"']+)") do
+		if fileText and fileText:find("@", 1, true) then
+			local folded: { [string]: string } = {}
 			for alias, path in tree.source.aliases do
-				if alias:lower() == name:lower() then
-					table.insert(used, "@" .. alias:lower() .. " " .. path)
+				local lower = alias:lower()
+				folded[lower] = "@" .. lower .. " " .. path
+			end
+			for name in fileText:gmatch("[\"']@([^/\"']+)") do
+				local entry = folded[name:lower()]
+				if entry then
+					table.insert(used, entry)
 				end
 			end
 		end
@@ -274,7 +285,7 @@ local function named(file: string, direct: boolean, tree: Tree): Named
 			return
 		end
 		local plain = prose and word and not path:find(".", 1, true)
-		for _, candidate in { path, if folder == "." then path else folder .. "/" .. path } do
+		local function checkCandidate(candidate: string)
 			local kind = if plain and not tree.tracked[candidate] then nil else tree.kind(candidate) or "absent"
 			if kind == "file" then
 				table.insert(found.files, candidate)
@@ -283,6 +294,10 @@ local function named(file: string, direct: boolean, tree: Tree): Named
 			elseif kind == "absent" and (not word or path:find("%.%a")) then
 				absent[candidate] = true
 			end
+		end
+		checkCandidate(path)
+		if folder ~= "." then
+			checkCandidate(folder .. "/" .. path)
 		end
 	end
 	for _, literal in scan.literals do
@@ -328,9 +343,11 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 	end
 	local pending = table.clone(entries)
 	local queued: { [string]: boolean } = {}
+	local entrySet: { [string]: boolean } = {}
 	for _, entry in entries do
 		paths[entry] = true
 		queued[entry] = true
+		entrySet[entry] = true
 		if tree.kind(entry) == "dir" then
 			under(entry)
 		elseif not tree.tracked[entry] and tree.kind(entry) ~= "file" and tree.source.read(entry) == nil then
@@ -366,7 +383,7 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 			end
 		end
 		if text and file:match("%.luau?$") then
-			local direct = table.find(entries, file) ~= nil
+			local direct = entrySet[file] == true
 			local key = if direct then "entry:" .. file else file
 			local found = tree.named[key] or named(file, direct, tree)
 			tree.named[key] = found
@@ -440,8 +457,9 @@ local function reached(paths: { string }): (dependencies: Dependencies) -> { str
 			end
 		end
 		for _, path in paths do
-			if dependencies.paths[path] then
-				add({ path })
+			if dependencies.paths[path] and not seen[path] then
+				seen[path] = true
+				table.insert(found, path)
 			end
 		end
 		for _, directory in dependencies.directories do
@@ -517,9 +535,10 @@ end
 
 function UnitReuse.recorded(records: Records, group: string, unit: string, stamp: string): ({ string }, boolean)
 	local commits: { string } = {}
+	local expected = PassRecords.sealed(stamp)
 	local found = entries(records, folder(records, group, unit))
 	for _, entry in found do
-		if records.store.read(entry.file) == PassRecords.sealed(stamp) then
+		if records.store.read(entry.file) == expected then
 			table.insert(commits, entry.commit)
 		end
 	end

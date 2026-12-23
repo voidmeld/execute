@@ -52,30 +52,44 @@ local function mergeRows(base: { string }, ours: { string }, theirs: { string })
 		end
 		table.insert(order, id)
 	end
-	for position, id in theirOrder do
-		if not ourRows[id] then
+	local insertedAfter: { [string]: { string } } = {}
+	local lastAnchor = ""
+	for _, id in theirOrder do
+		if ourRows[id] then
+			lastAnchor = id
+		else
 			local original = baseRows[id]
 			if original and original ~= theirRows[id] then
 				return nil
 			end
 			if not original then
-				local after = 0
-				for earlier = position - 1, 1, -1 do
-					local slot = table.find(order, theirOrder[earlier])
-					if slot then
-						after = slot
-						break
-					end
+				local bucket = insertedAfter[lastAnchor]
+				if bucket == nil then
+					bucket = { id }
+					insertedAfter[lastAnchor] = bucket
+				else
+					table.insert(bucket, id)
 				end
-				table.insert(order, after + 1, id)
 				keep[id] = theirRows[id]
 			end
 		end
 	end
 	local out: { string } = {}
+	local leading = insertedAfter[""]
+	if leading then
+		for _, id in leading do
+			table.insert(out, keep[id])
+		end
+	end
 	for _, id in order do
 		if keep[id] then
 			table.insert(out, keep[id])
+		end
+		local bucket = insertedAfter[id]
+		if bucket then
+			for _, added in bucket do
+				table.insert(out, keep[added])
+			end
 		end
 	end
 	return out
