@@ -107,7 +107,13 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 		"the scaffold leaves " .. headroom .. " bytes of the 4096-byte cold budget at a full commit pin; keep 400"
 	)
 	rejects(project, server, "admission.forget(keyFor(player))", typed, "TypeError")
-	rejects(project, "src/client/main.client.luau", "app.mount(Home)", '\nerror("unbootable")', "unbootable")
+	rejects(
+		project,
+		"src/client/main.client.luau",
+		"app.mount(Home)",
+		'\nif remote ~= nil then\n\terror("unbootable")\nend',
+		"unbootable"
+	)
 	local alias = '\nStarter.play = require("@play/src/core/persistence")'
 	rejects(project, "src/shared/Starter.luau", "local Starter = {}", alias, "Lute-only require '@play'")
 	local silent = "\n\treply = nil"
