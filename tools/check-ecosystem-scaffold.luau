@@ -111,7 +111,7 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 		project,
 		"src/client/main.client.luau",
 		"app.mount(Home)",
-		'\nif remote ~= nil then\n\terror("unbootable")\nend',
+		'\nif Starter.REMOTE ~= "" then\n\terror("unbootable")\nend',
 		"unbootable"
 	)
 	local alias = '\nStarter.play = require("@play/src/core/persistence")'
