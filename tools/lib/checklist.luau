@@ -29,13 +29,10 @@ export type Pins = { rows: number, unpinned: number, baseline: number, findings:
 local Checklist = {}
 
 Checklist.STATUSES = table.freeze({ "pass", "source-pass", "partial", "fail", "unmeasured" })
-local STATUS_SET: { [string]: boolean } = {
-	pass = true,
-	["source-pass"] = true,
-	partial = true,
-	fail = true,
-	unmeasured = true,
-}
+local STATUS_SET: { [string]: boolean } = {}
+for _, status in Checklist.STATUSES do
+	STATUS_SET[status] = true
+end
 local MIXED_WORDS =
 	table.freeze({ "fail", "failed", "failing", "fails", "partial", "unmeasured", "unproven", "unproved", "blocked" })
 Checklist.FEATURE_COLUMNS = table.freeze({
@@ -199,10 +196,11 @@ end
 
 function Checklist.rows(text: string, idPattern: string, path: string?): { Row }
 	local out: { Row } = {}
+	local whole = "^" .. idPattern .. "$"
 	for number, line in lines(text) do
 		if string.sub(line, 1, 1) == "|" then
 			local row = cells(line)
-			if #row >= 3 and string.match(row[1], "^" .. idPattern .. "$") then
+			if #row >= 3 and string.match(row[1], whole) then
 				local scenario = row[#row - 1]
 				local status = Checklist.status(row[#row])
 				table.insert(out, {
@@ -443,10 +441,11 @@ function Checklist.featureMap(
 	local map: FeatureMap = { features = 0, unscripted = 0, findings = {} }
 	local defined: { [string]: Finding } = {}
 	local order: { string } = {}
+	local whole, cites = "^" .. names.id .. "$", "%f[%w]" .. names.id .. "%f[^%w%-]"
 	for _, ledger in ledgers do
 		tables(ledger, function(number, _, fields)
 			local id = fields[1]
-			if id and id:match("^" .. names.id .. "$") and not defined[id] then
+			if id and id:match(whole) and not defined[id] then
 				defined[id] = { path = ledger.path, line = number, fact = id .. " appears in no feature row" }
 				table.insert(order, id)
 			end
@@ -474,7 +473,7 @@ function Checklist.featureMap(
 			end
 			map.features += 1
 			local cell = (fields[acceptance] or ""):gsub("%]%b()", "]")
-			for id in cell:gmatch("%f[%w]" .. names.id .. "%f[^%w%-]") do
+			for id in cell:gmatch(cites) do
 				if defined[id] then
 					cited[id] = true
 				else

@@ -15,6 +15,17 @@ lute run tools/check.luau
 
 Rewrites `pkg.luau`, recorded `commit` fields, `<name>@<old>` mounts (aliases, lint rules, Rojo projects), and `/blob/<old>/` links across tracked text files (skipping lock and `CHANGELOG.md`; use `--exclude=<path>` for others). Validates revisions remotely before writing; follows transitive dependency pins (e.g. Compose follows Facet); `--latest` bumps all tag pins. Commit `pkg.luau`, `pkg.lock.luau`, skill pointers, and rewritten files together.
 
+## 0.59.0
+
+Repin `execute=v0.59.0 verify=v0.23.0`, then rename the keys in `.config.luau` so luau-lsp applies them, if the product came from the scaffold of v0.47.0 through v0.58.0:
+
+```sh
+sed -i.bak -e 's/languageMode =/languagemode =/' -e 's/typeErrors =/typeerrors =/' -e 's/lintErrors =/linterrors =/' .config.luau && rm .config.luau.bak
+lute run tools/check.luau
+```
+
+Strict mode then applies to every file, so fix the type errors that the check reports before you land the repin.
+
 ## 0.57.0
 
 Repin `execute=v0.57.0 verify=v0.21.1`:

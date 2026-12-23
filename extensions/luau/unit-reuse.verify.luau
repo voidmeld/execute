@@ -1,6 +1,7 @@
 --!strict
 
 local Impacted = require("./impacted-groups")
+local SourceText = require("./source-text")
 local UnitReuse = require("./unit-reuse")
 local Verify = require("@verify/src/core")
 local Bdd = require("@verify/src/bdd")
@@ -187,6 +188,27 @@ return function(suite: Verify.Harness)
 			test.expect(kind("docs/gone.md")):toBeNil()
 			test.expect(kind("elsewhere/A.md")):toBeNil()
 			test.expect(probes):toBe(2)
+		end)
+
+		test.it("skips required names and marks the joined ends of concatenated text", function()
+			local scan = SourceText.scan(table.concat({
+				'local a = require "x/a"',
+				'local b = require("x/b")',
+				'local c = require ("x/c") .. "x/d"',
+				'path ..= "docs/e"',
+				'f(..., "docs/f")',
+				'local g = "a/%s/b" .. "c/$name"',
+				'local h = prefix .. "docs/h"',
+			}, "\n"))
+			local hole = SourceText.HOLE
+			test.expect(scan.literals):toEqual({ "x/d", "docs/e", "docs/f", "a/%s/bc/$name", "docs/h" })
+			test.expect(scan.texts):toEqual({
+				hole .. "x/d",
+				hole .. "docs/e",
+				"docs/f",
+				"a/" .. hole .. "/bc/" .. hole,
+				hole .. "docs/h",
+			})
 		end)
 
 		test.it("follows imports even when a parent names the imported file as data first", function()

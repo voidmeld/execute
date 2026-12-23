@@ -11,6 +11,7 @@ SourceText.HOLE = "\1"
 
 local QUOTES = "[\"'`]"
 local ESCAPES: { [string]: string } = { n = "\n", r = "\n", t = "\t" }
+local JOINS = { "", "[%w_%.:]+%s*%.%.%s*", '[%w_%.:]+%([^()"]*%)%s*%.%.%s*' }
 
 local function escaped(sequence: string): string
 	local letter = sequence:sub(1, 1)
@@ -84,7 +85,8 @@ function quoted(text: string, start: number): (string, number, boolean, string)
 		else
 			local last = stop or #text + 1
 			table.insert(pieces, text:sub(from, last - 1))
-			return (table.concat(pieces, SourceText.HOLE):gsub("\\(.[%x{}]*)", escaped)),
+			local value = table.concat(pieces, SourceText.HOLE)
+			return if value:find("\\", 1, true) then (value:gsub("\\(.[%x{}]*)", escaped)) else value,
 				last + 1,
 				filled,
 				if nested then table.concat(nested, " ") else ""
@@ -100,32 +102,36 @@ function SourceText.scan(text: string): Scan
 		table.insert(strings, { text = value, filled = filled })
 		table.insert(code, ('"%d"'):format(#strings))
 	end
-	local position = 1
+	local position, from = 1, 1
 	while true do
 		local start = text:find("[\"'`%[%-]", position)
-		table.insert(code, text:sub(position, (start or #text + 1) - 1))
 		if not start then
 			break
 		end
-		if text:find("^" .. QUOTES, start) then
-			local value, after, filled, nested = quoted(text, start)
-			push(value, filled)
-			position = after
-			if nested:find(QUOTES) then
+		local letter = text:byte(start)
+		local after, value, filled, nested
+		if letter == 91 or letter == 45 then
+			after, value = block(text, start)
+			filled = false
+		else
+			value, after, filled, nested = quoted(text, start)
+		end
+		if after then
+			table.insert(code, text:sub(from, start - 1))
+			if value then
+				push(value, filled)
+			end
+			position, from = after, after
+			if nested and nested:find(QUOTES) then
 				local inner = SourceText.scan(nested)
 				table.move(inner.literals, 1, #inner.literals, #scan.literals + 1, scan.literals)
 				table.move(inner.texts, 1, #inner.texts, #scan.texts + 1, scan.texts)
 			end
 		else
-			local after, value = block(text, start)
-			if value then
-				push(value, false)
-			elseif not after then
-				table.insert(code, text:sub(start, start))
-			end
-			position = after or start + 1
+			position = start + 1
 		end
 	end
+	table.insert(code, text:sub(from))
 
 	local source = " " .. table.concat(code) .. " "
 	local function fold(pair: string): string
@@ -144,7 +150,7 @@ function SourceText.scan(text: string): Scan
 		table.insert(strings, whole)
 		return ('"%d"'):format(#strings)
 	end
-	for _, between in { "", "[%w_%.:]+%s*%.%.%s*", '[%w_%.:]+%([^()"]*%)%s*%.%.%s*' } do
+	for _, between in if source:find('"%s*%.%.') then JOINS else {} do
 		local joined = 1
 		while joined > 0 do
 			source, joined = source:gsub('"%d+"%s*%.%.%s*' .. between .. '"%d+"', fold)
@@ -153,14 +159,17 @@ function SourceText.scan(text: string): Scan
 	for first, index, last in source:gmatch('()"(%d+)"()') do
 		local entry = strings[tonumber(index) or 0]
 		local start, stop = tonumber(first) or 1, tonumber(last) or 1
-		local before, after = source:sub(math.max(1, start - 80), start - 1), source:sub(stop, stop + 40)
-		local called = before:match("[^%w_.:]require%s*(%(?)%s*$")
+		local before, after = source:sub(math.max(1, start - 80), start - 1):reverse(), source:sub(stop, stop + 40)
+		local called = before:match("^%s*(%(?)%s*eriuqer[^%w_.:]")
 		if called == "" or (called and after:match("^%s*%)")) then
 			continue
 		end
 		local hole = SourceText.HOLE
-		local whole = entry.text:gsub("%%[%d%.%-]*[%a*]", hole):gsub("%$[%w_]+", hole)
-		if before:match("%.%.=?[%s(]*$") and not before:match("%.%.%.[%s(]*$") then
+		local whole = entry.text
+		if whole:find("[%%$]") then
+			whole = whole:gsub("%%[%d%.%-]*[%a*]", hole):gsub("%$[%w_]+", hole)
+		end
+		if before:match("^[%s(]*=?%.%.") and not before:match("^[%s(]*%.%.%.") then
 			whole = hole .. whole
 		end
 		if after:match("^[%s)]*%.%.") and not after:match("^[%s)]*%.%.%.") then

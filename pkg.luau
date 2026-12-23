@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.58.0",
+		version = "0.59.0",
 		files = {
 			"/.github/pull_request_template.md",
 			"/rokit.toml",
@@ -100,7 +100,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "v0.22.3",
+				rev = "v0.23.0",
 			},
 		},
 	},

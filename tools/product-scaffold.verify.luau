@@ -43,9 +43,10 @@ return function(suite: Verify.Harness)
 		expect(files["AGENTS.md"]:find("lute run tools/check.luau", 1, true) ~= nil):toBe(true)
 		local verify = Packages.directory("verify")
 		expect(files[".config.luau"]:find(verify, 1, true) ~= nil):toBe(true)
-		for _, setting in { 'languageMode = "strict"', "typeErrors = true", "lintErrors = true" } do
+		for _, setting in { 'languagemode = "strict"', "typeerrors = true", "linterrors = true" } do
 			expect(files[".config.luau"]:find(setting, 1, true) ~= nil):toBe(true)
 		end
+		expect(files[".config.luau"]:match("%l%u%l+ = ")):toBeNil()
 		local settings = {
 			'indent_type = "Tabs"',
 			"column_width = 120",

@@ -2,9 +2,9 @@
 
 return {
 	luau = {
-		languageMode = "strict",
-		typeErrors = true,
-		lintErrors = true,
+		languagemode = "strict",
+		typeerrors = true,
+		linterrors = true,
 		aliases = {
 			verify = "./.lpm/verify@<verify>",
 			lute = "~/.lute/typedefs/<sdk>/lute",
