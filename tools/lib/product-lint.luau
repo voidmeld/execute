@@ -92,13 +92,17 @@ local function audit(
 	rules: (string) -> { string }
 ): { string }
 	local failures = {}
+	local registeredSet: { [string]: boolean } = {}
+	for _, path in registered do
+		registeredSet[path] = true
+	end
 	for name, revision in pins do
 		local mount, problem = installedMount(configured, name, revision)
 		if not mount then
 			table.insert(failures, assert(problem))
 		else
 			for _, path in rules(mount) do
-				if not table.find(registered, path) then
+				if not registeredSet[path] then
 					table.insert(failures, "lint.config.luau: add " .. path .. " to rulepaths")
 				end
 			end
@@ -213,6 +217,10 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 		if not mapped then
 			continue
 		end
+		local source = read(rawPath)
+		if not source:find("@", 1, true) then
+			continue
+		end
 		local seen: { [string]: boolean } = {}
 		local walk = visitor.create()
 		walk.visitExprCall = function(node: syntax.CstExprCall): boolean
@@ -232,20 +240,30 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 			end
 			return true
 		end
-		visitor.visitBlock(parser.parse(read(rawPath)).root, walk)
+		visitor.visitBlock(parser.parse(source).root, walk)
 	end
 	table.sort(failures)
 	return failures
 end
 
 local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
+	local cleanedRoots: { string } = {}
+	for _, root in roots do
+		local cleaned = normalizePath(root)
+		if cleaned ~= "" then
+			table.insert(cleanedRoots, cleaned)
+		end
+	end
 	local runtime: { string }, other: { string } = {}, {}
 	for _, rawPath in files do
 		local file = normalizePath(rawPath)
 		local mapped = false
 		if not file:match("%.verify%.luau$") and not isVendorPath(file) then
-			for _, root in roots do
-				mapped = mapped or underRoot(file, normalizePath(root))
+			for _, root in cleanedRoots do
+				if underRoot(file, root) then
+					mapped = true
+					break
+				end
 			end
 		end
 		if mapped then

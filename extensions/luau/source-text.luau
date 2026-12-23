@@ -64,7 +64,8 @@ end
 function quoted(text: string, start: number): (string, number, boolean, string)
 	local quote = text:sub(start, start)
 	local pieces: { string } = {}
-	local from, cursor, filled, nested = start + 1, start + 1, false, ""
+	local nested: { string }? = nil
+	local from, cursor, filled = start + 1, start + 1, false
 	while true do
 		local stop = text:find(if quote == "`" then "[\\`{]" else "[\\\n" .. quote .. "]", cursor)
 		local letter = if stop then text:sub(stop, stop) else ""
@@ -74,12 +75,19 @@ function quoted(text: string, start: number): (string, number, boolean, string)
 			table.insert(pieces, text:sub(from, stop - 1))
 			filled = true
 			from = expression(text, stop)
-			nested ..= " " .. text:sub(stop, from - 1)
+			if nested == nil then
+				nested = { text:sub(stop, from - 1) }
+			else
+				table.insert(nested, text:sub(stop, from - 1))
+			end
 			cursor = from
 		else
 			local last = stop or #text + 1
 			table.insert(pieces, text:sub(from, last - 1))
-			return (table.concat(pieces, SourceText.HOLE):gsub("\\(.[%x{}]*)", escaped)), last + 1, filled, nested
+			return (table.concat(pieces, SourceText.HOLE):gsub("\\(.[%x{}]*)", escaped)),
+				last + 1,
+				filled,
+				if nested then table.concat(nested, " ") else ""
 		end
 	end
 end
@@ -126,10 +134,11 @@ function SourceText.scan(text: string): Scan
 		local whole = { text = first.text .. second.text, filled = first.filled or second.filled }
 		if not pair:find('^"%d+"%s*%.%.%s*"') then
 			whole = { text = first.text .. SourceText.HOLE .. second.text, filled = true }
-			for _, piece in { first, second } do
-				if not piece.filled then
-					table.insert(scan.literals, piece.text)
-				end
+			if not first.filled then
+				table.insert(scan.literals, first.text)
+			end
+			if not second.filled then
+				table.insert(scan.literals, second.text)
 			end
 		end
 		table.insert(strings, whole)

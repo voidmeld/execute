@@ -81,15 +81,19 @@ local function resolve(
 	return candidates
 end
 
-local function under(paths: { string }, target: string): string?
-	if target:sub(-1) == "/" then
-		for _, path in paths do
-			if path:sub(1, #target) == target then
-				return path
+local function changedDirectories(paths: { string }): { [string]: string }
+	local dirs: { [string]: string } = {}
+	for _, path in paths do
+		local index = path:find("/", 1, true)
+		while index do
+			local prefix = path:sub(1, index)
+			if dirs[prefix] == nil then
+				dirs[prefix] = path
 			end
+			index = path:find("/", index + 1, true)
 		end
 	end
-	return nil
+	return dirs
 end
 
 local Impacted = {}
@@ -161,6 +165,7 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 	for _, path in paths do
 		changed[path] = true
 	end
+	local dirs = changedDirectories(paths)
 	local selected: { string } = {}
 	local causes: { [string]: string } = {}
 	for _, group in groups do
@@ -182,7 +187,7 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 			local path = table.remove(pending)
 			if path and not seen[path] then
 				seen[path] = true
-				cause = if changed[path] then path else under(paths, path)
+				cause = if changed[path] then path else dirs[path]
 				if not cause then
 					local targets = dependencies(path)
 					table.move(targets, 1, #targets, #pending + 1, pending)

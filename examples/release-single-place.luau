@@ -1,18 +1,14 @@
 --!strict
 
-local json = require("@std/json")
 local PlacePublication = require("../extensions/roblox/place-publication")
 local ReleaseJournal = require("../tools/lib/release-journal")
 local ReleaseOutcome = require("../tools/lib/release-outcome")
 local ReleasePlan = require("../tools/lib/release-plan")
 local ReleaseVerdict = require("../tools/lib/release-verdict")
+local json = require("@std/json")
 
-local COMMIT = string.rep("d", 40)
-local TARGET = "lobby"
-local UNIVERSE, PLACE = "1001", "2001"
-local CANONICAL = "journal/" .. TARGET .. ".json"
-local UNPROVEN_LIMIT = 1
-local SLOW_AFTER_SECONDS = 20
+local COMMIT, TARGET, UNIVERSE, PLACE = string.rep("d", 40), "lobby", "1001", "2001"
+local CANONICAL, UNPROVEN_LIMIT, SLOW_AFTER = "journal/" .. TARGET .. ".json", 1, 20
 
 local files: { [string]: string } = {}
 local store: ReleaseJournal.Store = {
@@ -26,6 +22,17 @@ local store: ReleaseJournal.Store = {
 local function digest(bytes: string): string
 	return ("%08x"):format(#bytes)
 end
+local function receipt(status: string, reason: string?, version: string?): string
+	return json.serialize({
+		target = TARGET,
+		commit = COMMIT,
+		universeId = UNIVERSE,
+		placeId = PLACE,
+		status = status,
+		reason = reason,
+		placeVersionId = version,
+	})
+end
 
 local plan = assert(ReleasePlan.create({
 	commit = COMMIT,
@@ -38,7 +45,6 @@ local plan = assert(ReleasePlan.create({
 local planPath = ReleaseJournal.attemptPath(CANONICAL, COMMIT, "plan")
 print("plan written:", planPath, ReleasePlan.write(store, planPath, plan) or "ok")
 print("plan rewritten unchanged:", ReleasePlan.write(store, planPath, plan) or "ok")
-
 print("admit before the gates:", ReleasePlan.problem(plan, nil, TARGET))
 local results = ReleasePlan.gate(plan, nil, "checks", true, "all specifications passed")
 results = ReleasePlan.gate(plan, results, "scenario-proof", true, "frames reviewed")
@@ -47,20 +53,8 @@ print("admit after the gates:", ReleasePlan.problem(plan, results, TARGET) or "a
 local ledger = ReleaseOutcome.record(nil, "40", { result = "pass", value = 9 })
 print("earlier outcomes:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, plan.summary) or "admitted")
 
-local function receipt(status: string, reason: string?, version: string?): string
-	return json.serialize({
-		target = TARGET,
-		commit = COMMIT,
-		universeId = UNIVERSE,
-		placeId = PLACE,
-		status = status,
-		reason = reason,
-		placeVersionId = version,
-	})
-end
 local pendingPath = ReleaseJournal.attemptPath(CANONICAL, COMMIT, "pending")
 print("intent written:", pendingPath, ReleaseJournal.writeOnce(store, pendingPath, receipt("PENDING")) or "ok")
-
 local status, reason, fields, version = PlacePublication.run({
 	key = "",
 	universeId = UNIVERSE,
@@ -112,15 +106,13 @@ local verdict: ReleaseVerdict.Verdict = {
 	checks = { { name = "boot", ok = true, detail = "ready" } },
 }
 print("verdict while running:", ReleaseVerdict(release, verdict, required))
-verdict.state = "done"
-verdict.ok = true
+verdict.state, verdict.ok = "done", true
 print("verdict missing a check:", ReleaseVerdict(release, verdict, required))
 table.insert(verdict.checks, { name = "join", ok = true, detail = "user could act" })
 print("verdict complete:", ReleaseVerdict(release, verdict, required) or "passed")
 
-local measured = 12
-local result = ReleaseOutcome.classify(measured, SLOW_AFTER_SECONDS)
-ledger = ReleaseOutcome.record(ledger, published, { result = result, value = measured })
+local result = ReleaseOutcome.classify(12, SLOW_AFTER)
+ledger = ReleaseOutcome.record(ledger, published, { result = result, value = 12 })
 print("outcome after the probe:", (ledger:gsub("\t", " "):gsub("\n", "; ")))
 print("next release:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, "New search") or "admitted")
 

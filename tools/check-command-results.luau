@@ -36,25 +36,36 @@ local function receiver(expression: syntax.CstExpr): string
 end
 
 local findings: { string } = {}
+local currentPath = ""
+local function read(line: number, name: string, field: string): boolean
+	local use = name .. "." .. field
+	if FIELDS[field] and not table.find(RECORDS[currentPath] or {}, use) then
+		table.insert(findings, ("%s:%d reads %s: use CommandResult from %s"):format(currentPath, line, use, OWNER))
+	end
+	return true
+end
+local walk = visitor.create()
+walk.visitExprIndexName = function(node: syntax.CstExprIndexName): boolean
+	return read(node.index.location.beginLine, receiver(node.expression), node.index.text)
+end
+walk.visitExprIndexExpr = function(node: syntax.CstExprIndexExpr): boolean
+	local index = node.index
+	return index.tag ~= "string" or read(node.location.beginLine, receiver(node.expression), index.value.text)
+end
 for _, path in Repository.selected({ untracked = true, suffixes = { ".luau", ".luau.template" } }) do
 	if path == OWNER or path:find(".verify.luau", 1, true) then
 		continue
 	end
-	local function read(line: number, name: string, field: string): boolean
-		local use = name .. "." .. field
-		if FIELDS[field] and not table.find(RECORDS[path] or {}, use) then
-			table.insert(findings, ("%s:%d reads %s: use CommandResult from %s"):format(path, line, use, OWNER))
-		end
-		return true
+	local source = fs.readFileToString(path)
+	if
+		not source:find("ok", 1, true)
+		and not source:find("exitcode", 1, true)
+		and not source:find("signal", 1, true)
+		and not source:find("timedOut", 1, true)
+	then
+		continue
 	end
-	local walk = visitor.create()
-	walk.visitExprIndexName = function(node: syntax.CstExprIndexName): boolean
-		return read(node.index.location.beginLine, receiver(node.expression), node.index.text)
-	end
-	walk.visitExprIndexExpr = function(node: syntax.CstExprIndexExpr): boolean
-		local index = node.index
-		return index.tag ~= "string" or read(node.location.beginLine, receiver(node.expression), index.value.text)
-	end
-	visitor.visitBlock(parser.parseBlock(fs.readFileToString(path)), walk)
+	currentPath = path
+	visitor.visitBlock(parser.parseBlock(source), walk)
 end
 Finish("check-command-results", findings)
