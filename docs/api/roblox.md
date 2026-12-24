@@ -26,6 +26,12 @@ Publishes Roblox places and accesses data stores/assets via Open Cloud with pref
 
 Pins Studio's Rojo plugin settings (`settings.json`) to a project's `name`, `servePort`, and `servePlaceIds` with auto-reconnect and confirmation (`Unlisted PlaceId` unless already `Never`). Types: `RojoEndpoint.Project`, `RojoEndpoint.Io`. `pinFile(settingsPath, projectPath, io)` returns `(boolean, reason?)` without writing on `project_unreadable`, `project_invalid`, `project_name_missing`, `serve_port_missing`, `serve_place_ids_missing`, `serve_place_id_invalid`, or `settings_invalid`.
 
+On macOS, authorize the cloud target first, then pass its positive decimal ID strings to `RojoEndpoint.macEditPlace(placeId, universeId)`.
+It returns no command and `place_id_invalid` or `universe_id_invalid` for malformed IDs.
+Run the returned argument list through your host after pinning the endpoint.
+It uses `/usr/bin/open` with the Studio EditPlace URL so Studio loads the Rojo plugin.
+Verify the opened place, universe and Rojo connection before editing. A successful handoff alone does not prove sync.
+
 ## Place publication evidence
 
 Pure validators (`extensions/roblox/place-evidence`) binding receipts to version and destination: `version`, `matchesResponse`, `readback`, `exactKeys`, `path`, `url`.

@@ -29,6 +29,26 @@ return function(suite: Verify.Harness)
 	local expect = test.expect
 
 	test.describe("Rojo endpoint", function()
+		test.it("opens a cloud place through the macOS Studio URL handler", function()
+			local argv, reason = RojoEndpoint.macEditPlace("132560041350108", "9876543210")
+			expect(reason):toBe(nil)
+			expect(argv):toEqual({
+				"/usr/bin/open",
+				"roblox-studio:1+task:EditPlace+placeId:132560041350108+universeId:9876543210",
+			})
+		end)
+
+		test.it("rejects invalid IDs and extra protocol fields in either position", function()
+			for _, id in { "", "0", "01", "-1", "1.2", " 3", "1+task:EditFile", "4%20", "5\n" } do
+				local place, placeError = RojoEndpoint.macEditPlace(id, "2")
+				local universe, universeError = RojoEndpoint.macEditPlace("1", id)
+				expect(place):toBe(nil)
+				expect(placeError):toBe("place_id_invalid")
+				expect(universe):toBe(nil)
+				expect(universeError):toBe("universe_id_invalid")
+			end
+		end)
+
 		test.it("records the served port for every listed place and skips the first-sync prompt", function()
 			local io, written = store({
 				["project.json"] = PROJECT,

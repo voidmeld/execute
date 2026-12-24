@@ -365,10 +365,20 @@ Type: `LandConflicts.Policy`.
 
 - `PlaceReceipt.decode(bytes, contract) -> (object?, string?)`: Validates stored receipt (`PENDING`, `REFUSED`, `AMBIGUOUS`, `HOLD`, `PUBLISHED_AWAITING_PLAYER`, `VERIFIED`).
 
+### `extensions/luau/tool-binaries.luau`
+
+- `ToolBinaries.project(fs, process)` takes Lute's filesystem and process modules. Call once from the project root and use the returned `git`, `lute` and `rojo` paths as the first argument of each command.
+- `ToolBinaries.resolve(macos, home, manifest, executable)` accepts a platform flag, optional home directory, Rokit file contents and an executable probe.
+
+On macOS, the resolver checks Xcode Git and the exact Lute and Rojo versions under `$HOME/.rokit/tool-storage`.
+It recognizes the scaffold's double-quoted `[tools]` pins in `rokit.toml`.
+Each missing or unsupported entry keeps its command name for PATH lookup. Other platforms skip probes.
+
 ### `extensions/roblox/rojo-endpoint.luau`
 
 [Rojo endpoint](roblox.md#rojo-endpoint).
 
+- `RojoEndpoint.macEditPlace(placeId, universeId) -> ({ string }?, string?)`
 - `RojoEndpoint.CONFIRMATION`, `RojoEndpoint.project(value) -> (Project?, string?)`, `RojoEndpoint.pin(settings, project, now) -> object`, `RojoEndpoint.pinFile(settingsPath, projectPath, io) -> (boolean, string?)`.
 
 ## Operator

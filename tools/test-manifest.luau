@@ -13,6 +13,7 @@ return table.freeze({
 	"extensions/luau/scoped-checks.verify.luau",
 	"extensions/luau/silent-fallbacks.verify.luau",
 	"extensions/luau/source-scan.verify.luau",
+	"extensions/luau/tool-binaries.verify.luau",
 	"extensions/luau/unit-reuse.verify.luau",
 	"extensions/luau/worker-setup.verify.luau",
 	"extensions/luau/worktree.lute.verify.luau",
