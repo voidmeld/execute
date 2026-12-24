@@ -306,7 +306,7 @@ Type: `LandConflicts.Policy`.
 
 - `Promotion.sequence(spec) -> Outcome`, `Promotion.onRemote(source, remote, contains?) -> boolean`, `Promotion.pinnedRemote(source, remote, contains?) -> function`, `Promotion.supervise(command, supervision) -> (Result, string?)`, `Promotion.bounded(call, seconds, log?) -> (T?, string?)`, `Promotion.encodeBeat(beat) -> string`, `Promotion.decodeBeat(bytes) -> Beat?`.
 - `Promotion.stalled(beat, now) -> string?`, `Promotion.boundedRead(read, path, host) -> string?`, `Promotion.parallel(commands, run) -> { Result }`, `Promotion.staleCheckouts(listing, prefix, keep, modified) -> { string }`.
-- `Promotion.pruneCheckouts(host, prefix, keep) -> { string }`, `Promotion.sourceEntries(output, count) -> { SourceEntry }?`, `Promotion.resolveLfs(bytes, readObject, sha256) -> string`.
+- `Promotion.pruneCheckouts(host, prefix, keep) -> { string }`, `Promotion.sourceEntries(output, count, nul?) -> { SourceEntry }?`, `Promotion.resolveLfs(bytes, readObject, sha256) -> string`.
 
 ### `tools/lib/release-journal.luau`
 

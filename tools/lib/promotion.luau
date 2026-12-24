@@ -429,11 +429,12 @@ function Promotion.pruneCheckouts(host: CheckoutHost, prefix: string, keep: stri
 	return removed
 end
 
-function Promotion.sourceEntries(output: string, count: number): { SourceEntry }?
+function Promotion.sourceEntries(output: string, count: number, nul: boolean?): { SourceEntry }?
 	local entries: { SourceEntry } = {}
+	local delimiter = if nul then "\0" else "\n"
 	local position = 1
 	for _ = 1, count do
-		local lineEnd = output:find("\n", position, true)
+		local lineEnd = output:find(delimiter, position, true)
 		if lineEnd == nil then
 			return nil
 		end
@@ -450,7 +451,7 @@ function Promotion.sourceEntries(output: string, count: number): { SourceEntry }
 			end
 			local bytes = output:sub(position, position + length - 1)
 			position += length
-			if output:sub(position, position) ~= "\n" then
+			if output:sub(position, position) ~= delimiter then
 				return nil
 			end
 			position += 1
