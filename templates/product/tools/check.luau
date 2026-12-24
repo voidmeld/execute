@@ -10,7 +10,7 @@ local lint = require("@verify/src/checks/lint-repository")
 local parser = require("@std/syntax/parser")
 local process = require("@std/process")
 
-local binaries = require("@execute/extensions/luau/tool-binaries").project(fs, process)
+local binaries = require("@execute/extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
 
 local function installedRules(mount: string): { string }
 	return Policy.installedRules(mount, fs)

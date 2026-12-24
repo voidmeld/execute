@@ -5,7 +5,7 @@ local process = require("@std/process")
 
 local fs = require("@std/fs")
 
-local binaries = require("../extensions/luau/tool-binaries").project(fs, process)
+local binaries = require("../extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
 
 local USAGE =
 	"usage: lute run tools/gate.luau [--only producer]... [--tier name]... [--case id]... [--file spec]... [--name text] [--rerun] [--explain id] [--list]"

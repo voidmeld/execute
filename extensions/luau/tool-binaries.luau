@@ -1,7 +1,6 @@
 --!strict
 
 local Command = require("../../tools/lib/command-result")
-local system = require("@std/system")
 
 local ToolBinaries = {}
 
@@ -47,9 +46,9 @@ function ToolBinaries.resolve(macos: boolean, home: string?, manifest: string, e
 	return bins
 end
 
-function ToolBinaries.project(fs: typeof(require("@std/fs")), process: typeof(require("@std/process")))
-	local manifest = if system.macos and fs.exists("rokit.toml") then fs.readFileToString("rokit.toml") else ""
-	return ToolBinaries.resolve(system.macos, process.env.HOME, manifest, function(path)
+function ToolBinaries.project(macos: boolean, fs: typeof(require("@std/fs")), process: typeof(require("@std/process")))
+	local manifest = if macos and fs.exists("rokit.toml") then fs.readFileToString("rokit.toml") else ""
+	return ToolBinaries.resolve(macos, process.env.HOME, manifest, function(path)
 		return fs.exists(path) and fs.type(path) == "file" and Command.passed(process.run({ "/bin/test", "-x", path }))
 	end)
 end
