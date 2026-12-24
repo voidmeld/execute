@@ -46,10 +46,22 @@ function ToolBinaries.resolve(macos: boolean, home: string?, manifest: string, e
 	return bins
 end
 
-function ToolBinaries.project(macos: boolean, fs: typeof(require("@std/fs")), process: typeof(require("@std/process")))
+type Files = {
+	read exists: (string) -> boolean,
+	read type: (string) -> string,
+	read readFileToString: (string) -> string,
+}
+type Process = {
+	read env: { [string]: string },
+	read run: ({ string }, nil) -> Command.Ended,
+}
+
+function ToolBinaries.project(macos: boolean, fs: Files, process: Process)
 	local manifest = if macos and fs.exists("rokit.toml") then fs.readFileToString("rokit.toml") else ""
 	return ToolBinaries.resolve(macos, process.env.HOME, manifest, function(path)
-		return fs.exists(path) and fs.type(path) == "file" and Command.passed(process.run({ "/bin/test", "-x", path }))
+		return fs.exists(path)
+			and fs.type(path) == "file"
+			and Command.passed(process.run({ "/bin/test", "-x", path }, nil))
 	end)
 end
 
