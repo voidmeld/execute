@@ -16,6 +16,7 @@ The [module reference](api/modules.md) lists every export of the host modules by
 | Prepare an isolated checkout | [Worker setup](api/lanes.md#worker-setup) |
 | Land reviewed lanes through one queue and limit concurrent checks | [Landing](api/landing.md#reviewed-landings-on-a-posix-host), [check slots](api/landing.md#machine-wide-check-slots) |
 | Promote one commit through ordered channels with stall supervision | [Channel promotion](api/release.md#channel-promotion) |
+| Verify frozen files or run independent place builds and uploads concurrently | [Release helpers](api/release.md#frozen-files-and-independent-place-jobs) |
 | Plan a release, journal it, time its phases and record its verdict and outcome | [Release plan](api/release.md#release-plan), [phase timing](api/release.md#phase-timing), [release outcomes](api/release.md#release-outcomes) |
 | Publish Roblox places, one or many, check an Open Cloud key first, and smoke-test the result | [Publish targets](api/roblox.md#publish-targets), [Open Cloud](api/roblox.md#open-cloud) |
 | Reopen a Studio place already synced to its Rojo server, with no panel clicks | [Rojo endpoint](api/roblox.md#rojo-endpoint) |

@@ -18,6 +18,8 @@ local tables: { { string } } = {
 	{ "ScanRoots", "extensions/luau/scan-roots" },
 	{ "SilentFallbacks", "extensions/luau/silent-fallbacks" },
 	{ "SourceScan", "extensions/luau/source-scan" },
+	{ "GitBatch", "extensions/luau/git-batch" },
+	{ "PlaceJobs", "extensions/roblox/place-jobs" },
 	{ "ToolBinaries", "extensions/luau/tool-binaries" },
 	{ "UnitReuse", "extensions/luau/unit-reuse" },
 	{ "WorkerSetup", "extensions/luau/worker-setup" },
