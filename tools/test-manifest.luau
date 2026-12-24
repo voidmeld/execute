@@ -20,7 +20,7 @@ return table.freeze({
 	"extensions/luau/worktree.lute.verify.luau",
 	"extensions/roblox/open-cloud.verify.luau",
 	"extensions/roblox/place-evidence.verify.luau",
-	"extensions/roblox/place-jobs.verify.luau",
+	"extensions/roblox/place-jobs.lute.verify.luau",
 	"extensions/roblox/place-publication.verify.luau",
 	"extensions/roblox/place-receipt.verify.luau",
 	"extensions/roblox/place-transaction.verify.luau",
