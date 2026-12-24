@@ -4,6 +4,11 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.60.0
+
+- On macOS, [open a cloud place](docs/api/roblox.md#rojo-endpoint) through the Studio URL handler so Rojo loads.
+- Resolve pinned Lute and Rojo binaries and Xcode Git on macOS. Each unavailable tool falls back to PATH.
+
 ## 0.59.0
 
 Follow [Upgrading](docs/UPGRADING.md#0590) to move a product to this release.

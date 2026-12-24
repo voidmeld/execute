@@ -13,6 +13,19 @@ local RojoEndpoint = {}
 
 RojoEndpoint.CONFIRMATION = "Unlisted PlaceId"
 
+function RojoEndpoint.macEditPlace(placeId: string, universeId: string): ({ string }?, string?)
+	if not placeId:match("^[1-9]%d*$") then
+		return nil, "place_id_invalid"
+	end
+	if not universeId:match("^[1-9]%d*$") then
+		return nil, "universe_id_invalid"
+	end
+	return {
+		"/usr/bin/open",
+		`roblox-studio:1+task:EditPlace+placeId:{placeId}+universeId:{universeId}`,
+	}, nil
+end
+
 local function positiveInteger(value: unknown, limit: number): number?
 	if type(value) ~= "number" or value ~= math.floor(value) or value < 1 or value > limit then
 		return nil

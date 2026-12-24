@@ -10,6 +10,8 @@ local lint = require("@verify/src/checks/lint-repository")
 local parser = require("@std/syntax/parser")
 local process = require("@std/process")
 
+local binaries = require("@execute/extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
+
 local function installedRules(mount: string): { string }
 	return Policy.installedRules(mount, fs)
 end
@@ -81,18 +83,18 @@ local function analyzeRuntime(runtime: { string })
 	})
 	assert(types, problem)
 	fs.createDirectory(".lute", { makeParents = true })
-	run({ "rojo", "sourcemap", "default.project.json", "--output", ".lute/sourcemap.json" })
+	run({ binaries.rojo, "sourcemap", "default.project.json", "--output", ".lute/sourcemap.json" })
 	analyze(runtime, "--platform=roblox", "--sourcemap=.lute/sourcemap.json", "--definitions=" .. types)
 end
 
 local function check()
 	local mount = Policy.aliases(fs.readFileToString(".config.luau")).execute
 	local tools = assert(mount, ".config.luau: bind @execute to the installed package"):gsub("^%./", "") .. "/tools/"
-	run({ "lute", "run", tools .. "check-comments.luau" })
-	run({ "lute", "run", tools .. "check-no-any.luau" })
-	run({ "lute", "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
-	run({ "lute", "run", tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" })
-	run({ "lute", "run", tools .. "check-links.luau" })
+	run({ binaries.lute, "run", tools .. "check-comments.luau" })
+	run({ binaries.lute, "run", tools .. "check-no-any.luau" })
+	run({ binaries.lute, "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
+	run({ binaries.lute, "run", tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" })
+	run({ binaries.lute, "run", tools .. "check-links.luau" })
 
 	local files = Repository.selected({
 		untracked = true,
@@ -119,7 +121,7 @@ local function check()
 		analyzeRuntime(runtime)
 	end
 	if fs.exists("tools/place-boot.luau") then
-		run({ "lute", "run", "tools/place-boot.luau" })
+		run({ binaries.lute, "run", "tools/place-boot.luau" })
 	end
 
 	for _, path in files do

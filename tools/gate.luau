@@ -5,6 +5,8 @@ local process = require("@std/process")
 
 local fs = require("@std/fs")
 
+local binaries = require("../extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
+
 local USAGE =
 	"usage: lute run tools/gate.luau [--only producer]... [--tier name]... [--case id]... [--file spec]... [--name text] [--rerun] [--explain id] [--list]"
 local DIRECTORY = ".lute/tmp/execute-gate"
@@ -14,7 +16,7 @@ for index = 2, #process.args do
 end
 
 if #flags == 0 then
-	local status = process.run({ "git", "status", "--porcelain" })
+	local status = process.run({ binaries.git, "status", "--porcelain" })
 	if not Command.passed(status) or string.match(status.stdout, "%S") ~= nil then
 		print(
 			"gate: full candidate requires a clean committed HEAD; use focused checks while editing, then commit before the full gate"
@@ -26,7 +28,7 @@ end
 local inspecting = table.find(flags, "--list") ~= nil or table.find(flags, "--explain") ~= nil
 local installedByCaller = process.env.EXECUTE_PACKAGES_INSTALLED == "1" and fs.exists(".lpm")
 if not inspecting and not installedByCaller then
-	local installed = process.run({ "lute", "pkg", "install", "--vendor", "--locked" })
+	local installed = process.run({ binaries.lute, "pkg", "install", "--vendor", "--locked" })
 	if not Command.passed(installed) then
 		error(installed.stdout .. installed.stderr, 0)
 	end
@@ -36,7 +38,7 @@ local Gate = require("@verify/src/gate")
 local Lute = require("@verify/src/lute")
 local Packages = require("./lib/packages")
 
-local listed = process.run({ "git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
+local listed = process.run({ binaries.git, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
 assert(Command.passed(listed), listed.stderr)
 local luauFiles: { string } = {}
 for path in string.gmatch(listed.stdout, "[^\r\n]+") do
@@ -68,12 +70,12 @@ local function command(id: string, argv: { string }): Gate.ProducerDraft
 end
 
 local function script(id: string, path: string): Gate.ProducerDraft
-	return command(id, { "lute", "run", path })
+	return command(id, { binaries.lute, "run", path })
 end
 
 local producers: { Gate.ProducerDraft } = {
 	script("license", "tools/check-license.luau"),
-	command("links", { "lute", "run", "tools/check-links.luau", "--all" }),
+	command("links", { binaries.lute, "run", "tools/check-links.luau", "--all" }),
 	script("agentic", "tools/check-agentic.luau"),
 	script("type-policy", "tools/check-no-any.luau"),
 	script("command-results", "tools/check-command-results.luau"),
@@ -96,7 +98,7 @@ local producers: { Gate.ProducerDraft } = {
 	command("format", format),
 	script("lint", "tools/run-lint.luau"),
 	command("verify-check", {
-		"lute",
+		binaries.lute,
 		"run",
 		Packages.directory("verify") .. "/tools/verify-check.luau",
 		"--ruleset",
@@ -107,7 +109,7 @@ local producers: { Gate.ProducerDraft } = {
 	{
 		id = "ecosystem-scaffold",
 		kind = "command",
-		argv = { "lute", "run", "tools/check-ecosystem-scaffold.luau" },
+		argv = { binaries.lute, "run", "tools/check-ecosystem-scaffold.luau" },
 		exclusive = true,
 		tier = "slow",
 		deadlineSeconds = 1800,
@@ -116,7 +118,7 @@ local producers: { Gate.ProducerDraft } = {
 	{
 		id = "clean-clone",
 		kind = "command",
-		argv = { "lute", "run", "tools/check-clean-clone.luau" },
+		argv = { binaries.lute, "run", "tools/check-clean-clone.luau" },
 		exclusive = true,
 		tier = "slow",
 		deadlineSeconds = 1800,
