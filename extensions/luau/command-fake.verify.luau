@@ -4,12 +4,26 @@ local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local CommandFake = require("./command-fake")
 local GitBatch = require("./git-batch")
+local Candidate = require("../../tools/lib/release-candidate")
 local CommandResult = require("../../tools/lib/command-result")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	local expect = test.expect
 	local result = CommandFake.result
+
+	test.it("checks a release candidate entirely in memory", function()
+		local fake = CommandFake.new({
+			{ argv = { "git", "-C", ".", "rev-parse", "--verify", "HEAD^{commit}" }, result = result("tip\n") },
+			{ argv = { "git", "-C", ".", "ls-files", "-v" }, result = result("H file\n") },
+			{ argv = { "git", "-C", ".", "status", "--porcelain", "--untracked-files=all" }, result = result("") },
+		})
+		local reader = Candidate.reader(".", fake.run, function(path)
+			return if path == "./file" then "digest" else nil
+		end)
+		expect(Candidate.problem({ commit = "tip", files = { file = "digest" } }, reader) == nil):toBe(true)
+		fake.assertDone()
+	end)
 
 	test.it("replays moving refs and process failures with independent snapshots", function()
 		local argv = { "git", "rev-parse", "HEAD" }

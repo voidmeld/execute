@@ -1,9 +1,10 @@
 --!strict
 
-local process = require("@std/process")
 local CommandResult = require("../../tools/lib/command-result")
 
 local CommandFake = {}
+
+type Result = { stdout: string, stderr: string, ok: boolean, exitcode: number, signal: string?, timedOut: boolean? }
 
 export type Call = {
 	argv: { string },
@@ -12,24 +13,24 @@ export type Call = {
 }
 
 export type Step = Call & {
-	result: process.ProcessResult,
+	result: Result,
 }
 
 export type Fake = {
 	calls: { Call },
-	run: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult,
+	run: ({ string }, { read cwd: string? }?) -> Result,
 	batch: ({ string }, string) -> (string?, string?),
 	assertDone: () -> (),
 }
 
-function CommandFake.result(stdout: string, failure: string?): process.ProcessResult
+function CommandFake.result(stdout: string, failure: string?): Result
 	return { stdout = stdout, stderr = failure or "", ok = failure == nil, exitcode = if failure then 1 else 0 }
 end
 
 function CommandFake.new(steps: { Step }): Fake
 	local calls: { Call } = {}
 	local cursor = 1
-	local function dispatch(argv: { string }, cwd: string?, input: string?): process.ProcessResult
+	local function dispatch(argv: { string }, cwd: string?, input: string?): Result
 		table.insert(calls, { argv = table.clone(argv), cwd = cwd, input = input })
 		local label = ("command %d (%s)"):format(cursor, table.concat(argv, " "))
 		local step = assert(steps[cursor], "unexpected " .. label)
