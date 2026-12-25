@@ -59,6 +59,16 @@ Helpers: `bounded(call, seconds, log?)` (cancels yielding call at limit with `bo
 
 Runnable fake-host examples: `lute run examples/ship.luau` ([ship.luau](../../examples/ship.luau): plan, phase timing, `Promotion.sequence` + `Promotion.supervise`, [publish targets](roblox.md#publish-targets), [smoke](roblox.md#post-publish-smoke)) and `lute run examples/release-single-place.luau` ([release-single-place.luau](../../examples/release-single-place.luau): single-place plan, `PlacePublication.run`, journal, [verdict](#release-verdicts), outcome).
 
+## Working-tree blob IDs
+
+Use `GitBatch.hashWorkingTreeFiles(host, root, paths) -> ({ string }?, string?)` from `extensions/luau/git-batch`.
+Supply the same [GitBatch.Host](#frozen-files-and-independent-place-jobs) as for frozen reads. Git receives `-C root`, so a relative root starts at the batch process working directory.
+
+Pass repository-relative file names without dot or parent components. An empty list skips Git.
+One `git hash-object --stdin-paths` call hashes each distinct path with Git's working-tree filters.
+The returned list contains one blob ID per input in order, including repeats. These IDs use the repository object format.
+A missing file or other Git failure returns nil and `working_batch_failed:` with diagnostics. Invalid paths and malformed replies also fail the whole request.
+
 ## Frozen files and independent place jobs
 
 Resolve tools once with [ToolBinaries.project](modules.md#extensionsluautool-binariesluau). Pass its git path to GitBatch and capture its rojo or lute path in each job.

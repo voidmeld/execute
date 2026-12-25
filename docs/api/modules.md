@@ -8,6 +8,7 @@ Lists every export of the host modules (load via `require("@execute/<path>")` wi
 | --- | --- | --- |
 | `extensions/luau/attribute-access.luau` | `AttributeAccess` | [Attribute access](checks.md#attribute-access) |
 | `extensions/luau/call-scanner.luau` | `CallScanner` | [Call scanner](checks.md#call-scanner) |
+| `extensions/luau/git-batch.luau` | `GitBatch` | [Working-tree blob IDs](release.md#working-tree-blob-ids) and [frozen files](release.md#frozen-files-and-independent-place-jobs) |
 | `extensions/luau/impacted-groups.luau` | `ImpactedGroups` | [Impacted groups](checks.md#impacted-groups) |
 | `extensions/luau/pin-links.luau` | `PinLinks` | [Impact inputs](checks.md#impact-inputs) |
 | `extensions/luau/register-limit.luau` | `RegisterLimit` | [Register limit](checks.md#register-limit) |
@@ -119,6 +120,26 @@ Drives local language-server conversations (`tools/antigravity-helper.luau`). Ty
 ### `tools/lib/check-result.luau`
 
 - `CheckResult(name, findings)`: Prints findings and exits 1 if nonempty, else prints `<name>: ok`.
+
+### `extensions/luau/command-fake.luau`
+
+Use `CommandFake.new(steps) -> CommandFake.Fake` to script a sequence without starting processes.
+Each `CommandFake.Step` contains a `CommandFake.Call` (argv array, optional cwd and optional input string) plus a Lute process result.
+`CommandFake.result(stdout, failure?)` builds a success or, with a failure string, an exit-code-1 result with that stderr.
+
+Inject `fake.run` in place of a process runner or `fake.batch` into GitBatch. The runner checks argv and cwd and ignores other options.
+The batch adapter checks argv and exact stdin and discards stdout on failure.
+Both record attempts in `fake.calls` and raise on unexpected commands. Call `fake.assertDone()` to detect skipped steps.
+
+```luau
+local CommandFake = require("@execute/extensions/luau/command-fake")
+local fake = CommandFake.new({
+    { argv = { "git", "status", "--porcelain" }, cwd = "repo", result = CommandFake.result("") },
+})
+local status = fake.run({ "git", "status", "--porcelain" }, { cwd = "repo" })
+assert(status.stdout == "")
+fake.assertDone()
+```
 
 ### `tools/lib/command-result.luau`
 
