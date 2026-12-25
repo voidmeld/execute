@@ -1,0 +1,202 @@
+--!strict
+local fs = require("@std/fs")
+local task = require("@std/task")
+local Lock = require("./land-lock")
+local OpsSlots = require("./ops-slots")
+
+local CheckPool = {}
+CheckPool.DEFAULT_TOTAL = 4
+CheckPool.DEFAULT_HEAVY = 2
+export type Limits = { total: number, heavy: number, jobs: number }
+export type LimitOptions =
+	{ total: string?, heavy: string?, jobs: string?, defaultTotal: number?, defaultHeavy: number? }
+export type Pool = {
+	directory: string,
+	limits: Limits?,
+	priority: boolean?,
+	shard: string?,
+	identity: Lock.Identity?,
+	waitForSlot: ((number) -> ())?,
+}
+export type Job = { id: string, heavy: boolean?, run: () -> () }
+export type Failure = { id: string, detail: string, seconds: number }
+export type Finished = { id: string, heavy: boolean, passed: boolean, seconds: number, detail: string? }
+export type RunOptions = { failFast: boolean?, onFinish: ((Finished) -> ())? }
+export type Outcome = { passed: { string }, failed: { Failure }, durations: { [string]: number } }
+export type PassPlan = { read hits: { string }, read pending: { string }, read passed: (completed: { string }) -> () }
+export type Reuse = { run: { string }, reused: { string }, record: (passed: { string }) -> () }
+
+function CheckPool.limits(options: LimitOptions?): Limits
+	local opts: LimitOptions = options or {}
+	local total = OpsSlots.limit(opts.total, opts.defaultTotal or CheckPool.DEFAULT_TOTAL)
+	return {
+		total = total,
+		heavy = math.min(total, OpsSlots.limit(opts.heavy, opts.defaultHeavy or CheckPool.DEFAULT_HEAVY)),
+		jobs = math.min(total, OpsSlots.limit(opts.jobs, total)),
+	}
+end
+
+function CheckPool.withSlot<T>(pool: Pool, heavy: boolean, work: () -> T): T
+	local limits = pool.limits or CheckPool.limits()
+	while not fs.exists(pool.directory) do
+		local made, err = pcall(function()
+			fs.createDirectory(pool.directory, { makeParents = true })
+		end)
+		if not made and not tostring(err):find("file already exists", 1, true) then
+			error(err, 0)
+		end
+	end
+	local function hold(tier: string, count: number, callback: () -> T): T
+		local root = pool.directory .. "/" .. tier
+		return OpsSlots.withRun(root, pool.priority == true, count, function(reserve)
+			local ticket = reserve(pool.shard or "check")
+			local ok, value = pcall(callback)
+			OpsSlots.release(root, ticket)
+			if not ok then
+				error(value, 0)
+			end
+			return value
+		end, pool.identity, pool.waitForSlot)
+	end
+	local function total(): T
+		return hold("total", limits.total, work)
+	end
+	return if heavy then hold("heavy", limits.heavy, total) else total()
+end
+
+function CheckPool.run(pool: Pool, phases: { { Job } }, options: RunOptions?): Outcome
+	local limits = pool.limits or CheckPool.limits()
+	OpsSlots.limit(nil, limits.jobs)
+	OpsSlots.limit(nil, limits.heavy)
+	local outcome: Outcome = { passed = {}, failed = {}, durations = {} }
+	local onFinish = if options then options.onFinish else nil
+	local stop = false
+	local reportError: string? = nil
+	local failFast = not options or options.failFast ~= false
+	local function execute(job: Job)
+		local seconds = 0
+		local ok, problem = pcall(CheckPool.withSlot, pool, job.heavy == true, function()
+			if stop then
+				return false
+			end
+			local start = os.clock()
+			local passed, detail = pcall(job.run)
+			seconds = os.clock() - start
+			if not passed then
+				if failFast then
+					stop = true
+				end
+				error(detail, 0)
+			end
+			return true
+		end)
+		if ok and not problem then
+			return
+		end
+		local detail = if ok then nil else tostring(problem)
+		outcome.durations[job.id] = seconds
+		if ok then
+			table.insert(outcome.passed, job.id)
+		else
+			if failFast then
+				stop = true
+			end
+			table.insert(outcome.failed, { id = job.id, detail = tostring(problem), seconds = seconds })
+		end
+		if onFinish then
+			local reported, err = pcall(
+				onFinish,
+				{ id = job.id, heavy = job.heavy == true, passed = ok, seconds = seconds, detail = detail }
+			)
+			if not reported then
+				reportError = reportError or tostring(err)
+				stop = true
+			end
+		end
+	end
+	for _, phase in phases do
+		local pending = table.clone(phase)
+		local running, activeHeavy = 0, 0
+		while running > 0 or (#pending > 0 and not stop) do
+			while not stop and running < limits.jobs do
+				local index = nil
+				for i, job in pending do
+					if not job.heavy or activeHeavy < limits.heavy then
+						index = i
+						break
+					end
+				end
+				if not index then
+					break
+				end
+				local job = assert(table.remove(pending, index))
+				running += 1
+				if job.heavy then
+					activeHeavy += 1
+				end
+				task.spawn(function()
+					execute(job)
+					if job.heavy then
+						activeHeavy -= 1
+					end
+					running -= 1
+				end)
+			end
+			if running > 0 then
+				task.wait(0.005)
+			end
+		end
+		if reportError then
+			error(reportError, 0)
+		end
+		if stop then
+			break
+		end
+	end
+	return outcome
+end
+
+function CheckPool.reuse(
+	targets: { string },
+	lookup: (eligible: { string }) -> PassPlan,
+	eligible: ((target: string) -> boolean)?
+): Reuse
+	local names: { string } = {}
+	local allowed: { [string]: boolean } = {}
+	for _, name in targets do
+		if not eligible or eligible(name) then
+			allowed[name] = true
+			table.insert(names, name)
+		end
+	end
+	if #names == 0 then
+		return { run = table.clone(targets), reused = {}, record = function() end }
+	end
+	local plan = lookup(names)
+	local hits: { [string]: boolean } = {}
+	local pending: { [string]: boolean } = {}
+	for _, name in plan.hits do
+		hits[name] = allowed[name]
+	end
+	for _, name in plan.pending do
+		pending[name] = allowed[name] and not hits[name]
+	end
+	local run, reused = {}, {}
+	for _, name in targets do
+		table.insert(if hits[name] then reused else run, name)
+	end
+	local function record(passed: { string })
+		local completed = {}
+		for _, name in passed do
+			if pending[name] then
+				table.insert(completed, name)
+			end
+		end
+		if #completed > 0 then
+			plan.passed(completed)
+		end
+	end
+	return { run = run, reused = reused, record = record }
+end
+
+return CheckPool

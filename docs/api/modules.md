@@ -148,6 +148,15 @@ Single verdict for `process.run` results (handles Lute signal/timeout quirks; en
 - `CommandResult.code(result) -> number`: 124 on timeout, `128 + signal` on signal, else exit code (never 0 if `ok == false`).
 - `CommandResult.passed(result) -> boolean`, `CommandResult.timedOut(result) -> boolean`, `CommandResult.interruption(result) -> string?`, `CommandResult.settle(result) -> result`.
 
+### `tools/lib/check-pool.luau`
+
+Use one directory and matching total and heavy limits across processes. Each process can set its own worker count.
+
+- `CheckPool.limits(options?) -> Limits` parses positive integer strings from `CheckPool.LimitOptions`. The defaults are `CheckPool.DEFAULT_TOTAL` (4) and `CheckPool.DEFAULT_HEAVY` (2). Set `defaultTotal` or `defaultHeavy` to override them. In `CheckPool.Limits`, `jobs` defaults to `total`, which caps both `jobs` and `heavy`.
+- `CheckPool.withSlot(pool, heavy, work)` returns the work result. Heavy work reserves a heavy slot before a total slot. Both release in reverse order even on error. Supply `directory` in `CheckPool.Pool` and optionally `limits`, `priority`, `shard`, `identity` and `waitForSlot`.
+- `CheckPool.run(pool, phases, options?) -> Outcome` takes ordered groups of `CheckPool.Job` values with a unique `id`, a `run` function that raises on failure and an optional `heavy` flag. Put fast checks first. Each phase starts the first job with capacity and drains before the next phase. Set `failFast = false` in `CheckPool.RunOptions` to continue after failures. The optional `onFinish` receives a `CheckPool.Finished` event. Reporter errors propagate after active jobs drain. `CheckPool.Outcome` lists passing IDs, `CheckPool.Failure` records and durations in seconds excluding slot waits.
+- `CheckPool.reuse(targets, lookup, eligible?) -> Reuse` passes eligible names to a lookup returning a `CheckPool.PassPlan` such as `Runner.plan(cache, cwd, names)`. The returned `CheckPool.Reuse` keeps target order in `run` and `reused`. Call `record(outcome.passed)` to save only eligible pending passes.
+
 ### `tools/lib/check-runner.luau`
 
 [Sharing checks](landing.md#sharing-checks-across-worktrees). Types: `Runner.Result`, `Runner.Alone`, `Runner.Options`, `Runner.Cache`.

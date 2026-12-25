@@ -36,6 +36,7 @@ local tables: { { string } } = {
 	{ "AntigravityHarness", "tools/lib/antigravity-harness" },
 	{ "BranchAge", "tools/lib/branch-age" },
 	{ "CommandResult", "tools/lib/command-result" },
+	{ "CheckPool", "tools/lib/check-pool" },
 	{ "Runner", "tools/lib/check-runner" },
 	{ "ChecklistHost", "tools/lib/checklist-host" },
 	{ "Checklist", "tools/lib/checklist" },

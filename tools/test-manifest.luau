@@ -33,6 +33,7 @@ return table.freeze({
 	"tools/agentic.verify.luau",
 	"tools/antigravity-harness.verify.luau",
 	"tools/branch-age.verify.luau",
+	"tools/check-pool.lute.verify.luau",
 	"tools/checklist-host.verify.luau",
 	"tools/checklist.verify.luau",
 	"tools/checkout-check.verify.luau",
