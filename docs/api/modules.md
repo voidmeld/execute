@@ -123,7 +123,7 @@ Drives local language-server conversations (`tools/antigravity-helper.luau`). Ty
 
 ### `extensions/luau/command-fake.luau`
 
-Use `CommandFake.new(steps) -> CommandFake.Fake` to script a sequence without starting processes.
+`CommandFake.new(steps)` returns a `CommandFake.Fake` that replays a sequence without starting processes.
 Each `CommandFake.Step` contains a `CommandFake.Call` (argv array, optional cwd and optional input string) plus a Lute process result.
 `CommandFake.result(stdout, failure?)` builds a success or, with a failure string, an exit-code-1 result with that stderr.
 
