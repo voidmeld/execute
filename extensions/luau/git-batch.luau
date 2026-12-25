@@ -14,6 +14,53 @@ export type Host = {
 
 export type Contents = { [string]: string }
 
+local function invalidPath(path: string): boolean
+	return path == ""
+		or path:find("\0", 1, true) ~= nil
+		or path:sub(1, 1) == "/"
+		or ("/" .. path .. "/"):find("/%.%.?/") ~= nil
+end
+
+function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string }): ({ string }?, string?)
+	if root == "" or root:find("\0", 1, true) then
+		return nil, "working_root_invalid"
+	end
+	local lines: { string } = {}
+	local positions: { [string]: number } = {}
+	for _, path in paths do
+		if invalidPath(path) then
+			return nil, "working_path_invalid:" .. path
+		end
+		if not positions[path] then
+			local escaped = path:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r")
+			table.insert(lines, '"' .. escaped .. '"\n')
+			positions[path] = #lines
+		end
+	end
+	if #lines == 0 then
+		return {}, nil
+	end
+	local output, problem = host.batch({ host.git, "-C", root, "hash-object", "--stdin-paths" }, table.concat(lines))
+	if not output then
+		return nil, "working_batch_failed:" .. (problem or root)
+	end
+	local normalized = output:gsub("\r\n", "\n"):gsub("\n$", "")
+	local ids = string.split(normalized, "\n")
+	if #ids ~= #lines or (#ids[1] ~= 40 and #ids[1] ~= 64) then
+		return nil, "working_batch_invalid"
+	end
+	for _, id in ids do
+		if #id ~= #ids[1] or not id:match("^%x+$") then
+			return nil, "working_batch_invalid"
+		end
+	end
+	local hashes: { string } = {}
+	for index, path in paths do
+		hashes[index] = ids[positions[path]]
+	end
+	return hashes, nil
+end
+
 function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents?, string?)
 	if (#commit ~= 40 and #commit ~= 64) or not commit:match("^%x+$") then
 		return nil, "candidate_commit_invalid"
@@ -22,7 +69,7 @@ function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents
 	local unique: { string } = {}
 	local seen: { [string]: boolean } = {}
 	for _, path in paths do
-		if path == "" or path:find("\0", 1, true) or path:sub(1, 1) == "/" or ("/" .. path .. "/"):find("/%.%.?/") then
+		if invalidPath(path) then
 			return nil, "candidate_path_invalid:" .. path
 		end
 		if not seen[path] then

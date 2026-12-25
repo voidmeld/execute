@@ -3,7 +3,9 @@
 return table.freeze({
 	"extensions/luau/attribute-access.verify.luau",
 	"extensions/luau/call-scanner.verify.luau",
+	"extensions/luau/command-fake.verify.luau",
 	"extensions/luau/config-source.verify.luau",
+	"extensions/luau/git-batch.lute.verify.luau",
 	"extensions/luau/git-batch.verify.luau",
 	"extensions/luau/impacted-groups.verify.luau",
 	"extensions/luau/lane-hygiene.verify.luau",

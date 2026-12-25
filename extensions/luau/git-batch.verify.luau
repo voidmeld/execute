@@ -76,4 +76,63 @@ return function(suite: Verify.Harness)
 			expect(GitBatch.problem(source, sha, { [path] = "" })):toBe("candidate_path_invalid:" .. path)
 		end
 	end)
+	test.it("hashes unique working files once and restores positional duplicates", function()
+		local source = host(nil)
+		local calls = 0
+		local second = string.rep("b", 40)
+		source.batch = function(argv, input)
+			calls += 1
+			expect(argv):toEqual({ "/tools/git", "-C", "my root", "hash-object", "--stdin-paths" })
+			expect(input):toBe('"z"\n"-a \\"\\\\\\r\\n\t"\n')
+			return sha .. "\r\n" .. second .. "\r\n", nil
+		end
+		local paths: { string } = {}
+		for i = 1, 500 do
+			paths[i] = if i % 2 == 1 then "z" else '-a "\\\r\n\t'
+		end
+		local hashes = assert(GitBatch.hashWorkingTreeFiles(source, "my root", paths))
+		expect(calls):toBe(1)
+		expect(#hashes):toBe(#paths)
+		for i, hash in hashes do
+			expect(hash):toBe(if i % 2 == 1 then sha else second)
+		end
+	end)
+
+	test.it("accepts long blob IDs and rejects incomplete or malformed batches", function()
+		local long = string.rep("c", 64)
+		local function hash(output: string?)
+			return GitBatch.hashWorkingTreeFiles(host(output), ".", { "a", "b" })
+		end
+		expect(assert(hash(long .. "\n" .. long .. "\n"))):toEqual({ long, long })
+		for _, output in
+			{
+				"",
+				sha,
+				sha .. "\n\n" .. sha,
+				sha .. "\n" .. long,
+				(sha .. "\n"):rep(3),
+				sha .. "\n" .. string.rep("g", 40),
+			}
+		do
+			local hashes, reason = hash(output)
+			expect(hashes == nil):toBe(true)
+			expect(reason):toBe("working_batch_invalid")
+		end
+		local hashes, reason = hash(nil)
+		expect(hashes == nil):toBe(true)
+		expect(reason):toBe("working_batch_failed:timeout")
+	end)
+
+	test.it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
+		local source = host(nil)
+		source.batch = function(): (string?, string?)
+			error("unexpected Git")
+		end
+		expect(assert(GitBatch.hashWorkingTreeFiles(source, ".", {}))):toEqual({})
+		for _, path in { "", "a\0b", "../escape", "/absolute", "dir/../escape" } do
+			local hashes, reason = GitBatch.hashWorkingTreeFiles(source, ".", { "a", path })
+			expect(hashes == nil):toBe(true)
+			expect(reason):toBe("working_path_invalid:" .. path)
+		end
+	end)
 end
