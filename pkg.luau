@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.62.0",
+		version = "0.63.0",
 		files = {
 			"/.github/pull_request_template.md",
 			"/rokit.toml",
@@ -46,6 +46,7 @@ return {
 			"/tools/lib/phase-timing.luau",
 			"/tools/lib/branch-age.luau",
 			"/tools/lib/checkout-check.luau",
+			"/tools/lib/check-pool.luau",
 			"/tools/lib/check-runner.luau",
 			"/tools/lib/host-load.luau",
 			"/tools/lib/revision-files.luau",

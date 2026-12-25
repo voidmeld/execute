@@ -4,6 +4,10 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.63.0
+
+- [Share check slots across processes](docs/api/modules.md#toolslibcheck-poolluau) with a separate limit for heavy work. Run fast checks first and reuse eligible passes on clean Git trees.
+
 ## 0.62.0
 
 - [Hash working-tree files](docs/api/release.md#working-tree-blob-ids) in one Git invocation while preserving input order and duplicates.

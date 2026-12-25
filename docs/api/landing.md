@@ -32,4 +32,6 @@ Interrupted batches: `drain` records `LANDED`/`FAIL` lines from the log and requ
 
 ## Machine-wide check slots
 
+Use [CheckPool](modules.md#toolslibcheck-poolluau) to cap all checks and heavy checks separately across processes, run fast checks first and reuse clean-tree passes.
+
 `ops-slots.withRun(dir, priority, count, work)` coordinates heavy checks across worktrees. Reserve before spawning, `adopt` in the child, `release` on exit. Priority runs preempt ordinary runs; queued tickets claim the first free slot in their `[first, last]` range. `drainBeforePause` drains all slots before pausing peers. Stale slots recover via PID + start time identity.
