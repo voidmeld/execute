@@ -83,7 +83,9 @@ return function(suite: Verify.Harness)
 				local started = process.run({
 					"/bin/sh",
 					"-c",
-					[[nohup sh -c 'sleep 300; :' helper -C '../../../handoff checkout' >/dev/null 2>&1 & echo $!]],
+					[[nohup sh -c 'sleep 300; :' helper -C '../../../handoff checkout' "$1" >/dev/null 2>&1 & echo $!]],
+					"launch",
+					string.rep("x", 2048),
 				}, { cwd = alias .. "/fix/subdir" })
 				local helper = assert(tonumber((started.stdout:gsub("%s", ""))))
 				local function pass(): string

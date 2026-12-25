@@ -35,8 +35,17 @@ local function checkoutArguments(command: string, cwd: string?, paths: { [string
 		for boundary in (arguments .. " "):gmatch("()%s+") do
 			local value = arguments:sub(1, boundary - 1)
 			local directory = if value:sub(1, 1) == "/" then value elseif cwd then cwd .. "/" .. value else nil
-			if directory and fs.exists(directory) then
-				paths[canonical(directory)] = true
+			if directory then
+				local checked, exists = pcall(fs.exists, directory)
+				if not checked then
+					if tostring(exists):find("name too long", 1, true) then
+						break
+					end
+					error(exists, 0)
+				end
+				if exists then
+					paths[canonical(directory)] = true
+				end
 			end
 			if arguments:sub(boundary):match("^%s+%-") then
 				break

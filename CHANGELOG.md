@@ -6,6 +6,8 @@ An entry that starts with **Breaking:** needs action from an existing adopter; [
 
 ## 0.63.0
 
+- Lane hygiene now stops extending a candidate checkout path when trailing arguments exceed filesystem name limits.
+
 - [Share check slots across processes](docs/api/modules.md#toolslibcheck-poolluau) with a separate limit for heavy work. Run fast checks first and reuse eligible passes on clean Git trees.
 
 ## 0.62.0
