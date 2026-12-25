@@ -125,7 +125,7 @@ return function(suite: Verify.Harness)
 
 	test.it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
 		local source = host(nil)
-		source.batch = function()
+		source.batch = function(): (string?, string?)
 			error("unexpected Git")
 		end
 		expect(assert(GitBatch.hashWorkingTreeFiles(source, ".", {}))):toEqual({})

@@ -39,6 +39,7 @@ return function(suite: Verify.Harness)
 			expect(table.concat(hashes, "\n") .. "\n"):toBe(expected.stdout)
 			local missing, reason = GitBatch.hashWorkingTreeFiles(source, root, { names[1], "absent" })
 			expect(missing == nil and reason ~= nil):toBe(true)
+			return true
 		end)
 	end)
 end

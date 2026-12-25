@@ -15,7 +15,10 @@ export type Host = {
 export type Contents = { [string]: string }
 
 local function invalidPath(path: string): boolean
-	return path == "" or path:find("\0", 1, true) or path:sub(1, 1) == "/" or ("/" .. path .. "/"):find("/%.%.?/")
+	return path == ""
+		or path:find("\0", 1, true) ~= nil
+		or path:sub(1, 1) == "/"
+		or ("/" .. path .. "/"):find("/%.%.?/") ~= nil
 end
 
 function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string }): ({ string }?, string?)
