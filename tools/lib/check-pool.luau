@@ -8,10 +8,18 @@ local OpsSlots = require("./ops-slots")
 local CheckPool = {}
 CheckPool.DEFAULT_TOTAL = 4
 CheckPool.DEFAULT_HEAVY = 2
+CheckPool.DEFAULT_SAMPLE_SECONDS = 5
 export type Limits = { total: number, heavy: number, jobs: number }
 export type LimitOptions =
 	{ total: string?, heavy: string?, jobs: string?, defaultTotal: number?, defaultHeavy: number? }
 export type Admission = (heavy: boolean) -> string?
+export type PressureGuardOptions = {
+	sampleSeconds: number?,
+	patienceSeconds: number?,
+	clock: (() -> number)?,
+	onHold: ((string) -> ())?,
+	onWaive: ((string, number) -> ())?,
+}
 export type Pool = {
 	directory: string,
 	limits: Limits?,
@@ -44,13 +52,62 @@ end
 function CheckPool.pressureGuard(
 	probe: () -> HostLoad.Pressure,
 	limits: HostLoad.PressureLimits?,
-	gateLight: boolean?
+	gateLight: boolean?,
+	options: PressureGuardOptions?
 ): Admission
+	local opts: PressureGuardOptions = options or {}
+	local sampleSeconds = if opts.sampleSeconds ~= nil then opts.sampleSeconds else CheckPool.DEFAULT_SAMPLE_SECONDS
+	assert(
+		sampleSeconds >= 0 and sampleSeconds < math.huge,
+		"pressureGuard sampleSeconds must be finite and non-negative"
+	)
+	local patience = opts.patienceSeconds
+	assert(
+		patience == nil or (patience >= 0 and patience < math.huge),
+		"pressureGuard patienceSeconds must be finite and non-negative"
+	)
+	local now = opts.clock or os.clock
+	local sampledAt: number? = nil
+	local sampledPressure: HostLoad.Pressure? = nil
+	local since: number? = nil
+	local waived = false
 	return function(heavy: boolean): string?
 		if not heavy and gateLight ~= true then
 			return nil
 		end
-		return HostLoad.overloaded(probe(), limits)
+		local currentTime = now()
+		local pressure = sampledPressure
+		if pressure == nil or sampleSeconds == 0 or sampledAt == nil or currentTime - sampledAt >= sampleSeconds then
+			pressure = probe()
+			sampledPressure = pressure
+			sampledAt = currentTime
+		end
+		local reason = HostLoad.overloaded(assert(pressure), limits)
+		if reason == nil then
+			since = nil
+			waived = false
+			return nil
+		end
+		local holdStart: number = if since ~= nil then since else currentTime
+		if since == nil then
+			since = holdStart
+			if opts.onHold then
+				opts.onHold(reason)
+			end
+		end
+		if patience ~= nil then
+			local waited = math.max(0, currentTime - holdStart)
+			if waited >= patience then
+				if not waived then
+					waived = true
+					if opts.onWaive then
+						opts.onWaive(reason, waited)
+					end
+				end
+				return nil
+			end
+		end
+		return reason
 	end
 end
 

@@ -4,6 +4,12 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.64.1
+
+- Fixed macOS dynamic swap false-holds in `HostLoad`: `parseSwap` marks `vm.swapusage` output as dynamic so `overloaded` skips fixed-swap ratio/free defaults unless overridden, added `kern.memorystatus_vm_pressure_level` probing (`memoryPressureProbe`, `memoryPressureSystem`, `pressureSystem`, `DEFAULT_MAX_MEMORY_PRESSURE = 2`), added `maxUsedSwapMiB`, and resolved `/usr/sbin/sysctl` automatically on macOS.
+- Added 5s default probe caching (`DEFAULT_SAMPLE_SECONDS`) and optional `patienceSeconds` / `onHold` / `onWaive` waiver options to `CheckPool.pressureGuard`.
+- Updated Roblox ecosystem template `facet` pin to `v0.26.0`.
+
 ## 0.64.0
 
 - Gate `CheckPool` admission on host load and swap pressure via `HostLoad.parseSwap`, `HostLoad.swapProbe`, `HostLoad.overloaded` and `CheckPool.pressureGuard`.
