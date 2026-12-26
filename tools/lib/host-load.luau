@@ -1,17 +1,26 @@
 --!strict
 local Command = require("./command-result")
+local fs = require("@std/fs")
 local process = require("@std/process")
 local Load = {}
 Load.DEFAULT_MAX_LOAD_RATIO = 1.5
 Load.DEFAULT_MAX_SWAP_RATIO = 0.85
 Load.DEFAULT_MIN_FREE_SWAP_MIB = 1024
+Load.DEFAULT_MAX_MEMORY_PRESSURE = 2
 
 export type Sample = { average: number, cores: number }
 export type Probe = () -> Sample?
-export type Swap = { usedMiB: number, totalMiB: number, freeMiB: number, ratio: number }
+export type Swap = { usedMiB: number, totalMiB: number, freeMiB: number, ratio: number, dynamic: boolean? }
 export type SwapProbe = () -> Swap?
-export type Pressure = { sample: Sample?, swap: Swap? }
-export type PressureLimits = { maxLoadRatio: number?, maxSwapRatio: number?, minFreeSwapMiB: number? }
+export type MemoryPressureProbe = () -> number?
+export type Pressure = { sample: Sample?, swap: Swap?, memoryPressure: number? }
+export type PressureLimits = {
+	maxLoadRatio: number?,
+	maxSwapRatio: number?,
+	minFreeSwapMiB: number?,
+	maxUsedSwapMiB: number?,
+	maxMemoryPressure: number?,
+}
 
 local UNIT_TO_MIB: { [string]: number } = {
 	K = 1 / 1024,
@@ -20,6 +29,8 @@ local UNIT_TO_MIB: { [string]: number } = {
 	T = 1024 * 1024,
 }
 
+local SYSCTL_MACOS = "/usr/sbin/sysctl"
+
 local function toMiB(amount: string?, unit: string?): number?
 	local value = tonumber(amount or "")
 	if not value or value < 0 then
@@ -27,6 +38,15 @@ local function toMiB(amount: string?, unit: string?): number?
 	end
 	local factor = UNIT_TO_MIB[string.upper(unit or "M")]
 	return if factor then value * factor else nil
+end
+
+local function sysctlRun(argv: { string }, options: process.ProcessRunOptions?): process.ProcessResult
+	if argv[1] == "sysctl" and fs.exists(SYSCTL_MACOS) then
+		local resolved = table.clone(argv)
+		resolved[1] = SYSCTL_MACOS
+		return process.run(resolved, options)
+	end
+	return process.run(argv, options)
 end
 
 function Load.probe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): Probe
@@ -55,7 +75,7 @@ function Load.parseSwap(output: string): Swap?
 	if totalMiB ~= nil and usedMiB ~= nil then
 		local freeMiB = toMiB(freeRaw, freeUnit) or math.max(0, totalMiB - usedMiB)
 		local ratio = if totalMiB > 0 then usedMiB / totalMiB else 0
-		return { usedMiB = usedMiB, totalMiB = totalMiB, freeMiB = freeMiB, ratio = ratio }
+		return { usedMiB = usedMiB, totalMiB = totalMiB, freeMiB = freeMiB, ratio = ratio, dynamic = true }
 	end
 	local memTotal = tonumber(output:match("SwapTotal:%s*(%d+)%s*kB") or "")
 	local memFree = tonumber(output:match("SwapFree:%s*(%d+)%s*kB") or "")
@@ -64,7 +84,7 @@ function Load.parseSwap(output: string): Swap?
 		local free = memFree / 1024
 		local used = math.max(0, total - free)
 		local ratio = if total > 0 then used / total else 0
-		return { usedMiB = used, totalMiB = total, freeMiB = free, ratio = ratio }
+		return { usedMiB = used, totalMiB = total, freeMiB = free, ratio = ratio, dynamic = false }
 	end
 	local freeTotal, freeUsed, freeAvail = output:match("Swap:%s*(%d+)%s+(%d+)%s+(%d+)")
 	local ft = tonumber(freeTotal or "")
@@ -72,7 +92,15 @@ function Load.parseSwap(output: string): Swap?
 	local fa = tonumber(freeAvail or "")
 	if ft ~= nil and fu ~= nil and fa ~= nil then
 		local ratio = if ft > 0 then fu / ft else 0
-		return { usedMiB = fu, totalMiB = ft, freeMiB = fa, ratio = ratio }
+		return { usedMiB = fu, totalMiB = ft, freeMiB = fa, ratio = ratio, dynamic = false }
+	end
+	return nil
+end
+
+function Load.parseMemoryPressure(output: string): number?
+	local level = tonumber(output:match("^%s*(%d+)%s*$") or "")
+	if level and level > 0 and level % 1 == 0 then
+		return level
 	end
 	return nil
 end
@@ -88,8 +116,30 @@ function Load.swapProbe(capture: ({ string }, process.ProcessRunOptions?) -> pro
 	end
 end
 
+function Load.memoryPressureProbe(
+	capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult
+): MemoryPressureProbe
+	return function(): number?
+		local options: process.ProcessRunOptions = { env = { LC_ALL = "C" } }
+		local ok, result = pcall(capture, { "sysctl", "-n", "kern.memorystatus_vm_pressure_level" }, options)
+		if not ok or not Command.passed(result) then
+			return nil
+		end
+		return Load.parseMemoryPressure(result.stdout)
+	end
+end
+
 Load.system = Load.probe(process.run)
-Load.swapSystem = Load.swapProbe(process.run)
+Load.swapSystem = Load.swapProbe(sysctlRun)
+Load.memoryPressureSystem = Load.memoryPressureProbe(sysctlRun)
+
+function Load.pressureSystem(): Pressure
+	return {
+		sample = Load.system(),
+		swap = Load.swapSystem(),
+		memoryPressure = Load.memoryPressureSystem(),
+	}
+end
 
 function Load.high(sample: Sample?): boolean
 	return sample ~= nil and sample.average > sample.cores
@@ -105,12 +155,25 @@ function Load.overloaded(pressure: Pressure, limits: PressureLimits?): string?
 			return ("load %.2f on %d cores exceeds %.2fx limit"):format(sample.average, sample.cores, maxLoadRatio)
 		end
 	end
+	local memoryPressure = pressure.memoryPressure
+	if memoryPressure ~= nil then
+		local maxMemoryPressure = if limits and limits.maxMemoryPressure ~= nil
+			then limits.maxMemoryPressure
+			else Load.DEFAULT_MAX_MEMORY_PRESSURE
+		if memoryPressure > maxMemoryPressure then
+			return ("memory pressure level %d exceeds %d limit"):format(memoryPressure, maxMemoryPressure)
+		end
+	end
 	local swap = pressure.swap
 	if swap and swap.totalMiB > 0 then
-		local maxSwapRatio = if limits and limits.maxSwapRatio ~= nil
+		if limits and limits.maxUsedSwapMiB ~= nil and swap.usedMiB > limits.maxUsedSwapMiB then
+			return ("swap used %.0f MiB exceeds %.0f MiB limit"):format(swap.usedMiB, limits.maxUsedSwapMiB)
+		end
+		local maxSwapRatio: number? = if limits and limits.maxSwapRatio ~= nil
 			then limits.maxSwapRatio
-			else Load.DEFAULT_MAX_SWAP_RATIO
-		if swap.ratio > maxSwapRatio then
+			elseif swap.dynamic ~= true then Load.DEFAULT_MAX_SWAP_RATIO
+			else nil
+		if maxSwapRatio ~= nil and swap.ratio > maxSwapRatio then
 			return ("swap %.0f%% (%.0f/%.0f MiB) exceeds %.0f%% limit"):format(
 				swap.ratio * 100,
 				swap.usedMiB,
@@ -118,10 +181,11 @@ function Load.overloaded(pressure: Pressure, limits: PressureLimits?): string?
 				maxSwapRatio * 100
 			)
 		end
-		local minFreeMiB = if limits and limits.minFreeSwapMiB ~= nil
+		local minFreeMiB: number? = if limits and limits.minFreeSwapMiB ~= nil
 			then limits.minFreeSwapMiB
-			else Load.DEFAULT_MIN_FREE_SWAP_MIB
-		if swap.freeMiB < minFreeMiB then
+			elseif swap.dynamic ~= true then Load.DEFAULT_MIN_FREE_SWAP_MIB
+			else nil
+		if minFreeMiB ~= nil and swap.freeMiB < minFreeMiB then
 			return ("free swap %.0f MiB below %.0f MiB floor"):format(swap.freeMiB, minFreeMiB)
 		end
 	end
@@ -145,6 +209,22 @@ function Load.describeSwap(swap: Swap?): string
 		swap.totalMiB,
 		swap.freeMiB
 	)
+end
+
+function Load.describeMemoryPressure(level: number?): string
+	if level == nil then
+		return "memory pressure unknown"
+	end
+	if level == 1 then
+		return "memory pressure normal (1)"
+	end
+	if level == 2 then
+		return "memory pressure warn (2)"
+	end
+	if level >= 4 then
+		return ("memory pressure critical (%d)"):format(level)
+	end
+	return ("memory pressure level %d"):format(level)
 end
 
 return Load

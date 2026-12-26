@@ -297,7 +297,7 @@ return function(suite: Verify.Harness)
 						sample = { average = 8, cores = 12 },
 						swap = { totalMiB = 30720, usedMiB = 10240, freeMiB = 20480, ratio = 1 / 3 },
 					}
-				end)
+				end, nil, false, { sampleSeconds = 0 })
 				expect(CheckPool.withSlot(pool, false, function()
 					return "light-ok"
 				end)):toBe("light-ok")
@@ -309,7 +309,7 @@ return function(suite: Verify.Harness)
 				pool.maxWaitSeconds = 1
 				pool.admission = CheckPool.pressureGuard(function()
 					return { sample = { average = 48, cores = 12 } }
-				end, nil, true)
+				end, nil, true, { sampleSeconds = 0 })
 				local ok, err = pcall(CheckPool.withSlot, pool, false, function()
 					return "blocked"
 				end)
@@ -318,4 +318,57 @@ return function(suite: Verify.Harness)
 			end)
 		end
 	)
+
+	test.it("caches pressure probes across rapid polls and waives admission after patienceSeconds", function()
+		fixture(function(pool)
+			local clockNow = 100
+			local probes = 0
+			local holds: { string } = {}
+			local waives: { string } = {}
+			local busy = true
+			pool.clock = function()
+				return clockNow
+			end
+			pool.waitForSlot = function(seconds: number)
+				clockNow += seconds
+			end
+			pool.admission = CheckPool.pressureGuard(
+				function()
+					probes += 1
+					return if busy
+						then { sample = { average = 30, cores = 12 } }
+						else { sample = { average = 6, cores = 12 } }
+				end,
+				nil,
+				false,
+				{
+					sampleSeconds = 5,
+					patienceSeconds = 10,
+					clock = function()
+						return clockNow
+					end,
+					onHold = function(reason: string)
+						table.insert(holds, reason)
+					end,
+					onWaive = function(reason: string, waited: number)
+						table.insert(waives, ("%d:%s"):format(waited, reason))
+					end,
+				}
+			)
+			expect(CheckPool.withSlot(pool, true, function()
+				return "waived-ok"
+			end)):toBe("waived-ok")
+			expect(clockNow):toBe(110)
+			expect(probes):toBe(3)
+			expect(#holds):toBe(1)
+			expect(#waives):toBe(1)
+			expect(string.find(waives[1], "^10:load 30.00") ~= nil):toBe(true)
+			busy = false
+			clockNow += 5
+			expect(CheckPool.withSlot(pool, true, function()
+				return "clear-ok"
+			end)):toBe("clear-ok")
+			expect(probes):toBe(4)
+		end)
+	end)
 end

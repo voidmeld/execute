@@ -153,7 +153,7 @@ Single verdict for `process.run` results (handles Lute signal/timeout quirks; en
 Use one directory and matching total and heavy limits across processes. Each process can set its own worker count.
 
 - `CheckPool.limits(options?) -> Limits` parses positive integer strings from `CheckPool.LimitOptions`. The defaults are `CheckPool.DEFAULT_TOTAL` (4) and `CheckPool.DEFAULT_HEAVY` (2). Set `defaultTotal` or `defaultHeavy` to override them. In `CheckPool.Limits`, `jobs` defaults to `total`, which caps both `jobs` and `heavy`.
-- `CheckPool.pressureGuard(probe, limits?, gateLight?) -> Admission` returns a `CheckPool.Admission` guard using `HostLoad.overloaded`. Heavy work waits while host load or swap breaches limits; pass `gateLight = true` to gate light work too.
+- `CheckPool.pressureGuard(probe, limits?, gateLight?, options?) -> Admission` returns a `CheckPool.Admission` guard using `HostLoad.overloaded`. Probes cache for `CheckPool.DEFAULT_SAMPLE_SECONDS` (5s) unless `CheckPool.PressureGuardOptions` sets `sampleSeconds`. Set `patienceSeconds`, `clock`, `onHold` and `onWaive` to proceed under pressure after waiting; pass `gateLight = true` to gate light work too.
 - `CheckPool.withSlot(pool, heavy, work)` returns the work result. Heavy work reserves a heavy slot before a total slot. Both release in reverse order even on error. Supply `directory` in `CheckPool.Pool` and optionally `limits`, `priority`, `shard`, `identity`, `waitForSlot`, `admission`, `maxWaitSeconds` and `clock`.
 - `CheckPool.run(pool, phases, options?) -> Outcome` takes ordered groups of `CheckPool.Job` values with a unique `id`, a `run` function that raises on failure and an optional `heavy` flag. Put fast checks first. Each phase starts the first job with capacity and drains before the next phase. Set `failFast = false` in `CheckPool.RunOptions` to continue after failures. The optional `onFinish` receives a `CheckPool.Finished` event. Reporter errors propagate after active jobs drain. `CheckPool.Outcome` lists passing IDs, `CheckPool.Failure` records and durations in seconds excluding slot waits.
 - `CheckPool.reuse(targets, lookup, eligible?) -> Reuse` passes eligible names to a lookup returning a `CheckPool.PassPlan` such as `Runner.plan(cache, cwd, names)`. The returned `CheckPool.Reuse` keeps target order in `run` and `reused`. Call `record(outcome.passed)` to save only eligible pending passes.
@@ -170,11 +170,11 @@ Use one directory and matching total and heavy limits across processes. Each pro
 
 ### `tools/lib/host-load.luau`
 
-Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe`, `HostLoad.Pressure`, `HostLoad.PressureLimits`.
+Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe`, `HostLoad.MemoryPressureProbe`, `HostLoad.Pressure`, `HostLoad.PressureLimits`.
 
-- `HostLoad.DEFAULT_MAX_LOAD_RATIO`, `HostLoad.DEFAULT_MAX_SWAP_RATIO`, `HostLoad.DEFAULT_MIN_FREE_SWAP_MIB`: Default admission pressure ceilings.
+- `HostLoad.DEFAULT_MAX_LOAD_RATIO`, `HostLoad.DEFAULT_MAX_SWAP_RATIO`, `HostLoad.DEFAULT_MIN_FREE_SWAP_MIB`, `HostLoad.DEFAULT_MAX_MEMORY_PRESSURE`: Default admission pressure ceilings (dynamic macOS swap skips fixed-swap ratio and free floors unless overridden).
 - `HostLoad.probe(capture) -> Probe`, `HostLoad.system`, `HostLoad.high(sample) -> boolean`, `HostLoad.describe(sample) -> string`.
-- `HostLoad.parseSwap(output) -> Swap?`, `HostLoad.swapProbe(capture) -> SwapProbe`, `HostLoad.swapSystem`, `HostLoad.overloaded(pressure, limits?) -> string?`, `HostLoad.describeSwap(swap) -> string`.
+- `HostLoad.parseSwap(output) -> Swap?`, `HostLoad.swapProbe(capture) -> SwapProbe`, `HostLoad.swapSystem`, `HostLoad.parseMemoryPressure(output) -> number?`, `HostLoad.memoryPressureProbe(capture) -> MemoryPressureProbe`, `HostLoad.memoryPressureSystem`, `HostLoad.pressureSystem() -> Pressure`, `HostLoad.overloaded(pressure, limits?) -> string?`, `HostLoad.describeSwap(swap) -> string`, `HostLoad.describeMemoryPressure(level) -> string`.
 
 ### `tools/lib/markdown-destination.luau`
 
