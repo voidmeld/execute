@@ -32,10 +32,6 @@
 
 `tools/lib/stall-state.luau`: `records(pid, run)` captures macOS `lsof` (`.lsof.txt`) and `ps` + FD/pipe/FIFO summary (`.state.txt`). `detect(workers, now, policy, alive?)` flags dead, runtime-capped and quiet workers; `reap` passes each finding to an injected cleanup callback. See [stall check](../OPERATING.md#stall-check).
 
-## Pre-judge capture gate
-
-`tools/lib/judge-gate.luau`: `validate(packet, contract, exists)` checks revision alignment, required views and clips, exact viewport sizes, luminance, HUD overlap, frame rate, terminal snaps and custom checks before starting a visual judge. `format(result)` prints a ready line or refusal summary.
-
 ## Status feed
 
 `tools/lib/status-feed.luau`: `formatText` and `formatJson` emit read-only status snapshots covering acceptance, main-branch lag, host load and swap, stalls, blockers and owner waits. `payload` and `publish` push milestone or blocker events to injected JSON or chat webhooks.

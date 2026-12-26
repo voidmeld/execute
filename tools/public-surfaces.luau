@@ -43,7 +43,6 @@ local tables: { { string } } = {
 	{ "CheckoutCheck", "tools/lib/checkout-check" },
 	{ "CliHarnesses", "tools/lib/cli-harnesses" },
 	{ "HostLoad", "tools/lib/host-load" },
-	{ "JudgeGate", "tools/lib/judge-gate" },
 	{ "LandConflicts", "tools/lib/land-conflicts" },
 	{ "Evidence", "tools/lib/land-evidence" },
 	{ "LandFailure", "tools/lib/land-failure" },

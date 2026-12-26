@@ -176,14 +176,6 @@ Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe
 - `HostLoad.probe(capture) -> Probe`, `HostLoad.system`, `HostLoad.high(sample) -> boolean`, `HostLoad.describe(sample) -> string`.
 - `HostLoad.parseSwap(output) -> Swap?`, `HostLoad.swapProbe(capture) -> SwapProbe`, `HostLoad.swapSystem`, `HostLoad.overloaded(pressure, limits?) -> string?`, `HostLoad.describeSwap(swap) -> string`.
 
-### `tools/lib/judge-gate.luau`
-
-[Pre-judge capture gate](operator.md#pre-judge-capture-gate). Types: `JudgeGate.Size`, `JudgeGate.Capture`, `JudgeGate.Packet`, `JudgeGate.Budget`, `JudgeGate.Contract`, `JudgeGate.Finding`, `JudgeGate.Result`.
-
-- `JudgeGate.packet(revision, captures, extraChecks?) -> Packet`: Builds a capture packet bound to one Git revision.
-- `JudgeGate.validate(packet, contract, exists) -> Result`: Checks revision match, files on disk, required views and clips, viewport dimensions, luminance, HUD overlap, clip frame rate, terminal camera snaps and extra checks.
-- `JudgeGate.format(result) -> string`: Formats `judge-gate: ready` or a sorted refusal list.
-
 ### `tools/lib/markdown-destination.luau`
 
 - `MarkdownDestination.check(source, raw, cache, available) -> string?`, `MarkdownDestination.dirname(path) -> string`.

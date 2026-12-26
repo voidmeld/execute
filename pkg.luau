@@ -49,7 +49,6 @@ return {
 			"/tools/lib/check-pool.luau",
 			"/tools/lib/check-runner.luau",
 			"/tools/lib/host-load.luau",
-			"/tools/lib/judge-gate.luau",
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
 			"/tools/lib/status-feed.luau",
@@ -103,7 +102,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "v0.23.0",
+				rev = "v0.25.0",
 			},
 		},
 	},

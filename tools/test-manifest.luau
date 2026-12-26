@@ -41,7 +41,6 @@ return table.freeze({
 	"tools/command-result.lute.verify.luau",
 	"tools/ecosystem-pins.lute.verify.luau",
 	"tools/host-load.verify.luau",
-	"tools/judge-gate.verify.luau",
 	"tools/land-evidence.verify.luau",
 	"tools/land-precheck.lute.verify.luau",
 	"tools/landing-killed.lute.verify.luau",
