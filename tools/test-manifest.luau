@@ -40,6 +40,7 @@ return table.freeze({
 	"tools/cli-harnesses.verify.luau",
 	"tools/command-result.lute.verify.luau",
 	"tools/ecosystem-pins.lute.verify.luau",
+	"tools/host-load.verify.luau",
 	"tools/land-evidence.verify.luau",
 	"tools/land-precheck.lute.verify.luau",
 	"tools/landing-killed.lute.verify.luau",
@@ -69,6 +70,7 @@ return table.freeze({
 	"tools/revision-files.verify.luau",
 	"tools/row-merge.verify.luau",
 	"tools/stall-state.verify.luau",
+	"tools/status-feed.verify.luau",
 	"tools/type-policy.verify.luau",
 	"tools/unit-reuse.lute.verify.luau",
 })

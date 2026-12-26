@@ -6,6 +6,10 @@ Stall.LSOF = "/usr/sbin/lsof"
 Stall.PS = "/bin/ps"
 
 export type Record = { suffix: string, bytes: string }
+export type Worker = { id: string, pid: number?, startedAt: number, lastProgressAt: number?, detail: string? }
+export type WatchPolicy = { quietSeconds: number, maxSeconds: number? }
+export type Finding = { id: string, pid: number?, reason: string, stalledSeconds: number, detail: string? }
+export type ReapResult = { reaped: { Finding }, kept: { string } }
 
 local BLOCKING_TYPES: { [string]: boolean } = { FIFO = true, PIPE = true }
 
@@ -44,6 +48,70 @@ function Stall.records(pid: number, run: (argv: { string }) -> string?): { Recor
 		{ suffix = ".lsof.txt", bytes = lsof },
 		{ suffix = ".state.txt", bytes = state .. Stall.summary(lsof) .. "\n" },
 	}
+end
+
+function Stall.detect(workers: { Worker }, now: number, policy: WatchPolicy, alive: ((number) -> boolean)?): { Finding }
+	assert(policy.quietSeconds >= 0, "expected a nonnegative quietSeconds")
+	assert(policy.maxSeconds == nil or policy.maxSeconds >= 0, "expected a nonnegative maxSeconds")
+	local findings: { Finding } = {}
+	for _, worker in workers do
+		local quiet = math.max(0, now - (worker.lastProgressAt or worker.startedAt))
+		local runtime = math.max(0, now - worker.startedAt)
+		if worker.pid ~= nil and alive ~= nil and not alive(worker.pid) then
+			table.insert(findings, {
+				id = worker.id,
+				pid = worker.pid,
+				reason = "dead",
+				stalledSeconds = quiet,
+				detail = worker.detail,
+			})
+		elseif policy.maxSeconds ~= nil and runtime >= policy.maxSeconds then
+			table.insert(findings, {
+				id = worker.id,
+				pid = worker.pid,
+				reason = "runtime-cap",
+				stalledSeconds = runtime,
+				detail = worker.detail,
+			})
+		elseif quiet >= policy.quietSeconds then
+			table.insert(findings, {
+				id = worker.id,
+				pid = worker.pid,
+				reason = "no-progress",
+				stalledSeconds = quiet,
+				detail = worker.detail,
+			})
+		end
+	end
+	table.sort(findings, function(left: Finding, right: Finding): boolean
+		if left.stalledSeconds ~= right.stalledSeconds then
+			return left.stalledSeconds > right.stalledSeconds
+		end
+		return left.id < right.id
+	end)
+	return findings
+end
+
+function Stall.reap(
+	workers: { Worker },
+	now: number,
+	policy: WatchPolicy,
+	alive: ((number) -> boolean)?,
+	cleanup: (Finding) -> ()
+): ReapResult
+	local findings = Stall.detect(workers, now, policy, alive)
+	local flagged: { [string]: boolean } = {}
+	for _, finding in findings do
+		flagged[finding.id] = true
+		cleanup(finding)
+	end
+	local kept: { string } = {}
+	for _, worker in workers do
+		if not flagged[worker.id] then
+			table.insert(kept, worker.id)
+		end
+	end
+	return { reaped = findings, kept = kept }
 end
 
 return Stall

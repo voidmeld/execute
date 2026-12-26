@@ -48,5 +48,28 @@ return function(suite: Verify.Harness)
 			test.expect(records[1].bytes):toBe("")
 			test.expect(records[2].bytes):toBe("open_fds=0 channels=0 []\n")
 		end)
+
+		test.it("detects dead, capped and quiet workers and reaps them through an injected cleanup callback", function()
+			local workers: { Stall.Worker } = {
+				{ id = "healthy", pid = 10, startedAt = 900, lastProgressAt = 980 },
+				{ id = "quiet", pid = 20, startedAt = 400, lastProgressAt = 600, detail = "waiting on shard" },
+				{ id = "dead", pid = 30, startedAt = 950, lastProgressAt = 960 },
+				{ id = "capped", pid = 40, startedAt = 100, lastProgressAt = 990 },
+			}
+			local live: { [number]: boolean } = { [10] = true, [20] = true, [40] = true }
+			local cleaned: { string } = {}
+			local result = Stall.reap(workers, 1000, { quietSeconds = 300, maxSeconds = 800 }, function(pid)
+				return live[pid] == true
+			end, function(finding)
+				table.insert(cleaned, finding.id .. ":" .. finding.reason)
+			end)
+			test.expect(result.kept):toEqual({ "healthy" })
+			test.expect(cleaned):toEqual({ "capped:runtime-cap", "quiet:no-progress", "dead:dead" })
+			test.expect(result.reaped[1].stalledSeconds):toBe(900)
+			test.expect(result.reaped[2].detail):toBe("waiting on shard")
+			test.expect(result.reaped[3].pid):toBe(30)
+			local badPolicy: Stall.WatchPolicy = { quietSeconds = -1 }
+			test.expect(pcall(Stall.detect, workers, 1000, badPolicy, nil)):toBe(false)
+		end)
 	end)
 end

@@ -4,6 +4,13 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.64.0
+
+- Gate `CheckPool` admission on host load and swap pressure via `HostLoad.parseSwap`, `HostLoad.swapProbe`, `HostLoad.overloaded` and `CheckPool.pressureGuard`.
+- Detect and reap dead, capped or quiet workers in `StallState`, and escalate overdue blockers in `OperatorProcess.escalate`.
+- Emit honest read-only status snapshots and generic JSON or chat-webhook event payloads with [StatusFeed](docs/api/modules.md#toolslibstatus-feedluau).
+- Updated Roblox ecosystem template pins to `facet` `v0.25.3`, `generate` `v0.20.0`, and `verify` `v0.25.0` (with `compose` `v0.11.0` and `play` `v0.44.0`) and repinned `execute`'s `verify` dependency to `v0.25.0`.
+
 ## 0.63.0
 
 - Lane hygiene now stops extending a candidate checkout path when trailing arguments exceed filesystem name limits.

@@ -210,5 +210,21 @@ return function(suite: Verify.Harness)
 			expect(pcall(Process.budget, "", now, budget())):toBe(false)
 			expect(pcall(Process.budget, "- 2026-01-02 10:00 other 9%, 5 h to reset", now, budget())):toBe(false)
 		end)
+
+		test.it("escalates blockers that stay open past the threshold and uses ownerAction when provided", function()
+			local blockers: { Process.Blocker } = {
+				{ id = "fresh", summary = "still within grace", since = 2000 },
+				{ id = "host-stall", summary = "slow launches", since = 0, ownerAction = "reboot host" },
+				{ id = "gate-stuck", summary = "queue idle", since = 100 },
+			}
+			local items = Process.escalate(blockers, 3600, 1800, "notify owner")
+			expect(#items):toBe(2)
+			expect(items[1].text):toBe("blocker overdue (1.0h): host-stall - slow launches")
+			expect(items[1].broken):toBe(true)
+			expect(items[1].move):toBe("reboot host")
+			expect(items[2].text):toBe("blocker overdue (58m): gate-stuck - queue idle")
+			expect(items[2].move):toBe("notify owner")
+			expect(pcall(Process.escalate, blockers, 3600, -1, "notify")):toBe(false)
+		end)
 	end)
 end

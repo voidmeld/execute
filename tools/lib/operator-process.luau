@@ -263,6 +263,8 @@ function Process.releaseShare(
 	return { share(count, total, target, "releases were user-visible on " .. day, move) }
 end
 
+export type Blocker = { id: string, summary: string, since: number, ownerAction: string? }
+
 function Process.ownerWaits(checklist: string): { Brief.Item }
 	local items: { Brief.Item } = {}
 	for line in checklist:gmatch("[^\r\n]+") do
@@ -273,6 +275,31 @@ function Process.ownerWaits(checklist: string): { Brief.Item }
 	end
 	if #items == 0 then
 		table.insert(items, { text = "nothing waits on the owner" })
+	end
+	return items
+end
+
+local function formatAge(seconds: number): string
+	if seconds < 3600 then
+		return ("%dm"):format(math.floor(seconds / 60))
+	end
+	return ("%.1fh"):format(seconds / 3600)
+end
+
+function Process.escalate(blockers: { Blocker }, now: number, afterSeconds: number, move: string): { Brief.Item }
+	assert(afterSeconds >= 0, "expected a nonnegative escalation age")
+	local items: { Brief.Item } = {}
+	for _, blocker in blockers do
+		local age = now - blocker.since
+		if age >= afterSeconds then
+			table.insert(items, {
+				text = ("blocker overdue (%s): %s - %s"):format(formatAge(age), blocker.id, blocker.summary),
+				broken = true,
+				move = blocker.ownerAction or move,
+				kind = "blocker overdue",
+				lane = blocker.id,
+			})
+		end
 	end
 	return items
 end

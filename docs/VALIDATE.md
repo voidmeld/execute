@@ -59,7 +59,8 @@ pull request. A changed specification must run through Verify.
 | Processes | [process trees](../tools/lib/lane-process.luau), [command results](../tools/lib/command-result.luau), [result check](../tools/check-command-results.luau) | [tree spec](../tools/lane-process.lute.verify.luau), [result spec](../tools/command-result.lute.verify.luau), [landing spec](../tools/landing-killed.lute.verify.luau) |
 | Antigravity harness | [harness](../tools/lib/antigravity-harness.luau), [helper](../tools/antigravity-helper.luau) | [harness spec](../tools/antigravity-harness.verify.luau) |
 | Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau), [branch age](../tools/lib/branch-age.luau) | [brief spec](../tools/operator-brief.verify.luau), [process spec](../tools/operator-process.verify.luau), [branch age spec](../tools/branch-age.verify.luau) |
-| Check scheduling and reuse | [check-pool](../tools/lib/check-pool.luau) | [check-pool spec](../tools/check-pool.lute.verify.luau) |
+| Check scheduling and reuse | [check-pool](../tools/lib/check-pool.luau), [host-load](../tools/lib/host-load.luau) | [check-pool spec](../tools/check-pool.lute.verify.luau), [host-load spec](../tools/host-load.verify.luau) |
+| Status feed | [status-feed](../tools/lib/status-feed.luau) | [status-feed spec](../tools/status-feed.verify.luau) |
 | Storage | [slots](../tools/lib/ops-slots.luau), [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau), [slot range spec](../tools/ops-slots.lute.verify.luau) |
 | Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
 | Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |

@@ -77,6 +77,7 @@ local tables: { { string } } = {
 	{ "RevisionFiles", "tools/lib/revision-files" },
 	{ "RowMerge", "tools/lib/row-merge" },
 	{ "StallState", "tools/lib/stall-state" },
+	{ "StatusFeed", "tools/lib/status-feed" },
 }
 local functions: { { string } } = {
 	{ "CheckResult", "tools/lib/check-result" },

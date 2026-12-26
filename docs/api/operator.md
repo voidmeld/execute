@@ -17,6 +17,7 @@
 - `mission(rows, runningLayers, target, move)`: lowest-ranked layer of latest scoreboard row vs. share of running lanes.
 - `releaseShare(releases, day, visible, target, move)`: user-visible share of day's releases vs. `target`.
 - `ownerWaits(checklist)`: open `- [ ]` lines from owner checklist (data only, no authority).
+- `escalate(blockers, now, afterSeconds, move)`: surfaces blockers open at least `afterSeconds` as broken items with an escalation action.
 - `recordEntry(bytes, release, entry, size)`, `entry(bytes, release)`, `entered(entry, release, seat)`: verifies established-user entry with nonempty recording.
 - `gate(files, gate)`: verifies a file matches the release gate pattern.
 - `lastRun(scoreboard)`, `judge(judge)`: counts visible releases since last judged build; surfaces move at `every`.
@@ -29,4 +30,8 @@
 
 ## Stall evidence
 
-`tools/lib/stall-state.luau`: `records(pid, run)` captures macOS `lsof` (`.lsof.txt`) and `ps` + FD/pipe/FIFO summary (`.state.txt`). See [stall check](../OPERATING.md#stall-check).
+`tools/lib/stall-state.luau`: `records(pid, run)` captures macOS `lsof` (`.lsof.txt`) and `ps` + FD/pipe/FIFO summary (`.state.txt`). `detect(workers, now, policy, alive?)` flags dead, runtime-capped and quiet workers; `reap` passes each finding to an injected cleanup callback. See [stall check](../OPERATING.md#stall-check).
+
+## Status feed
+
+`tools/lib/status-feed.luau`: `formatText` and `formatJson` emit read-only status snapshots covering acceptance, main-branch lag, host load and swap, stalls, blockers and owner waits. `payload` and `publish` push milestone or blocker events to injected JSON or chat webhooks.
