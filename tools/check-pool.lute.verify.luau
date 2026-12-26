@@ -272,4 +272,50 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end)
+
+	test.it(
+		"waits on admission pressure for heavy work, lets light work proceed and fails after maxWaitSeconds",
+		function()
+			fixture(function(pool)
+				local checks = 0
+				local clockNow = 100
+				pool.clock = function()
+					return clockNow
+				end
+				pool.waitForSlot = function(seconds: number)
+					clockNow += seconds
+				end
+				pool.admission = CheckPool.pressureGuard(function()
+					checks += 1
+					if checks < 3 then
+						return {
+							sample = { average = 36, cores = 12 },
+							swap = { totalMiB = 30720, usedMiB = 29696, freeMiB = 1024, ratio = 29696 / 30720 },
+						}
+					end
+					return {
+						sample = { average = 8, cores = 12 },
+						swap = { totalMiB = 30720, usedMiB = 10240, freeMiB = 20480, ratio = 1 / 3 },
+					}
+				end)
+				expect(CheckPool.withSlot(pool, false, function()
+					return "light-ok"
+				end)):toBe("light-ok")
+				expect(checks):toBe(0)
+				expect(CheckPool.withSlot(pool, true, function()
+					return "heavy-ok"
+				end)):toBe("heavy-ok")
+				expect(checks):toBe(3)
+				pool.maxWaitSeconds = 1
+				pool.admission = CheckPool.pressureGuard(function()
+					return { sample = { average = 48, cores = 12 } }
+				end, nil, true)
+				local ok, err = pcall(CheckPool.withSlot, pool, false, function()
+					return "blocked"
+				end)
+				expect(ok):toBe(false)
+				expect(string.find(tostring(err), "admission blocked", 1, true) ~= nil):toBe(true)
+			end)
+		end
+	)
 end

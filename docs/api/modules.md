@@ -153,7 +153,8 @@ Single verdict for `process.run` results (handles Lute signal/timeout quirks; en
 Use one directory and matching total and heavy limits across processes. Each process can set its own worker count.
 
 - `CheckPool.limits(options?) -> Limits` parses positive integer strings from `CheckPool.LimitOptions`. The defaults are `CheckPool.DEFAULT_TOTAL` (4) and `CheckPool.DEFAULT_HEAVY` (2). Set `defaultTotal` or `defaultHeavy` to override them. In `CheckPool.Limits`, `jobs` defaults to `total`, which caps both `jobs` and `heavy`.
-- `CheckPool.withSlot(pool, heavy, work)` returns the work result. Heavy work reserves a heavy slot before a total slot. Both release in reverse order even on error. Supply `directory` in `CheckPool.Pool` and optionally `limits`, `priority`, `shard`, `identity` and `waitForSlot`.
+- `CheckPool.pressureGuard(probe, limits?, gateLight?) -> Admission` returns a `CheckPool.Admission` guard using `HostLoad.overloaded`. Heavy work waits while host load or swap breaches limits; pass `gateLight = true` to gate light work too.
+- `CheckPool.withSlot(pool, heavy, work)` returns the work result. Heavy work reserves a heavy slot before a total slot. Both release in reverse order even on error. Supply `directory` in `CheckPool.Pool` and optionally `limits`, `priority`, `shard`, `identity`, `waitForSlot`, `admission`, `maxWaitSeconds` and `clock`.
 - `CheckPool.run(pool, phases, options?) -> Outcome` takes ordered groups of `CheckPool.Job` values with a unique `id`, a `run` function that raises on failure and an optional `heavy` flag. Put fast checks first. Each phase starts the first job with capacity and drains before the next phase. Set `failFast = false` in `CheckPool.RunOptions` to continue after failures. The optional `onFinish` receives a `CheckPool.Finished` event. Reporter errors propagate after active jobs drain. `CheckPool.Outcome` lists passing IDs, `CheckPool.Failure` records and durations in seconds excluding slot waits.
 - `CheckPool.reuse(targets, lookup, eligible?) -> Reuse` passes eligible names to a lookup returning a `CheckPool.PassPlan` such as `Runner.plan(cache, cwd, names)`. The returned `CheckPool.Reuse` keeps target order in `run` and `reused`. Call `record(outcome.passed)` to save only eligible pending passes.
 
@@ -169,9 +170,19 @@ Use one directory and matching total and heavy limits across processes. Each pro
 
 ### `tools/lib/host-load.luau`
 
-Types: `HostLoad.Sample`, `HostLoad.Probe`.
+Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe`, `HostLoad.Pressure`, `HostLoad.PressureLimits`.
 
+- `HostLoad.DEFAULT_MAX_LOAD_RATIO`, `HostLoad.DEFAULT_MAX_SWAP_RATIO`, `HostLoad.DEFAULT_MIN_FREE_SWAP_MIB`: Default admission pressure ceilings.
 - `HostLoad.probe(capture) -> Probe`, `HostLoad.system`, `HostLoad.high(sample) -> boolean`, `HostLoad.describe(sample) -> string`.
+- `HostLoad.parseSwap(output) -> Swap?`, `HostLoad.swapProbe(capture) -> SwapProbe`, `HostLoad.swapSystem`, `HostLoad.overloaded(pressure, limits?) -> string?`, `HostLoad.describeSwap(swap) -> string`.
+
+### `tools/lib/judge-gate.luau`
+
+[Pre-judge capture gate](operator.md#pre-judge-capture-gate). Types: `JudgeGate.Size`, `JudgeGate.Capture`, `JudgeGate.Packet`, `JudgeGate.Budget`, `JudgeGate.Contract`, `JudgeGate.Finding`, `JudgeGate.Result`.
+
+- `JudgeGate.packet(revision, captures, extraChecks?) -> Packet`: Builds a capture packet bound to one Git revision.
+- `JudgeGate.validate(packet, contract, exists) -> Result`: Checks revision match, files on disk, required views and clips, viewport dimensions, luminance, HUD overlap, clip frame rate, terminal camera snaps and extra checks.
+- `JudgeGate.format(result) -> string`: Formats `judge-gate: ready` or a sorted refusal list.
 
 ### `tools/lib/markdown-destination.luau`
 
@@ -421,11 +432,11 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 ### `tools/lib/operator-process.luau`
 
-[Operator process](operator.md#operator-process). Types: `Process.Entry`, `Process.Seat`, `Process.Gate`, `Process.Judge`, `Process.Stamp`, `Process.Budget`, `Process.Size`, `Process.Unlanded`, `Process.Layer`, `Process.Release`.
+[Operator process](operator.md#operator-process). Types: `Process.Entry`, `Process.Seat`, `Process.Gate`, `Process.Judge`, `Process.Stamp`, `Process.Budget`, `Process.Size`, `Process.Unlanded`, `Process.Layer`, `Process.Release`, `Process.Blocker`.
 
 - `Process.entry(bytes, release) -> Entry?`, `Process.recordEntry(bytes, release, entry, size) -> string`, `Process.entered(entry, release, seat) -> { Item }`, `Process.gate(files, gate) -> { Item }`, `Process.lastRun(scoreboard) -> (string?, string?)`, `Process.judge(judge) -> { Item }`.
 - `Process.simplify(size) -> { Item }`, `Process.budget(ledger, now, budget) -> { Item }`, `Process.finishFirst(unread, unlanded, now, maxAge, review, finish) -> { Item }`, `Process.requireFinished(blockers)`.
-- `Process.mission(rows, runningLayers, target, move) -> { Item }`, `Process.releaseShare(releases, day, visible, target, move) -> { Item }`, `Process.ownerWaits(checklist) -> { Item }`.
+- `Process.mission(rows, runningLayers, target, move) -> { Item }`, `Process.releaseShare(releases, day, visible, target, move) -> { Item }`, `Process.ownerWaits(checklist) -> { Item }`, `Process.escalate(blockers, now, afterSeconds, move) -> { Item }`.
 
 ### `tools/lib/branch-age.luau`
 
@@ -435,9 +446,19 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 ### `tools/lib/stall-state.luau`
 
-[Stall evidence](operator.md#stall-evidence). Type: `StallState.Record`.
+[Stall evidence](operator.md#stall-evidence). Types: `StallState.Record`, `StallState.Worker`, `StallState.WatchPolicy`, `StallState.Finding`, `StallState.ReapResult`.
 
 - `StallState.LSOF`, `StallState.PS`, `StallState.channelRows(lsof) -> { string }`, `StallState.summary(lsof) -> string`, `StallState.records(pid, run) -> { Record }`.
+- `StallState.detect(workers, now, policy, alive?) -> { Finding }`, `StallState.reap(workers, now, policy, alive?, cleanup) -> ReapResult`.
+
+### `tools/lib/status-feed.luau`
+
+[Status feed](operator.md#status-feed). Types: `StatusFeed.Acceptance`, `StatusFeed.Landing`, `StatusFeed.Snapshot`, `StatusFeed.Event`, `StatusFeed.Sink`, `StatusFeed.Delivery`.
+
+- `StatusFeed.formatText(snapshot, now?) -> string`: Renders a concise plain-text status report from acceptance, landing, host pressure, stalls, blockers and owner waits.
+- `StatusFeed.formatJson(snapshot) -> string`: Serializes a status snapshot as structured JSON for dashboards or panels.
+- `StatusFeed.payload(event, format?) -> string`: Encodes a milestone or blocker event as `"json"` or chat `"webhook"` JSON.
+- `StatusFeed.publish(event, urls, sink, format?) -> Delivery`: Delivers an encoded event through an injected sink without throwing on failed URLs.
 
 ## Packages
 

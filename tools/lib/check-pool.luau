@@ -1,6 +1,7 @@
 --!strict
 local fs = require("@std/fs")
 local task = require("@std/task")
+local HostLoad = require("./host-load")
 local Lock = require("./land-lock")
 local OpsSlots = require("./ops-slots")
 
@@ -10,6 +11,7 @@ CheckPool.DEFAULT_HEAVY = 2
 export type Limits = { total: number, heavy: number, jobs: number }
 export type LimitOptions =
 	{ total: string?, heavy: string?, jobs: string?, defaultTotal: number?, defaultHeavy: number? }
+export type Admission = (heavy: boolean) -> string?
 export type Pool = {
 	directory: string,
 	limits: Limits?,
@@ -17,6 +19,9 @@ export type Pool = {
 	shard: string?,
 	identity: Lock.Identity?,
 	waitForSlot: ((number) -> ())?,
+	admission: Admission?,
+	maxWaitSeconds: number?,
+	clock: (() -> number)?,
 }
 export type Job = { id: string, heavy: boolean?, run: () -> () }
 export type Failure = { id: string, detail: string, seconds: number }
@@ -36,8 +41,46 @@ function CheckPool.limits(options: LimitOptions?): Limits
 	}
 end
 
+function CheckPool.pressureGuard(
+	probe: () -> HostLoad.Pressure,
+	limits: HostLoad.PressureLimits?,
+	gateLight: boolean?
+): Admission
+	return function(heavy: boolean): string?
+		if not heavy and gateLight ~= true then
+			return nil
+		end
+		return HostLoad.overloaded(probe(), limits)
+	end
+end
+
+local function waitForAdmission(pool: Pool, heavy: boolean)
+	local admission = pool.admission
+	if not admission then
+		return
+	end
+	local now = pool.clock or os.clock
+	local started = now()
+	while true do
+		local reason = admission(heavy)
+		if not reason then
+			return
+		end
+		local waited = math.max(0, now() - started)
+		if pool.maxWaitSeconds ~= nil and waited >= pool.maxWaitSeconds then
+			error(("check-pool admission blocked after %.0fs: %s"):format(waited, reason), 0)
+		end
+		if pool.waitForSlot then
+			pool.waitForSlot(0.5)
+		else
+			task.wait(0.5)
+		end
+	end
+end
+
 function CheckPool.withSlot<T>(pool: Pool, heavy: boolean, work: () -> T): T
 	local limits = pool.limits or CheckPool.limits()
+	waitForAdmission(pool, heavy)
 	while not fs.exists(pool.directory) do
 		local made, err = pcall(function()
 			fs.createDirectory(pool.directory, { makeParents = true })
