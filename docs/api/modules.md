@@ -411,7 +411,7 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 [Rojo endpoint](roblox.md#rojo-endpoint).
 
-- `RojoEndpoint.macEditPlace(placeId, universeId) -> ({ string }?, string?)`
+- `RojoEndpoint.macEditPlace(placeId, universeId) -> ({ string }?, string?)`, `RojoEndpoint.studioPlace(command) -> (string?, string?)`
 - `RojoEndpoint.CONFIRMATION`, `RojoEndpoint.project(value) -> (Project?, string?)`, `RojoEndpoint.pin(settings, project, now) -> object`, `RojoEndpoint.pinFile(settingsPath, projectPath, io) -> (boolean, string?)`.
 
 ## Operator

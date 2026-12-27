@@ -26,6 +26,27 @@ function RojoEndpoint.macEditPlace(placeId: string, universeId: string): ({ stri
 	}, nil
 end
 
+function RojoEndpoint.studioPlace(command: string): (string?, string?)
+	local executable, arguments = command:match("^%s*(.-)%s+(%-.*)$")
+	local name = (executable or ""):match("[^/\\]+$")
+	if arguments == nil or (name ~= "RobloxStudio" and name ~= "RobloxStudioBeta.exe") then
+		return nil, nil
+	end
+	local padded = " " .. arguments .. " "
+	local found: { [string]: string } = {}
+	local link = padded:match('%s%-protocolString[%s=]+"?roblox%-studio:([^%s"]+)')
+	for field in (link or ""):gmatch("[^+]+") do
+		local key, value = field:match("^(%w+):([1-9]%d*)$")
+		if key and value then
+			found[key] = value
+		end
+	end
+	local function flag(key: string): string?
+		return padded:match("%s%-%-?" .. key .. "[%s=]+([1-9]%d*)%s")
+	end
+	return found.placeId or flag("placeId"), found.universeId or flag("universeId")
+end
+
 local function positiveInteger(value: unknown, limit: number): number?
 	if type(value) ~= "number" or value ~= math.floor(value) or value < 1 or value > limit then
 		return nil

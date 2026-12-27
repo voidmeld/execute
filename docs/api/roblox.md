@@ -31,6 +31,7 @@ It returns no command and `place_id_invalid` or `universe_id_invalid` for malfor
 Run the returned argument list through your host after pinning the endpoint.
 It uses `/usr/bin/open` with the Studio EditPlace URL so Studio loads the Rojo plugin.
 Verify the opened place, universe and Rojo connection before editing. A successful handoff alone does not prove sync.
+`RojoEndpoint.studioPlace(command)` reads `placeId` and `universeId` back from a Studio process command line, whether it carries this URL in `-protocolString` or plain `--placeId` flags. It returns `nil` for other programs.
 
 ## Place publication evidence
 
