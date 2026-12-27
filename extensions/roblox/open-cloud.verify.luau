@@ -259,6 +259,44 @@ return function(suite: Verify.Harness)
 			expect(OpenCloud.destinationVisibility(universe(PRIVATE, "PRIVATE"), ambiguous, PRIVATE)):toBeNil()
 		end)
 
+		it("retries a transient place readback and stops at a settled refusal", function()
+			local function check(statuses: { number }, wantOk: boolean, waits: { number }, reason: string?)
+				local calls = 0
+				local slept: { number } = {}
+				local ok, value = pcall(OpenCloud.readPlace, {
+					apiKey = "key",
+					request = function(url: string, metadata: OpenCloud.Metadata): OpenCloud.Response
+						calls += 1
+						expect(url):toBe("https://apis.roblox.com/cloud/v2/universes/1001/places/3003")
+						expect(metadata.method):toBe("GET")
+						expect(metadata.timeout):toBe(30)
+						local status = statuses[calls]
+						if status == 0 then
+							error("request timed out", 0)
+						end
+						return { ok = status == 200, status = status, body = '{"root":true}', headers = {} }
+					end,
+					now = function()
+						return NOW
+					end,
+					sleep = function(seconds: number)
+						table.insert(slept, seconds)
+					end,
+				}, PRIVATE, PLACE)
+				expect(ok):toBe(wantOk)
+				expect(calls):toBe(#statuses)
+				expect(slept):toEqual(waits)
+				if reason then
+					expect(value):toBe(reason)
+				end
+			end
+			check({ 200 }, true, {})
+			check({ 0, 503, 200 }, true, { 2, 5 })
+			check({ 429, 429, 429 }, false, { 2, 5 }, "place readback HTTP 429")
+			check({ 0, 0, 0 }, false, { 2, 5 }, "request timed out")
+			check({ 403 }, false, {}, "place readback HTTP 403")
+		end)
+
 		it("requires exactly the write place scope for the target universe from an active operator key", function()
 			local key = placeKey({ PRIVATE })
 			expect(OpenCloud.placeScope(key, policy, PRIVATE, NOW)):toBe(true)

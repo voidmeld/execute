@@ -1,5 +1,6 @@
 --!strict
 local json = require("@std/json")
+local Evidence = require("./place-evidence")
 
 local OpenCloud = {}
 
@@ -10,6 +11,8 @@ OpenCloud.PROOF_SOURCE = "api_key_introspection"
 
 local PUBLISH_ATTEMPTS = 3
 local PUBLISH_BACKOFF_SECONDS = { 5, 15 }
+local PLACE_READ_SECONDS = 30
+local PLACE_READ_BACKOFF_SECONDS = { 2, 5 }
 local FAILURE_BODY_BYTES = 500
 local GLOBAL_SCOPE = "global"
 local ENTRY_PAGE_SIZE = 256
@@ -499,6 +502,28 @@ function OpenCloud.publish(
 		}, 0)
 	end
 	return tostring(version), destination, { status = response.status, versionNumber = version }
+end
+
+function OpenCloud.readPlace(deps: Deps, universeId: string, placeId: string): { [string]: unknown }
+	local metadata: Metadata = {
+		method = "GET",
+		headers = { ["x-api-key"] = deps.apiKey, Accept = "application/json" },
+		timeout = PLACE_READ_SECONDS,
+	}
+	local attempt = 1
+	while true do
+		local answered, response = pcall(deps.request, Evidence.url(universeId, placeId), metadata)
+		if answered and response.ok and response.status == 200 then
+			return assert(OpenCloud.decode(response), "place readback malformed")
+		end
+		local transient = not answered or response.status == 429 or response.status >= 500
+		local delay = PLACE_READ_BACKOFF_SECONDS[attempt]
+		if delay == nil or not transient then
+			error(if answered then ("place readback HTTP %d"):format(response.status) else tostring(response), 0)
+		end
+		deps.sleep(delay)
+		attempt += 1
+	end
 end
 
 type Requirement = {

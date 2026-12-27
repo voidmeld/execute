@@ -236,6 +236,22 @@ return function(suite: Verify.Harness)
 			end)
 		end)
 
+		it("keeps the runner's reason when a captured stage times out or cannot start", function()
+			Temporary.run(Temporary.root(), "promotion-reason", function(root)
+				for code, expected in { [124] = "warn\nrunner reason", [127] = "warn\nrunner reason", [1] = "warn\n" } do
+					local stage = supervision(root)
+					stage.run = function(command: { string }, options: process.ProcessRunOptions): Promotion.Result
+						process.run(command, options)
+						return { exitcode = code, stdout = "", stderr = "runner reason", ok = false }
+					end
+					local result = Promotion.supervise({ "/bin/sh", "-c", "echo warn >&2" }, stage)
+					expect(result.exitcode):toBe(code)
+					expect(result.stderr):toBe(expected)
+				end
+				return true
+			end)
+		end)
+
 		it("returns when the stage ends, even while a child that left its tree holds the output open", function()
 			Temporary.run(Temporary.root(), "promotion-pipe", function(root)
 				local stage = supervision(root)
