@@ -9,7 +9,7 @@ An entry that starts with **Breaking:** needs action from an existing adopter; [
 - Added `RojoEndpoint.studioPlace(command)` to extract `placeId` and `universeId` from both macOS `-protocolString roblox-studio:...` launches and plain `--placeId` CLI flags.
 - Added transient 429/5xx/error retries with 30s timeout to `OpenCloud.readPlace`, and preserved the original stage timeout reason in `Promotion.supervise` when a timed-out stage also fails capture.
 - Added host hygiene helpers: `StallState.reapOrphans` to safely reap aged orphaned helper daemons (`PPID=1`), `HostLoad.footprintSystem` / `bloatSystem` / `describeBloat` to detect bloated idle processes, and optional `bloated` / `orphans` snapshot fields in `StatusFeed`.
-- Repinned `execute`'s `verify` dependency to `v0.25.1` and updated Roblox ecosystem template pins to `play` `v0.45.0` and `verify` `v0.25.1` (with `compose` `v0.11.0`, `facet` `v0.26.0`, and `generate` `v0.20.0`).
+- Repinned `execute`'s `verify` dependency to `v0.25.2` and updated Roblox ecosystem template pins to `play` `v0.45.0` and `verify` `v0.25.2` (with `compose` `v0.11.0`, `facet` `v0.26.0`, and `generate` `v0.20.0`).
 
 ## 0.64.1
 
