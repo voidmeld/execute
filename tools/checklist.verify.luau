@@ -36,6 +36,28 @@ return function(suite: Verify.Harness)
 	local function row(id: string, scenario: string, status: string): string
 		return ("| %s | Walk | 3 steps | %s | %s |\n"):format(id, scenario, status)
 	end
+	test.it("keeps escaped pipes in their cells when counting failures and missing scenarios", function()
+		local ledger = header
+			.. table.concat({
+				[[| P-01 | A \| B | left \|| walk | fail: expected A \| pass |]],
+				[[| P-02 | Turn | angle | new: left \| right | partial |]],
+				[[| P-03 | Stop | time || fail: early \| late |]],
+			}, "\n")
+		local rows = Checklist.rows(ledger, "P%-%d+")
+		test.expect(rows[1].status):toBe("fail")
+		test.expect(rows[1].scenario):toBe("walk")
+		test.expect(rows[2].scenario):toBe([[new: left \| right]])
+		test.expect(rows[3].scenario):toBe("")
+		local expected = { rows = 3, counts = { fail = 2, partial = 1 }, unscripted = 2 }
+		test.expect(Checklist.tally(rows)):toEqual(expected)
+		test.expect(Checklist.tally(Checklist.ledger(ledger))):toEqual(expected)
+	end)
+	test.it("splits on a pipe only after an even number of backslashes", function()
+		local rows = Checklist.rows([[| P-01 | left\\\|right\\| pass \| failed |]], "P%-%d+")
+		test.expect(rows[1].scenario):toBe([[left\\\|right\\]])
+		test.expect(rows[1].status):toBe("pass")
+		test.expect(rows[1].mixed):toBe(true)
+	end)
 	test.it("reserves acceptance passes for a named live scenario with both captures", function()
 		local rows =
 			Checklist.ledger(header .. row("P-01", "walk", proof) .. row("P-02", "new: jump", "source-pass: unit"))
@@ -70,6 +92,7 @@ return function(suite: Verify.Harness)
 				valid,
 				header .. valid .. valid,
 				header .. valid .. "| P-02 | fail |",
+				header .. [[| P-02 | Walk | 3 steps | walk | fail | extra \|]],
 				header .. valid .. row("bad", "", "fail"),
 			}
 		do
