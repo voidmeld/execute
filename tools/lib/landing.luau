@@ -13,6 +13,7 @@ local Slots = require("./ops-slots")
 local fs = require("@std/fs")
 local io = require("@std/io")
 local json = require("@std/json")
+local task = require("@std/task")
 local Command = require("./command-result")
 local Land = {}
 export type Entry = Batch.Entry
@@ -34,7 +35,8 @@ export type Policy = {
 	checkName: string?,
 	precheck: {
 		pool: Slots.Pool,
-		identity: ((argv: { string }) -> string?)?,
+		identity: ((argv: { string }, base: string?) -> string?)?,
+		parallel: ((argv: { string }) -> boolean)?,
 		commands: (config: Config, name: string, paths: { string }, base: string) -> { { string } },
 	}?,
 	groups: {
@@ -217,9 +219,46 @@ local function screen(
 )
 	local precheck = assert(policy.precheck)
 	local paths = changed(run, base, tip, config.worktree)
-	for _, command in precheck.commands(config, name, paths, base) do
-		local identity = if precheck.identity then precheck.identity(command) else nil
+	local commands = precheck.commands(config, name, paths, base)
+	local isParallel = precheck.parallel
+	local function runOne(command: { string })
+		local identity = if precheck.identity then precheck.identity(command, base) else nil
 		step(host, peers, progress, "precheck " .. name, command, config.worktree, alone, policy.cache, identity)
+	end
+	local index = 1
+	while index <= #commands do
+		if isParallel and isParallel(commands[index]) then
+			local finish = index
+			while finish < #commands and isParallel(commands[finish + 1]) do
+				finish += 1
+			end
+			if finish == index then
+				runOne(commands[index])
+			else
+				local remaining = finish - index + 1
+				local failed: string? = nil
+				for pos = index, finish do
+					local command = commands[pos]
+					task.spawn(function()
+						local ok, problem = pcall(runOne, command)
+						if not ok and failed == nil then
+							failed = tostring(problem)
+						end
+						remaining -= 1
+					end)
+				end
+				while remaining > 0 do
+					task.wait(0.01)
+				end
+				if failed ~= nil then
+					error(failed, 0)
+				end
+			end
+			index = finish + 1
+		else
+			runOne(commands[index])
+			index += 1
+		end
 	end
 	assert(clean(run, config) == tip, "precheck changed the lane commit: " .. name)
 end

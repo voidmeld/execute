@@ -135,4 +135,49 @@ return function(suite: Verify.Harness)
 			expect(reason):toBe("working_path_invalid:" .. path)
 		end
 	end)
+
+	test.it("verifies tracked blobs via batch-check tree identity and hashes only dynamic or extra paths", function()
+		local tree = string.rep("b", 40)
+		local calls: { { string } } = {}
+		local batchInputs: { string } = {}
+		local source = host(nil)
+		source.fallback = function(path)
+			return if path == "generated.rbxl" then "abc" else nil
+		end
+		source.batch = function(argv, input)
+			table.insert(calls, argv)
+			table.insert(batchInputs, input)
+			if table.find(argv, "--batch-check") then
+				return sha
+					.. " commit 1\0"
+					.. tree
+					.. " tree 1\0"
+					.. sha
+					.. ":generated.rbxl missing\0"
+					.. sha
+					.. " blob 3\0"
+					.. sha
+					.. " blob 3\0",
+					nil
+			end
+			return header .. sha .. ":generated.rbxl missing\0" .. blob, nil
+		end
+		local expected: GitBatch.Contents = {
+			["tracked.luau"] = "ignored-since-tree-matches",
+			["lfs.png"] = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+			["generated.rbxl"] = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+		}
+		expect(GitBatch.verifyTree(source, sha, tree, expected, { "lfs.png" }) == nil):toBe(true)
+		expect(#calls):toBe(2)
+		expect(calls[1]):toEqual({ "/tools/git", "--no-replace-objects", "cat-file", "--batch-check", "-Z" })
+		expect(batchInputs[2]):toBe(sha .. "^{commit}\0" .. sha .. ":generated.rbxl\0" .. sha .. ":lfs.png\0")
+
+		local treeDrift = host(sha .. " commit 1\0" .. string.rep("c", 40) .. " tree 1\0" .. sha .. " blob 3\0")
+		expect(GitBatch.verifyTree(treeDrift, sha, tree, { ["a.luau"] = "x" })):toBe("candidate_checkout_changed")
+
+		local notBlob = host(sha .. " commit 1\0" .. tree .. " tree 1\0" .. tree .. " tree 0\0")
+		expect(GitBatch.verifyTree(notBlob, sha, tree, { ["dir"] = "x" })):toBe("candidate_file_not_blob:dir")
+
+		expect(GitBatch.verifyTree(source, sha, "bad", { ["a.luau"] = "x" })):toBe("candidate_tree_invalid")
+	end)
 end

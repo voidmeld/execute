@@ -144,4 +144,84 @@ function GitBatch.problem(host: Host, commit: string, expected: Contents): strin
 	return nil
 end
 
+function GitBatch.verifyTree(
+	host: Host,
+	commit: string,
+	expectedTree: string,
+	expected: Contents,
+	extraPaths: { string }?
+): string?
+	if (#commit ~= 40 and #commit ~= 64) or not commit:match("^%x+$") then
+		return "candidate_commit_invalid"
+	end
+	if (#expectedTree ~= 40 and #expectedTree ~= 64) or not expectedTree:match("^%x+$") then
+		return "candidate_tree_invalid"
+	end
+	local paths: { string } = {}
+	for path in expected do
+		if invalidPath(path) then
+			return "candidate_path_invalid:" .. path
+		end
+		table.insert(paths, path)
+	end
+	table.sort(paths)
+	local extraSet: { [string]: boolean } = {}
+	for _, path in extraPaths or {} do
+		if invalidPath(path) then
+			return "candidate_path_invalid:" .. path
+		end
+		extraSet[path] = true
+	end
+	local requests: { string } = { commit .. "^{commit}", commit .. "^{tree}" }
+	for _, path in paths do
+		table.insert(requests, commit .. ":" .. path)
+	end
+	local output, problem = host.batch(
+		{ host.git, "--no-replace-objects", "cat-file", "--batch-check", "-Z" },
+		table.concat(requests, "\0") .. "\0"
+	)
+	if not output then
+		return "candidate_batch_failed:" .. (problem or commit)
+	end
+	if output:sub(-1) ~= "\0" then
+		return "candidate_batch_invalid"
+	end
+	local records = string.split(output:sub(1, -2), "\0")
+	if #records ~= #requests then
+		return "candidate_batch_invalid"
+	end
+	if not records[1]:lower():match("^" .. commit:lower() .. " commit %d+$") then
+		return "candidate_commit_missing:" .. commit
+	end
+	if not records[2]:lower():match("^" .. expectedTree:lower() .. " tree %d+$") then
+		return "candidate_checkout_changed"
+	end
+	local dynamicExpected: Contents = {}
+	local dynamicCount = 0
+	for index, path in paths do
+		local line = records[index + 2]
+		local missingPrefix = commit .. ":" .. path .. " missing"
+		if line == missingPrefix then
+			dynamicExpected[path] = expected[path]
+			dynamicCount += 1
+		else
+			local oid, kind = line:match("^(%x+) (%a+) %d+$")
+			if not oid or (#oid ~= 40 and #oid ~= 64) then
+				return "candidate_batch_invalid"
+			end
+			if kind ~= "blob" then
+				return "candidate_file_not_blob:" .. path
+			end
+			if extraSet[path] then
+				dynamicExpected[path] = expected[path]
+				dynamicCount += 1
+			end
+		end
+	end
+	if dynamicCount > 0 then
+		return GitBatch.problem(host, commit, dynamicExpected)
+	end
+	return nil
+end
+
 return table.freeze(GitBatch)

@@ -15,6 +15,8 @@ export type DefinitionsHost = {
 	read read: (string) -> string,
 	read sha256: (string) -> string,
 	read fetch: (url: string, path: string) -> boolean,
+	read fallback: (() -> string?)?,
+	read write: ((path: string, bytes: string) -> ())?,
 }
 export type Disk = {
 	read exists: (string) -> boolean,
@@ -306,6 +308,19 @@ end
 local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
 	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
 		return lock.path, nil
+	end
+	if host.fallback ~= nil then
+		local cached = host.fallback()
+		if cached ~= nil and cached ~= "" and host.exists(cached) then
+			local bytes = host.read(cached)
+			if host.sha256(bytes) == lock.sha256 then
+				if host.write ~= nil then
+					host.write(lock.path, bytes)
+					return lock.path, nil
+				end
+				return cached, nil
+			end
+		end
 	end
 	if not host.fetch(lock.url, lock.path) or not host.exists(lock.path) then
 		return nil, "could not fetch " .. lock.url .. " to " .. lock.path

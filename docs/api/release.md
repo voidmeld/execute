@@ -79,6 +79,7 @@ For Lute, redirect through private temporary files with positional arguments and
 - `GitBatch.read(host, commit, paths)` returns raw bytes by repository-relative path or nil and a reason. It checks the full commit ID in the same request. Empty lists skip Git.
 - `GitBatch.digests(host, commit, paths)` returns lowercase SHA-256 by path in the same form. Both maps use `GitBatch.Contents`.
 - `GitBatch.problem(host, commit, expected)` verifies all expected paths in sorted order. It returns nil on success or a reason such as `candidate_file_missing:<path>` or `candidate_file_changed:<path>`.
+- `GitBatch.verifyTree(host, commit, expectedTree, expected, extraPaths?)` verifies `commit^{commit}`, `commit^{tree}`, and tracked blob entries in one `cat-file --batch-check -Z` call, then hashes only untracked fallback and `extraPaths` entries via `GitBatch.problem`.
 
 Use optional `resolve(bytes)` for tracked LFS pointers. Restrict optional `fallback(path)` to known generated inputs in the frozen root. Only missing paths use it. A failed or malformed batch stops verification. Keep checkout and target checks in place.
 
