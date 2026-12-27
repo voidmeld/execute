@@ -88,7 +88,7 @@ return function(suite: Verify.Harness)
 		local disk: { [string]: string } = {}
 		local fetched = 0
 		local served: string? = "good"
-		local host = {
+		local host: Policy.DefinitionsHost = {
 			exists = function(path: string): boolean
 				return disk[path] ~= nil
 			end,
@@ -118,6 +118,29 @@ return function(suite: Verify.Harness)
 		served = nil
 		local _, offline = Policy.definitions(lock, host)
 		expect(offline):toBe("could not fetch https://example.test/types.d.luau to types.d.luau")
+		disk["primary/types.d.luau"] = "good"
+		local fallbackHost: Policy.DefinitionsHost = {
+			exists = host.exists,
+			read = host.read,
+			sha256 = host.sha256,
+			fetch = host.fetch,
+			fallback = function(): string?
+				return "primary/types.d.luau"
+			end,
+			write = function(path: string, bytes: string)
+				disk[path] = bytes
+			end,
+		}
+		local reused, reuseProblem = Policy.definitions(lock, fallbackHost)
+		expect(reused):toBe("types.d.luau")
+		expect(reuseProblem):toBe(nil)
+		expect(disk["types.d.luau"]):toBe("good")
+		expect(fetched):toBe(3)
+		disk["types.d.luau"] = nil
+		disk["primary/types.d.luau"] = "stale"
+		local _, badFallback = Policy.definitions(lock, fallbackHost)
+		expect(badFallback):toBe("could not fetch https://example.test/types.d.luau to types.d.luau")
+		expect(fetched):toBe(4)
 	end)
 	test.it("reports a package the lock resolves at two revisions", function()
 		local lock = [[

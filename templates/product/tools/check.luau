@@ -71,14 +71,57 @@ end
 
 local function analyzeRuntime(runtime: { string })
 	local loadLock: (string) -> Policy.DefinitionsLock = require
-	local types, problem = Policy.definitions(loadLock("./roblox-types.lock"), {
+	local lock = loadLock("./roblox-types.lock")
+	local userCache = tostring(process.homedir()) .. "/" .. lock.path
+	local types, problem = Policy.definitions(lock, {
 		exists = fs.exists,
 		read = fs.readFileToString,
 		sha256 = Files.sha256,
+		fallback = function(): string?
+			local common = execute({ "git", "rev-parse", "--path-format=absolute", "--git-common-dir" })
+			local repo = if Command.passed(common) then common.stdout:match("^(.+)/%.git%s*$") else nil
+			if repo then
+				local primary = repo .. "/" .. lock.path
+				if fs.exists(primary) then
+					return primary
+				end
+			end
+			return if fs.exists(userCache) then userCache else nil
+		end,
+		write = function(path: string, bytes: string)
+			local parent = path:match("^(.+)/[^/]+$")
+			if parent then
+				fs.createDirectory(parent, { makeParents = true })
+			end
+			Files.writeFile(path, bytes)
+		end,
 		fetch = function(url: string, path: string): boolean
-			return Command.passed(
-				execute({ "curl", "--fail", "--location", "--silent", "--create-dirs", "--output", path, url })
-			)
+			local ok = Command.passed(execute({
+				"curl",
+				"--fail",
+				"--location",
+				"--silent",
+				"--retry",
+				"3",
+				"--retry-delay",
+				"1",
+				"--create-dirs",
+				"--output",
+				path,
+				url,
+			}))
+			if ok and not fs.exists(userCache) then
+				local parent = userCache:match("^(.+)/[^/]+$")
+				if parent then
+					pcall(function()
+						fs.createDirectory(parent, { makeParents = true })
+					end)
+				end
+				pcall(function()
+					Files.writeFile(userCache, fs.readFileToString(path))
+				end)
+			end
+			return ok
 		end,
 	})
 	assert(types, problem)

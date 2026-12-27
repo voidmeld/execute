@@ -4,6 +4,13 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.65.1
+
+- Passed the trunk merge-base commit `base` as an optional second argument to `Landing.Policy.precheck.identity(argv, base)` and added optional `Landing.Policy.precheck.parallel(argv)` so read-only prechecks cache across worktrees and run concurrently between serial barriers.
+- Added `GitBatch.verifyTree(host, commit, expectedTree, expected, extraPaths?)` to verify tracked blobs via one `cat-file --batch-check -Z` tree check while full-hashing only untracked fallback and `extraPaths` entries.
+- Added optional local `fallback` and `write` hooks to `product-lint.definitions` and wired the product `check.luau` template to reuse verified Roblox type definitions from the primary `git-common-dir` or `$HOME/.lute/roblox/` and retry transient `curl` fetches.
+- Repinned `execute`'s `verify` dependency and Roblox ecosystem template pin to `verify` `v0.25.4`.
+
 ## 0.65.0
 
 - Added `RojoEndpoint.studioPlace(command)` to extract `placeId` and `universeId` from both macOS `-protocolString roblox-studio:...` launches and plain `--placeId` CLI flags.

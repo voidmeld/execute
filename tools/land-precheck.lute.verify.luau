@@ -407,4 +407,179 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end)
+	test.it("passes the trunk base to precheck.identity so base-relative checks reuse passes across runs", function()
+		Temporary.run(Temporary.root(), "precheck-identity-base", function(home)
+			local repo, origin = home .. "/repo", home .. "/origin.git"
+			git(home, "init", "-q", "--bare", "-b", "main", origin)
+			git(home, "clone", "-q", origin, repo)
+			git(repo, "config", "user.name", "Fixture")
+			git(repo, "config", "user.email", "fixture@example.invalid")
+			git(repo, "commit", "--allow-empty", "-qm", "base")
+			git(repo, "push", "-q", "origin", "HEAD:main")
+			local firstBase = git(repo, "rev-parse", "HEAD")
+			local tree = home .. "/lane"
+			git(repo, "worktree", "add", "-qb", "work/lane", tree)
+			fs.writeStringToFile(tree .. "/item", "v1")
+			git(tree, "add", ".")
+			git(tree, "commit", "-qm", "change")
+			local cache = Runner.host(home .. "/passes", "fixture-runtime", process.run, false)
+			local seenBases: { string } = {}
+			local runs = 0
+			local policy: Landing.Policy = {
+				cache = cache,
+				precheck = {
+					pool = {
+						directory = home .. "/slots",
+						limit = 1,
+						identity = function()
+							return "fixture"
+						end,
+					},
+					commands = function()
+						return { { "base-check" } }
+					end,
+					identity = function(argv: { string }, base: string?): string?
+						assert(base ~= nil and #base == 40, "expected trunk base")
+						table.insert(seenBases, base)
+						return argv[1] .. "@" .. base
+					end,
+				},
+				config = function()
+					return {
+						repo = repo,
+						worktree = tree,
+						branch = "work/lane",
+						main = "main",
+						remote = "origin",
+						setup = { "true" },
+						check = { "true" },
+						release = { "git", "merge", "--ff-only" },
+					}
+				end,
+				commands = function(): Peers.Commands
+					return {
+						run = function(argv: { string }, cwd: string)
+							if argv[1] == "base-check" then
+								runs += 1
+								return { exitcode = 0, stdout = "", stderr = "" }
+							end
+							return process.run(argv, { cwd = cwd })
+						end,
+						releaseRunning = function()
+							return false
+						end,
+						waitForPoll = function() end,
+					}
+				end,
+				peers = function(): Peers.Source
+					return {
+						processes = function()
+							return {}
+						end,
+						pause = function()
+							return nil
+						end,
+					}
+				end,
+				lock = function()
+					return home .. "/lock"
+				end,
+				queue = function()
+					return home .. "/queue"
+				end,
+			}
+			local ok1 = Landing.command(policy, home, { "land", "enqueue", "lane" })
+			local ok2 = Landing.command(policy, home, { "land", "enqueue", "lane" })
+			test.expect(ok1):toBe(true)
+			test.expect(ok2):toBe(true)
+			test.expect(runs):toBe(1)
+			test.expect(seenBases):toEqual({ firstBase, firstBase })
+			return true
+		end)
+	end)
+
+	test.it("runs consecutive parallel precheck commands concurrently across serial barriers", function()
+		Temporary.run(Temporary.root(), "precheck-parallel", function(home)
+			local repo, tree = home .. "/repo", home .. "/lane"
+			git(home, "init", "-q", "--bare", "-b", "main", home .. "/origin")
+			git(home, "clone", "-q", home .. "/origin", repo)
+			git(repo, "config", "user.name", "Fixture")
+			git(repo, "config", "user.email", "fixture@example.invalid")
+			git(repo, "commit", "--allow-empty", "-qm", "base")
+			git(repo, "push", "-q", "origin", "HEAD:main")
+			git(repo, "worktree", "add", "-qb", "work/lane", tree)
+			fs.writeStringToFile(tree .. "/story", "edit")
+			git(tree, "add", ".")
+			git(tree, "commit", "-qm", "story")
+			local events: { string } = {}
+			local active, maxActive = 0, 0
+			local policy: Landing.Policy = {
+				precheck = {
+					pool = { directory = home .. "/slots", limit = 1 },
+					commands = function()
+						return { { "barrier-setup" }, { "read-a" }, { "read-b" }, { "barrier-end" } }
+					end,
+					parallel = function(argv: { string }): boolean
+						return argv[1]:sub(1, 5) == "read-"
+					end,
+				},
+				config = function()
+					return {
+						repo = repo,
+						worktree = tree,
+						branch = "work/lane",
+						main = "main",
+						remote = "origin",
+						setup = { "true" },
+						check = { "true" },
+						release = { "git", "merge", "--ff-only" },
+					}
+				end,
+				commands = function(): Peers.Commands
+					return {
+						run = function(argv: { string }, cwd: string)
+							if argv[1]:sub(1, 8) == "barrier-" or argv[1]:sub(1, 5) == "read-" then
+								table.insert(events, "start:" .. argv[1])
+								active += 1
+								maxActive = math.max(maxActive, active)
+								task.wait(0.05)
+								active -= 1
+								table.insert(events, "end:" .. argv[1])
+								return { exitcode = 0, stdout = "", stderr = "" }
+							end
+							return process.run(argv, { cwd = cwd })
+						end,
+						releaseRunning = function()
+							return false
+						end,
+						waitForPoll = function() end,
+					}
+				end,
+				peers = function(): Peers.Source
+					return {
+						processes = function()
+							return {}
+						end,
+						pause = function()
+							return nil
+						end,
+					}
+				end,
+				lock = function()
+					return home .. "/lock"
+				end,
+				queue = function()
+					return home .. "/queue"
+				end,
+			}
+			local ok, message = Landing.command(policy, home, { "land", "enqueue", "lane" })
+			assert(ok, message)
+			test.expect(maxActive):toBe(2)
+			test.expect(events[1]):toBe("start:barrier-setup")
+			test.expect(events[2]):toBe("end:barrier-setup")
+			test.expect(events[#events - 1]):toBe("start:barrier-end")
+			test.expect(events[#events]):toBe("end:barrier-end")
+			return true
+		end)
+	end)
 end

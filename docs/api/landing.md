@@ -6,7 +6,7 @@
 - `report(repo, lane)`: validates [report summary](../helper-brief.md#report-summary) via `lane-reports.summaryProblem`.
 - `git(argv, cwd)`: refuses stray `<file>-e` backup files beside tracked files (`landing.strays`).
 - `markers(repo)`: moves `<claimed>/<lane>.txt` to `landing` on enqueue and back on unpushed failure (`lane-markers.move`).
-- `precheck`: `{ pool, commands(config, name, paths, base), identity? }` screens lanes in parallel on a priority slot before batching (and at `enqueue` without lock/rebase).
+- `precheck`: `{ pool, commands(config, name, paths, base), identity?(argv, base), parallel?(argv) }` screens lanes on a priority slot before batching (and at `enqueue` without lock/rebase); consecutive commands where `parallel(argv)` is true run concurrently between serial barriers.
 
 Queue (`land-queue`): `enqueue(dir, lane, reason?, now?)` updates a waiting reason in place and refuses running lanes. Other calls: `withdraw`, `hold` (solo next batch), `front` (ahead of ordinary), `waiting`, `inspect(dir, identity)`, `laneState`, `held`, `failed`, `enqueuedOrLanded`, `recent`, and `drain(dir, repo, land, log, identity?, tip?, restack?, maxBatch?, born?, clean?, now?)`. Fixes (`release-outcome.namesFix`) land alone first; `born` orders ordinary entries oldest-branch-first.
 
