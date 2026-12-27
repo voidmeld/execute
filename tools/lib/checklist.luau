@@ -42,12 +42,20 @@ Checklist.FEATURE_COLUMNS = table.freeze({
 	paths = table.freeze({ "Main source" }),
 })
 
-local function cells(line: string): { string }
+local function cells(line: string): ({ string }, boolean)
 	local out: { string } = {}
-	for cell in string.gmatch(string.sub(line, 2), "([^|]*)|") do
-		table.insert(out, (string.gsub(cell, "^%s*(.-)%s*$", "%1")))
+	local start = 2
+	local escaped = false
+	for index = 2, #line do
+		local char = line:sub(index, index)
+		if char == "|" and not escaped then
+			local cell = line:sub(start, index - 1)
+			table.insert(out, (cell:gsub("^%s*(.-)%s*$", "%1")))
+			start = index + 1
+		end
+		escaped = char == "\\" and not escaped
 	end
-	return out
+	return out, line:find("%S", start) == nil
 end
 
 local function lines(text: string): { string }
@@ -122,8 +130,8 @@ function Checklist.ledger(source: string | Index): { Row }
 				need(not header or not line:find("|", 1, true), "restore the leading pipe in " .. line)
 				continue
 			end
-			local fields = cells((line:gsub("^%s+", "")))
-			need(#fields == 5 and line:match("|%s*$"), "expected five pipe-delimited cells in " .. line)
+			local fields, closed = cells((line:gsub("^%s+", "")))
+			need(#fields == 5 and closed, "expected five pipe-delimited cells in " .. line)
 			local id, requirement, measure, scenario, value = table.unpack(fields)
 			if not header then
 				need(
