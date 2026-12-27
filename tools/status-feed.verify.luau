@@ -48,9 +48,52 @@ return function(suite: Verify.Harness)
 			end
 
 			local idle = StatusFeed.formatText({ timestamp = 100 })
+			expect(string.find(idle, "Bloated", 1, true) == nil):toBe(true)
+			expect(string.find(idle, "Orphaned", 1, true) == nil):toBe(true)
 			expect(string.find(idle, "Stalled: none", 1, true) ~= nil):toBe(true)
 			expect(string.find(idle, "Blockers: none", 1, true) ~= nil):toBe(true)
 			expect(string.find(idle, "Waiting on owner: none", 1, true) ~= nil):toBe(true)
+		end)
+
+		test.it("warns about bloated idle processes and orphaned daemons only when they were measured", function()
+			local snapshot: StatusFeed.Snapshot = {
+				timestamp = 100,
+				bloated = {
+					{
+						pid = 42,
+						name = "editor",
+						ageSeconds = 7200,
+						cpuPercent = 1,
+						footprintMiB = 8192,
+						compressedMiB = 5120,
+					},
+				},
+				orphans = {
+					{
+						pid = 50,
+						parent = 1,
+						uid = 501,
+						ageSeconds = 7200,
+						cpuPercent = 0,
+						executable = "/Apps/helper-daemon",
+						name = "helper-daemon",
+					},
+				},
+			}
+			local text = StatusFeed.formatText(snapshot)
+			expect(text):toContain("Bloated idle processes: 1 - editor pid 42 (8.0 GiB footprint, 5.0 GiB compressed")
+			expect(text):toContain("Orphaned daemons: 1 - helper-daemon pid 50 (2.0h)")
+			local decoded = assert(json.asObject(json.deserialize(StatusFeed.formatJson(snapshot))))
+			local bloated = assert(json.asArray(decoded.bloated))
+			local orphans = assert(json.asArray(decoded.orphans))
+			expect(assert(json.asObject(bloated[1])).footprintMiB):toBe(8192)
+			expect(assert(json.asObject(orphans[1])).pid):toBe(50)
+			local clear = StatusFeed.formatText({ timestamp = 100, bloated = {}, orphans = {} })
+			expect(clear):toContain("Bloated idle processes: none")
+			expect(clear):toContain("Orphaned daemons: none")
+			local unmeasured = assert(json.asObject(json.deserialize(StatusFeed.formatJson({ timestamp = 100 }))))
+			expect(unmeasured.bloated):toBeNil()
+			expect(unmeasured.orphans):toBeNil()
 		end)
 
 		test.it("builds JSON and webhook payloads and reports partial delivery failures without throwing", function()

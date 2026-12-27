@@ -3,6 +3,7 @@ local Bdd = require("@verify/src/bdd")
 local Verify = require("@verify/src/core")
 local CommandFake = require("../extensions/luau/command-fake")
 local HostLoad = require("./lib/host-load")
+local Stall = require("./lib/stall-state")
 
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
@@ -95,6 +96,59 @@ return function(suite: Verify.Harness)
 			expect(HostLoad.describeMemoryPressure(4)):toBe("memory pressure critical (4)")
 			expect(HostLoad.describeMemoryPressure(3)):toBe("memory pressure level 3")
 			fake.assertDone()
+		end)
+
+		test.it("reports old, quiet processes by real footprint, including compressed memory", function()
+			local census = table.concat({
+				"42 1 501 02-16:00:00 18.0 /Apps/Editor.app/editor",
+				"43 1 501 02-16:00:00 90.0 /Apps/Editor.app/editor",
+				"44 1 501 00:30 0.0 /Apps/Editor.app/editor",
+				"45 1 501 02-16:00:00 0.0 /Apps/Editor.app/editor",
+				"46 1 501 02-16:00:00 0.0 /Apps/other",
+				"47 1 501 02-16:00:00 0.0 /Apps/Editor.app/editor",
+			}, "\n")
+			local top = { "/usr/bin/top", "-l", "1", "-stats", "pid,mem,cmprs" }
+			for _, pid in { "42", "43", "44", "45", "47" } do
+				table.insert(top, "-pid")
+				table.insert(top, pid)
+			end
+			local memory = "PhysMem: 27G used (4699M wired)\n\nPID    MEM   CMPRS\n"
+				.. "42     8192M+ 5120M-\n43     9G 0B\n44     9G 0B\n45     512K 0B\n47     12G 10G\n"
+			local fake = CommandFake.new({
+				{ argv = Stall.CENSUS, result = CommandFake.result(census) },
+				{ argv = top, result = CommandFake.result(memory) },
+				{ argv = Stall.CENSUS, result = CommandFake.result(census) },
+				{ argv = top, result = CommandFake.result("", "unavailable") },
+				{ argv = Stall.CENSUS, result = CommandFake.result(census) },
+				{ argv = Stall.CENSUS, result = CommandFake.result("", "unavailable") },
+			})
+			local probe = HostLoad.bloatProbe(fake.run)
+			local found = assert(probe({ "editor" }))
+			expect(#found):toBe(2)
+			expect(found[1].pid):toBe(47)
+			expect(found[2]):toEqual({
+				pid = 42,
+				name = "editor",
+				ageSeconds = 230400,
+				cpuPercent = 18,
+				footprintMiB = 8192,
+				compressedMiB = 5120,
+			})
+			expect(HostLoad.describeBloat(found[2])):toBe(
+				"editor pid 42 (8.0 GiB footprint, 5.0 GiB compressed, 18.0% CPU, up 64.0h)"
+			)
+			expect(probe({ "editor" })):toBeNil()
+			expect(probe({ "absent" })):toEqual({})
+			expect(probe({ "editor" })):toBeNil()
+			fake.assertDone()
+			local footprints = HostLoad.parseFootprints(memory)
+			expect(footprints[45]):toEqual({ footprintMiB = 0.5, compressedMiB = 0 })
+			local strict = HostLoad.bloated(Stall.census(census), footprints, {
+				maxFootprintMiB = 8192,
+				maxCpuPercent = 100,
+				minAgeSeconds = 0,
+			})
+			expect(#strict):toBe(3)
 		end)
 
 		test.it(

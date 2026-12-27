@@ -1,5 +1,6 @@
 --!strict
 local Command = require("./command-result")
+local Stall = require("./stall-state")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local Load = {}
@@ -7,6 +8,9 @@ Load.DEFAULT_MAX_LOAD_RATIO = 1.5
 Load.DEFAULT_MAX_SWAP_RATIO = 0.85
 Load.DEFAULT_MIN_FREE_SWAP_MIB = 1024
 Load.DEFAULT_MAX_MEMORY_PRESSURE = 2
+Load.DEFAULT_MAX_IDLE_FOOTPRINT_MIB = 4096
+Load.DEFAULT_MAX_IDLE_CPU_PERCENT = 25
+Load.DEFAULT_MIN_IDLE_AGE_SECONDS = 3600
 
 export type Sample = { average: number, cores: number }
 export type Probe = () -> Sample?
@@ -21,8 +25,22 @@ export type PressureLimits = {
 	maxUsedSwapMiB: number?,
 	maxMemoryPressure: number?,
 }
+export type Footprint = { footprintMiB: number, compressedMiB: number }
+export type Footprints = { [number]: Footprint }
+export type FootprintProbe = (pids: { number }) -> Footprints?
+export type IdleLimits = { maxFootprintMiB: number?, maxCpuPercent: number?, minAgeSeconds: number? }
+export type Bloat = {
+	pid: number,
+	name: string,
+	ageSeconds: number,
+	cpuPercent: number,
+	footprintMiB: number,
+	compressedMiB: number,
+}
+export type BloatProbe = (names: { string }, limits: IdleLimits?) -> { Bloat }?
 
 local UNIT_TO_MIB: { [string]: number } = {
+	B = 1 / (1024 * 1024),
 	K = 1 / 1024,
 	M = 1,
 	G = 1024,
@@ -129,7 +147,91 @@ function Load.memoryPressureProbe(
 	end
 end
 
+function Load.parseFootprints(output: string): Footprints
+	local found: Footprints = {}
+	for line in output:gmatch("[^\r\n]+") do
+		local id, amount, unit, packed, packedUnit =
+			line:match("^%s*(%d+)%s+([%d.]+)([BKMGT])[+-]?%s+([%d.]+)([BKMGT])[+-]?%s*$")
+		local pid, footprintMiB, compressedMiB = tonumber(id), toMiB(amount, unit), toMiB(packed, packedUnit)
+		if pid and footprintMiB and compressedMiB then
+			found[pid] = { footprintMiB = footprintMiB, compressedMiB = compressedMiB }
+		end
+	end
+	return found
+end
+
+function Load.footprintProbe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): FootprintProbe
+	return function(pids: { number }): Footprints?
+		if #pids == 0 then
+			return {}
+		end
+		local argv = { "/usr/bin/top", "-l", "1", "-stats", "pid,mem,cmprs" }
+		for _, pid in pids do
+			table.insert(argv, "-pid")
+			table.insert(argv, tostring(pid))
+		end
+		local options: process.ProcessRunOptions = { env = { LC_ALL = "C" }, timeout = 30 }
+		local ok, result = pcall(capture, argv, options)
+		return if ok and Command.passed(result) then Load.parseFootprints(result.stdout) else nil
+	end
+end
+
+function Load.bloated(processes: { Stall.Process }, footprints: Footprints, limits: IdleLimits?): { Bloat }
+	local chosen: IdleLimits = limits or {}
+	local maxFootprintMiB = chosen.maxFootprintMiB or Load.DEFAULT_MAX_IDLE_FOOTPRINT_MIB
+	local maxCpuPercent = chosen.maxCpuPercent or Load.DEFAULT_MAX_IDLE_CPU_PERCENT
+	local minAgeSeconds = chosen.minAgeSeconds or Load.DEFAULT_MIN_IDLE_AGE_SECONDS
+	local found: { Bloat } = {}
+	for _, item in processes do
+		local memory = footprints[item.pid]
+		if
+			memory
+			and memory.footprintMiB > maxFootprintMiB
+			and item.cpuPercent <= maxCpuPercent
+			and item.ageSeconds >= minAgeSeconds
+		then
+			table.insert(found, {
+				pid = item.pid,
+				name = item.name,
+				ageSeconds = item.ageSeconds,
+				cpuPercent = item.cpuPercent,
+				footprintMiB = memory.footprintMiB,
+				compressedMiB = memory.compressedMiB,
+			})
+		end
+	end
+	table.sort(found, function(left: Bloat, right: Bloat): boolean
+		if left.footprintMiB ~= right.footprintMiB then
+			return left.footprintMiB > right.footprintMiB
+		end
+		return left.pid < right.pid
+	end)
+	return found
+end
+
+function Load.bloatProbe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): BloatProbe
+	return function(names: { string }, limits: IdleLimits?): { Bloat }?
+		local options: process.ProcessRunOptions = { env = { LC_ALL = "C" }, timeout = 30 }
+		local ok, census = pcall(capture, Stall.CENSUS, options)
+		if not ok or not Command.passed(census) then
+			return nil
+		end
+		local named: { Stall.Process } = {}
+		local pids: { number } = {}
+		for _, item in Stall.census(census.stdout) do
+			if table.find(names, item.name) then
+				table.insert(named, item)
+				table.insert(pids, item.pid)
+			end
+		end
+		local footprints = Load.footprintProbe(capture)(pids)
+		return if footprints then Load.bloated(named, footprints, limits) else nil
+	end
+end
+
 Load.system = Load.probe(process.run)
+Load.footprintSystem = Load.footprintProbe(process.run)
+Load.bloatSystem = Load.bloatProbe(process.run)
 Load.swapSystem = Load.swapProbe(sysctlRun)
 Load.memoryPressureSystem = Load.memoryPressureProbe(sysctlRun)
 
@@ -225,6 +327,17 @@ function Load.describeMemoryPressure(level: number?): string
 		return ("memory pressure critical (%d)"):format(level)
 	end
 	return ("memory pressure level %d"):format(level)
+end
+
+function Load.describeBloat(item: Bloat): string
+	return ("%s pid %d (%.1f GiB footprint, %.1f GiB compressed, %.1f%% CPU, up %.1fh)"):format(
+		item.name,
+		item.pid,
+		item.footprintMiB / 1024,
+		item.compressedMiB / 1024,
+		item.cpuPercent,
+		item.ageSeconds / 3600
+	)
 end
 
 return Load

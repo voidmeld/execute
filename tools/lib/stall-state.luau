@@ -4,12 +4,24 @@ local Stall = {}
 
 Stall.LSOF = "/usr/sbin/lsof"
 Stall.PS = "/bin/ps"
+Stall.CENSUS = { Stall.PS, "-Aww", "-o", "pid=,ppid=,uid=,etime=,%cpu=,comm=" }
 
 export type Record = { suffix: string, bytes: string }
 export type Worker = { id: string, pid: number?, startedAt: number, lastProgressAt: number?, detail: string? }
 export type WatchPolicy = { quietSeconds: number, maxSeconds: number? }
 export type Finding = { id: string, pid: number?, reason: string, stalledSeconds: number, detail: string? }
 export type ReapResult = { reaped: { Finding }, kept: { string } }
+export type Process = {
+	pid: number,
+	parent: number,
+	uid: number,
+	ageSeconds: number,
+	cpuPercent: number,
+	executable: string,
+	name: string,
+}
+export type OrphanPolicy = { names: { string }, uid: number, minAgeSeconds: number }
+export type OrphanResult = { reaped: { Process }, kept: { Process } }
 
 local BLOCKING_TYPES: { [string]: boolean } = { FIFO = true, PIPE = true }
 
@@ -112,6 +124,87 @@ function Stall.reap(
 		end
 	end
 	return { reaped = findings, kept = kept }
+end
+
+function Stall.elapsed(value: string): number?
+	local days, clock = value:match("^(%d+)%-(.+)$")
+	local hours, minutes, seconds = (clock or value):match("^(%d+):(%d+):(%d+)$")
+	if hours == nil then
+		minutes, seconds = (clock or value):match("^(%d+):(%d+)$")
+	end
+	local m, s = tonumber(minutes), tonumber(seconds)
+	if m == nil or s == nil then
+		return nil
+	end
+	return (tonumber(days) or 0) * 86400 + (tonumber(hours) or 0) * 3600 + m * 60 + s
+end
+
+function Stall.census(output: string): { Process }
+	local found: { Process } = {}
+	for line in output:gmatch("[^\r\n]+") do
+		local id, owner, user, elapsed, cpu, executable =
+			line:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s+(%S+)%s+([%d.]+)%s+(.-)%s*$")
+		local pid, parent, uid, cpuPercent = tonumber(id), tonumber(owner), tonumber(user), tonumber(cpu)
+		local ageSeconds = Stall.elapsed(elapsed or "")
+		local name = (executable or ""):match("[^/]+$")
+		if pid and parent and uid and cpuPercent and ageSeconds and executable and name then
+			table.insert(found, {
+				pid = pid,
+				parent = parent,
+				uid = uid,
+				ageSeconds = ageSeconds,
+				cpuPercent = cpuPercent,
+				executable = executable,
+				name = name,
+			})
+		end
+	end
+	return found
+end
+
+function Stall.orphans(processes: { Process }, policy: OrphanPolicy): { Process }
+	assert(#policy.names > 0, "name the helper daemons that may be orphaned")
+	assert(policy.minAgeSeconds >= 0, "expected a nonnegative minAgeSeconds")
+	local parents: { [number]: boolean } = {}
+	for _, item in processes do
+		parents[item.parent] = true
+	end
+	local found: { Process } = {}
+	for _, item in processes do
+		if
+			item.pid > 1
+			and item.parent == 1
+			and item.uid == policy.uid
+			and item.ageSeconds >= policy.minAgeSeconds
+			and not parents[item.pid]
+			and table.find(policy.names, item.name)
+		then
+			table.insert(found, item)
+		end
+	end
+	return found
+end
+
+function Stall.reapOrphans(
+	policy: OrphanPolicy,
+	run: (argv: { string }) -> string?,
+	signal: (pid: number, name: string) -> boolean
+): OrphanResult?
+	local first = run(Stall.CENSUS)
+	if first == nil then
+		return nil
+	end
+	local result: OrphanResult = { reaped = {}, kept = {} }
+	for _, seen in Stall.orphans(Stall.census(first), policy) do
+		local confirmed = false
+		for _, item in Stall.orphans(Stall.census(run(Stall.CENSUS) or ""), policy) do
+			if item.pid == seen.pid and item.executable == seen.executable and item.ageSeconds >= seen.ageSeconds then
+				confirmed = true
+			end
+		end
+		table.insert(if confirmed and signal(seen.pid, "TERM") then result.reaped else result.kept, seen)
+	end
+	return result
 end
 
 return Stall
