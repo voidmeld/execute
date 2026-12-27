@@ -10,6 +10,20 @@ local LSOF = table.concat({
 	"lute    88477 runner    9r  PIPE 0x1111111111111111    16384                   0 ->0x2222222222222222",
 	"lute    88477 runner   11u   REG              1,17  8736198           123456789 /work/output",
 }, "\n")
+local CENSUS = table.concat({
+	"    1     0     0 09-00:00:00   0.1 /sbin/launchd",
+	"   50     1   501 03-01:02:03   0.0 /Apps/My Tool.app/helper-daemon",
+	"   51    90   501 03-01:02:03   0.0 /Apps/My Tool.app/helper-daemon",
+	"   52     1   501       04:05   0.0 /Apps/My Tool.app/helper-daemon",
+	"   53     1   502 03-00:00:00   0.0 /Apps/My Tool.app/helper-daemon",
+	"   54     1   501 03-00:00:00   0.0 /Apps/My Tool.app/helper-daemon",
+	"   55    54   501    01:00:00   0.0 /bin/sh",
+	"   56     1   501 03-00:00:00   0.0 /Apps/My Tool.app/helper-daemon-ui",
+	"   90     1   501 03-01:02:03  12.5 /Apps/agent",
+	"unreadable row",
+}, "\n")
+local ORPHANS: Stall.OrphanPolicy = { names = { "helper-daemon" }, uid = 501, minAgeSeconds = 3600 }
+
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	test.describe("stalled process evidence", function()
@@ -70,6 +84,56 @@ return function(suite: Verify.Harness)
 			test.expect(result.reaped[3].pid):toBe(30)
 			local badPolicy: Stall.WatchPolicy = { quietSeconds = -1 }
 			test.expect(pcall(Stall.detect, workers, 1000, badPolicy, nil)):toBe(false)
+		end)
+
+		test.it("finds only old, childless, same-user daemons that launchd adopted under an exact name", function()
+			test.expect(Stall.elapsed("04:05")):toBe(245)
+			test.expect(Stall.elapsed("01:00:00")):toBe(3600)
+			test.expect(Stall.elapsed("03-01:02:03")):toBe(262923)
+			test.expect(Stall.elapsed("soon")):toBeNil()
+			local processes = Stall.census(CENSUS)
+			test.expect(#processes):toBe(9)
+			test.expect(processes[9].cpuPercent):toBe(12.5)
+			local found = Stall.orphans(processes, ORPHANS)
+			test.expect(#found):toBe(1)
+			test.expect(found[1].pid):toBe(50)
+			test.expect(found[1].executable):toBe("/Apps/My Tool.app/helper-daemon")
+			local unnamed: Stall.OrphanPolicy = { names = {}, uid = 501, minAgeSeconds = 0 }
+			test.expect(pcall(Stall.orphans, processes, unnamed)):toBe(false)
+		end)
+
+		test.it("rechecks each orphan before the signal and keeps one whose process ID changed hands", function()
+			local function reap(second: string?, accepted: boolean): (Stall.OrphanResult?, { string })
+				local reads = 0
+				local sent: { string } = {}
+				local result = Stall.reapOrphans(ORPHANS, function(argv): string?
+					test.expect(argv):toEqual(Stall.CENSUS)
+					reads += 1
+					return if reads == 1 then CENSUS else second
+				end, function(pid, name)
+					table.insert(sent, pid .. ":" .. name)
+					return accepted
+				end)
+				return result, sent
+			end
+			local function check(second: string?, accepted: boolean, reaped: number, signals: { string })
+				local result, sent = reap(second, accepted)
+				assert(result)
+				test.expect(#result.reaped):toBe(reaped)
+				test.expect(#result.kept):toBe(1 - reaped)
+				test.expect(sent):toEqual(signals)
+			end
+			check(CENSUS, true, 1, { "50:TERM" })
+			check(CENSUS, false, 0, { "50:TERM" })
+			check(nil, true, 0, {})
+			check("50 90 501 03-01:02:04 0.0 /Apps/My Tool.app/helper-daemon", true, 0, {})
+			check("50 1 501 02:00:00 0.0 /Apps/My Tool.app/helper-daemon", true, 0, {})
+			check("50 1 501 03-01:02:04 0.0 /Other/helper-daemon", true, 0, {})
+			test.expect(Stall.reapOrphans(ORPHANS, function(): string?
+				return nil
+			end, function()
+				return true
+			end)):toBeNil()
 		end)
 	end)
 end

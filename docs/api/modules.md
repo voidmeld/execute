@@ -170,11 +170,14 @@ Use one directory and matching total and heavy limits across processes. Each pro
 
 ### `tools/lib/host-load.luau`
 
-Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe`, `HostLoad.MemoryPressureProbe`, `HostLoad.Pressure`, `HostLoad.PressureLimits`.
+Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe`, `HostLoad.MemoryPressureProbe`, `HostLoad.Pressure`, `HostLoad.PressureLimits`, `HostLoad.Footprint`, `HostLoad.Footprints`, `HostLoad.FootprintProbe`, `HostLoad.IdleLimits`, `HostLoad.Bloat`, `HostLoad.BloatProbe`.
 
 - `HostLoad.DEFAULT_MAX_LOAD_RATIO`, `HostLoad.DEFAULT_MAX_SWAP_RATIO`, `HostLoad.DEFAULT_MIN_FREE_SWAP_MIB`, `HostLoad.DEFAULT_MAX_MEMORY_PRESSURE`: Default admission pressure ceilings (dynamic macOS swap skips fixed-swap ratio and free floors unless overridden).
 - `HostLoad.probe(capture) -> Probe`, `HostLoad.system`, `HostLoad.high(sample) -> boolean`, `HostLoad.describe(sample) -> string`.
 - `HostLoad.parseSwap(output) -> Swap?`, `HostLoad.swapProbe(capture) -> SwapProbe`, `HostLoad.swapSystem`, `HostLoad.parseMemoryPressure(output) -> number?`, `HostLoad.memoryPressureProbe(capture) -> MemoryPressureProbe`, `HostLoad.memoryPressureSystem`, `HostLoad.pressureSystem() -> Pressure`, `HostLoad.overloaded(pressure, limits?) -> string?`, `HostLoad.describeSwap(swap) -> string`, `HostLoad.describeMemoryPressure(level) -> string`.
+- `HostLoad.DEFAULT_MAX_IDLE_FOOTPRINT_MIB`, `HostLoad.DEFAULT_MAX_IDLE_CPU_PERCENT`, `HostLoad.DEFAULT_MIN_IDLE_AGE_SECONDS`: Defaults for [idle memory warnings](operator.md#idle-memory-and-orphaned-daemons) (4096 MiB, 25%, 3600s).
+- `HostLoad.parseFootprints(output) -> Footprints`, `HostLoad.footprintProbe(capture) -> FootprintProbe`, `HostLoad.footprintSystem`: Read macOS physical footprint and compressed memory by process ID.
+- `HostLoad.bloated(processes, footprints, limits?) -> { Bloat }`, `HostLoad.bloatProbe(capture) -> BloatProbe`, `HostLoad.bloatSystem`, `HostLoad.describeBloat(item) -> string`: Name old, quiet processes above the footprint limit. A probe returns `nil` when the host cannot be read.
 
 ### `tools/lib/markdown-destination.luau`
 
@@ -411,7 +414,7 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 [Rojo endpoint](roblox.md#rojo-endpoint).
 
-- `RojoEndpoint.macEditPlace(placeId, universeId) -> ({ string }?, string?)`
+- `RojoEndpoint.macEditPlace(placeId, universeId) -> ({ string }?, string?)`, `RojoEndpoint.studioPlace(command) -> (string?, string?)`
 - `RojoEndpoint.CONFIRMATION`, `RojoEndpoint.project(value) -> (Project?, string?)`, `RojoEndpoint.pin(settings, project, now) -> object`, `RojoEndpoint.pinFile(settingsPath, projectPath, io) -> (boolean, string?)`.
 
 ## Operator
@@ -438,10 +441,11 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 ### `tools/lib/stall-state.luau`
 
-[Stall evidence](operator.md#stall-evidence). Types: `StallState.Record`, `StallState.Worker`, `StallState.WatchPolicy`, `StallState.Finding`, `StallState.ReapResult`.
+[Stall evidence](operator.md#stall-evidence). Types: `StallState.Record`, `StallState.Worker`, `StallState.WatchPolicy`, `StallState.Finding`, `StallState.ReapResult`, `StallState.Process`, `StallState.OrphanPolicy`, `StallState.OrphanResult`.
 
 - `StallState.LSOF`, `StallState.PS`, `StallState.channelRows(lsof) -> { string }`, `StallState.summary(lsof) -> string`, `StallState.records(pid, run) -> { Record }`.
 - `StallState.detect(workers, now, policy, alive?) -> { Finding }`, `StallState.reap(workers, now, policy, alive?, cleanup) -> ReapResult`.
+- `StallState.CENSUS`, `StallState.elapsed(value) -> number?`, `StallState.census(output) -> { Process }`, `StallState.orphans(processes, policy) -> { Process }`, `StallState.reapOrphans(policy, run, signal) -> OrphanResult?`: Find and end [orphaned daemons](operator.md#idle-memory-and-orphaned-daemons).
 
 ### `tools/lib/status-feed.luau`
 

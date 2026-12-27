@@ -19,6 +19,8 @@ export type Snapshot = {
 	landing: Landing?,
 	pressure: HostLoad.Pressure?,
 	stalled: { Stall.Finding }?,
+	bloated: { HostLoad.Bloat }?,
+	orphans: { Stall.Process }?,
 	blockers: { Process.Blocker }?,
 	waitingOnOwner: { string }?,
 	activeWorkers: number?,
@@ -94,6 +96,30 @@ function StatusFeed.formatText(snapshot: Snapshot, now: number?): string
 			table.insert(items, ("%s (%s %s)"):format(item.id, item.reason, ageText(item.stalledSeconds)))
 		end
 		table.insert(lines, ("Stalled: %d - %s"):format(#stalled, table.concat(items, ", ")))
+	end
+	if snapshot.bloated then
+		local items: { string } = {}
+		for _, item in snapshot.bloated do
+			table.insert(items, HostLoad.describeBloat(item))
+		end
+		table.insert(
+			lines,
+			if #items == 0
+				then "Bloated idle processes: none"
+				else ("Bloated idle processes: %d - %s"):format(#items, table.concat(items, ", "))
+		)
+	end
+	if snapshot.orphans then
+		local items: { string } = {}
+		for _, item in snapshot.orphans do
+			table.insert(items, ("%s pid %d (%s)"):format(item.name, item.pid, ageText(item.ageSeconds)))
+		end
+		table.insert(
+			lines,
+			if #items == 0
+				then "Orphaned daemons: none"
+				else ("Orphaned daemons: %d - %s"):format(#items, table.concat(items, ", "))
+		)
 	end
 	local blockers = snapshot.blockers or {}
 	if #blockers == 0 then
@@ -182,6 +208,30 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 		table.insert(stalledValues, json.object(entry))
 	end
 	body.stalled = stalledValues
+	if snapshot.bloated then
+		local values: json.Array = {}
+		for _, item in snapshot.bloated do
+			table.insert(
+				values,
+				json.object({
+					pid = item.pid,
+					name = item.name,
+					ageSeconds = item.ageSeconds,
+					cpuPercent = item.cpuPercent,
+					footprintMiB = item.footprintMiB,
+					compressedMiB = item.compressedMiB,
+				})
+			)
+		end
+		body.bloated = values
+	end
+	if snapshot.orphans then
+		local values: json.Array = {}
+		for _, item in snapshot.orphans do
+			table.insert(values, json.object({ pid = item.pid, name = item.name, ageSeconds = item.ageSeconds }))
+		end
+		body.orphans = values
+	end
 	local blockerValues: json.Array = {}
 	for _, item in snapshot.blockers or {} do
 		local entry: { [string]: json.Value } = {

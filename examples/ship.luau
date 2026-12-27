@@ -189,7 +189,16 @@ local function stage(channel: string): Promotion.Outcome
 		)
 	end)
 	if stalled or not Command.passed(result) then
-		return { ok = false, lines = { ("%s HOLD %s %s"):format(channel, stalled or "stage_failed", result.stderr) } }
+		return {
+			ok = false,
+			lines = {
+				("%s HOLD %s %s"):format(
+					channel,
+					stalled or Command.interruption(result) or "stage_failed",
+					result.stderr
+				),
+			},
+		}
 	end
 	print("stage said:", (result.stdout:gsub("%s+$", "")))
 	for _, target in selected do

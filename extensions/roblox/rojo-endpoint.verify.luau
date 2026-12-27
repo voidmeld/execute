@@ -49,6 +49,31 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
+		test.it("reads the open place from a Studio command line in either launch form", function()
+			local mac = "/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio"
+			local link = "roblox-studio:1+task:EditPlace+placeId:12+universeId:34"
+			local id = "12"
+			local cases: { { command: string, place: string?, universe: string? } } = {
+				{ command = `{mac} -protocolString {link} -protocolHandlerLaunch`, place = "12", universe = "34" },
+				{ command = `{mac} -protocolString "{link}"`, place = "12", universe = "34" },
+				{ command = `{mac} --task EditPlace --placeId 12 --universeId 34`, place = "12", universe = "34" },
+				{ command = `/Users/a b/RobloxStudio --placeId={id}`, place = "12" },
+				{ command = `C:\\Versions\\RobloxStudioBeta.exe -placeId 12`, place = "12" },
+				{ command = `{mac} -protocolString roblox-studio:1+task:EditPlace+placeId:012` },
+				{ command = `{mac} --placeId 12x` },
+				{ command = mac },
+				{ command = `agent -p {mac} -protocolString {link}` },
+				{ command = `/Apps/RobloxCrashHandler --placeId 12` },
+			}
+			for _, case in cases do
+				local place, universe = RojoEndpoint.studioPlace(case.command)
+				expect(place):toBe(case.place)
+				expect(universe):toBe(case.universe)
+			end
+			local argv = assert(RojoEndpoint.macEditPlace("12", "34"))
+			expect((RojoEndpoint.studioPlace(`{mac} -protocolString {argv[2]}`))):toBe("12")
+		end)
+
 		test.it("records the served port for every listed place and skips the first-sync prompt", function()
 			local io, written = store({
 				["project.json"] = PROJECT,

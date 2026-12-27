@@ -32,6 +32,16 @@
 
 `tools/lib/stall-state.luau`: `records(pid, run)` captures macOS `lsof` (`.lsof.txt`) and `ps` + FD/pipe/FIFO summary (`.state.txt`). `detect(workers, now, policy, alive?)` flags dead, runtime-capped and quiet workers; `reap` passes each finding to an injected cleanup callback. See [stall check](../OPERATING.md#stall-check).
 
+## Idle memory and orphaned daemons
+
+`HostLoad.bloatSystem(names, limits?)` (`tools/lib/host-load.luau`) reads macOS physical footprint, which includes compressed and swapped memory that resident size omits. It lists named processes above the footprint limit that are old and use little CPU. This is a warning: one CPU sample does not prove a process is unused, so check for unsaved work before closing it.
+
+`StallState.orphans(processes, policy)` (`tools/lib/stall-state.luau`) lists daemons with parent process ID 1, an exact executable name in `policy.names`, the given `uid`, no children and at least `minAgeSeconds` of age.
+`reapOrphans(policy, run, signal)` reads the census again before each `TERM` and keeps any process that no longer matches. It returns `nil` if the first census fails.
+List only helpers that a client starts and owns. Applications and login services also have parent 1, so never list those.
+
+Pass the results as `bloated` and `orphans` in a [status snapshot](#status-feed). Omit a field that was not measured.
+
 ## Status feed
 
-`tools/lib/status-feed.luau`: `formatText` and `formatJson` emit read-only status snapshots covering acceptance, main-branch lag, host load and swap, stalls, blockers and owner waits. `payload` and `publish` push milestone or blocker events to injected JSON or chat webhooks.
+`tools/lib/status-feed.luau`: `formatText` and `formatJson` emit read-only status snapshots covering acceptance, main-branch lag, host load and swap, stalls, bloated idle processes, orphaned daemons, blockers and owner waits. `payload` and `publish` push milestone or blocker events to injected JSON or chat webhooks.

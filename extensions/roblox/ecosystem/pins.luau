@@ -25,14 +25,14 @@ local pins: { read [string]: Pin } = {
 	},
 	play = {
 		source = "https://github.com/voidmeld/play",
-		rev = "v0.44.0",
-		commit = "9434fcb40abf0f2c47ae247d0685ccd9bbf362d0",
+		rev = "v0.45.0",
+		commit = "274890b7e798b510c543db2ab56e022037433a4d",
 		dev = false,
 	},
 	verify = {
 		source = "https://github.com/voidmeld/verify",
-		rev = "v0.25.0",
-		commit = "a9e3aeb90be52aef29b3656957bd19b8778b7539",
+		rev = "v0.25.2",
+		commit = "0af2189faddbc0811ca99121b476e72b5fa3e25d",
 		dev = true,
 	},
 }
