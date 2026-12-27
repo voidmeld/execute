@@ -195,14 +195,16 @@ function Stall.reapOrphans(
 		return nil
 	end
 	local result: OrphanResult = { reaped = {}, kept = {} }
-	for _, seen in Stall.orphans(Stall.census(first), policy) do
-		local confirmed = false
+	local function stillPresent(seen: Process): boolean
 		for _, item in Stall.orphans(Stall.census(run(Stall.CENSUS) or ""), policy) do
 			if item.pid == seen.pid and item.executable == seen.executable and item.ageSeconds >= seen.ageSeconds then
-				confirmed = true
+				return true
 			end
 		end
-		table.insert(if confirmed and signal(seen.pid, "TERM") then result.reaped else result.kept, seen)
+		return false
+	end
+	for _, seen in Stall.orphans(Stall.census(first), policy) do
+		table.insert(if stillPresent(seen) and signal(seen.pid, "TERM") then result.reaped else result.kept, seen)
 	end
 	return result
 end

@@ -42,7 +42,8 @@ function RojoEndpoint.studioPlace(command: string): (string?, string?)
 		end
 	end
 	local function flag(key: string): string?
-		return padded:match("%s%-%-?" .. key .. "[%s=]+([1-9]%d*)%s")
+		local value: string? = padded:match("%s%-%-?" .. key .. "[%s=]+([1-9]%d*)%s")
+		return value
 	end
 	return found.placeId or flag("placeId"), found.universeId or flag("universeId")
 end
