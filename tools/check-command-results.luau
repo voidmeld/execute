@@ -11,14 +11,17 @@ local FIELDS = { ok = true, exitcode = true, signal = true, timedOut = true }
 local RECORDS: { [string]: { string } } = {
 	["examples/release-single-place.luau"] = { "verdict.ok" },
 	["examples/ship.luau"] = { "build.ok", "outcome.ok" },
+	["extensions/roblox/cloud-selftest.luau"] = { "job.ok" },
 	["extensions/roblox/open-cloud.luau"] = { "fields.ok", "response.ok" },
 	["extensions/roblox/publish-smoke.luau"] = { "reading.ok" },
 	["templates/product/ecosystem/src/server/main.server.luau.template"] = { "begin().ok", "close().ok" },
 	["tools/lib/check-runner.luau"] = { "Command.timedOut" },
 	["tools/lib/checkout-check.luau"] = { "record.exitcode" },
+	["tools/lib/derived-cache.luau"] = { "job.ok" },
 	["tools/lib/lane-operations.luau"] = { "deps.signal" },
 	["tools/lib/phase-timing.luau"] = { "phase.ok" },
 	["tools/lib/promotion.luau"] = { "outcome.ok" },
+	["tools/lib/release-pipeline.luau"] = { "job.ok" },
 	["tools/lib/release-verdict.luau"] = { "check.ok", "verdict.ok" },
 }
 

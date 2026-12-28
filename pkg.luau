@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.65.2",
+		version = "0.66.0",
 		files = {
 			"/.github/pull_request_template.md",
 			"/rokit.toml",
@@ -52,6 +52,11 @@ return {
 			"/tools/lib/revision-files.luau",
 			"/tools/lib/stall-state.luau",
 			"/tools/lib/status-feed.luau",
+			"/tools/lib/analysis-ratchet.luau",
+			"/tools/lib/derived-cache.luau",
+			"/tools/lib/feature-matrix.luau",
+			"/tools/lib/twin-checkout.luau",
+			"/tools/lib/workspace-bootstrap.luau",
 			"/tools/checklist-burndown.luau",
 			"/tools/check-features.luau",
 			"/tools/lib/checklist.luau",

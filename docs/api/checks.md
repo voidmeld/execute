@@ -126,6 +126,40 @@ Run from repo root; each prints file/line findings and exits nonzero on failure.
 
 `tools/checks-policy.luau` ships default leakage rules and `boundary` rules (register via `require("@verify/src/checks/boundary-lint")`).
 
+The link check accepts a fragment that names a Markdown heading or an `<a id="...">` or `<a name="...">` anchor written on one line. It ignores anchors in code and comments.
+
+## Analysis ratchet
+
+`tools/lib/analysis-ratchet` lets a project with existing type errors refuse new ones.
+
+- `AnalysisRatchet.analyze(run, log, attempts?)` repeats a crashed analyzer up to 3 times. `finished` is false after a crash, an `[ERROR]` line or a failure without diagnostics, so treat that result as unproven.
+- `AnalysisRatchet.errors(output, scope?)` counts distinct type and syntax errors by file relative to `scope.root`.
+- `AnalysisRatchet.growth(candidate, baseline)` lists files with more errors. Fail the check when it is not empty.
+- `AnalysisRatchet.fresh(output, root, baseline, baselineRoot)` returns the diagnostics absent from the baseline.
+- `AnalysisRatchet.ceiling(count, contents, previous?)` checks a recorded repository limit and refuses to raise it.
+
+## Derived outputs
+
+`tools/lib/derived-cache` regenerates files only when their inputs change and shares results between worktrees.
+
+A `DerivedCache.Unit` names its outputs and generator commands. `DerivedCache.digest(unit, inputs, tools, hash)` binds them to the input digests and tool versions. List every input there, because an omitted one leaves a stale output unnoticed.
+`DerivedCache.run(host, cache, mode, stages, digestOf)` runs stages in order and the units of each stage concurrently:
+
+| Mode | Behavior |
+| --- | --- |
+| `ensure` | Keeps a current output, restores a cached one or builds it |
+| `check` | Reports `stale` without writing |
+| `rebuild` | Builds every unit |
+
+A failed unit leaves no output or stamp, and later stages do not start. A unit owns everything in its optional `directory`, so extra files there are removed. `seed` writes placeholder contents that the generator must replace.
+
+## Feature matrix
+
+`tools/lib/feature-matrix` audits a feature table whose columns need their own rules. Use the simpler [feature map](product-kit.md#feature-map) when acceptance rows, a check and source paths are enough.
+
+`FeatureMatrix.audit(files, ids, matrix)` finds tables with your exact columns, runs each column's `check`, and maps the `ids` column to acceptance rows.
+The report holds `coverage` by row, `unmapped` rows, `gaps` and `findings`. Decide in your command which of them fail.
+
 ## Agent instruction audit
 
 `CheckAgentic` runs [check-agentic](../../tools/check-agentic.luau) on a policy file; see [AGENTIC-STANDARD.md](../AGENTIC-STANDARD.md).

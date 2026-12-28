@@ -4,6 +4,14 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.66.0
+
+- Added [`ReleasePipeline`](docs/api/release.md#release-pipeline) to take one commit through ordered channels with a resumable record, a dry run, a background-check hook and a guarded release checkout.
+- Added [`PreparedPublish`](docs/api/roblox.md#prepared-publish) for receipt-journaled publication of one frozen place with reconciliation and preflight retries, [`CloudSelfTest`](docs/api/roblox.md#cloud-self-test) for published-place verdicts and remote check groups, and [`Workbench`](docs/api/roblox.md#workbench) for Studio windows and Rojo servers.
+- Added `OperatorBrief.routing`, `release`, `alert`, `velocity`, `cadence` and `prepend`.
+- Added [`WorkspaceBootstrap`, `TwinCheckout`](docs/api/lanes.md#workspace-bootstrap), [`AnalysisRatchet`, `DerivedCache` and `FeatureMatrix`](docs/api/checks.md#analysis-ratchet), and exported `Checklist.cells`.
+- Accepted `<a id="...">` and `<a name="...">` anchors in the link check beside Markdown headings.
+
 ## 0.65.2
 
 - Kept escaped pipes (`\|`) inside Markdown checklist table cells, so a cell that contains one no longer splits into extra columns.

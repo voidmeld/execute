@@ -28,7 +28,7 @@ Lists every export of the host modules (load via `require("@execute/<path>")` wi
 
 ## Entry points and building blocks
 
-Prefer entry points (`ProductScaffold.plan`, `ProductLint.audit`, `ProductSeat.sources`, `ChecklistHost.{burndown,features}`, `LaneOperations.{run,host}`, `Landing.command`, `LandHost.new`, `PlaceTransaction.new`, `Promotion.{sequence,supervise}`, `ReleaseJournal.record`, `OpsRetention.run`, `OperatorBrief.compose`, `Runner.check`, `CheckResult`). Other modules are internal building blocks.
+Prefer entry points (`ProductScaffold.plan`, `ProductLint.audit`, `ProductSeat.sources`, `ChecklistHost.{burndown,features}`, `LaneOperations.{run,host}`, `Landing.command`, `LandHost.new`, `PlaceTransaction.new`, `Promotion.{sequence,supervise}`, `ReleasePipeline.run`, `ReleaseJournal.record`, `OpsRetention.run`, `OperatorBrief.compose`, `Runner.check`, `CheckResult`). Other modules are internal building blocks.
 
 ## Product kit
 
@@ -67,6 +67,7 @@ Prefer entry points (`ProductScaffold.plan`, `ProductLint.audit`, `ProductSeat.s
 
 - `Checklist.STATUSES`: Frozen `{ "pass", "source-pass", "partial", "fail", "unmeasured" }`.
 - `Checklist.FEATURE_COLUMNS`: Default `{ id, acceptance, check, paths }`.
+- `Checklist.cells(line) -> ({ string }, boolean)`: Trimmed cells of a row that starts with a pipe, and whether the row is closed.
 - `Checklist.status(text) -> string`: Leading status word or `other`.
 - `Checklist.files(entry, read?) -> { File }`: Returns entry or linked ledger files (throws on broken link / missing table).
 - `Checklist.ledger(source) -> { Row }`: Parses and validates 5-column ledger (throws `<path>:<line>: <fact>`).
@@ -179,6 +180,24 @@ Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe
 - `HostLoad.parseFootprints(output) -> Footprints`, `HostLoad.footprintProbe(capture) -> FootprintProbe`, `HostLoad.footprintSystem`: Read macOS physical footprint and compressed memory by process ID.
 - `HostLoad.bloated(processes, footprints, limits?) -> { Bloat }`, `HostLoad.bloatProbe(capture) -> BloatProbe`, `HostLoad.bloatSystem`, `HostLoad.describeBloat(item) -> string`: Name old, quiet processes above the footprint limit. A probe returns `nil` when the host cannot be read.
 
+### `tools/lib/analysis-ratchet.luau`
+
+[Analysis ratchet](checks.md#analysis-ratchet). Types: `AnalysisRatchet.Result`, `AnalysisRatchet.Counts`, `AnalysisRatchet.Growth`, `AnalysisRatchet.Analysis`, `AnalysisRatchet.Scope`.
+
+- `AnalysisRatchet.errors(output, scope?) -> Counts`, `AnalysisRatchet.total(counts) -> number`, `AnalysisRatchet.growth(candidate, baseline) -> { Growth }`, `AnalysisRatchet.fresh(output, root, baseline, baselineRoot) -> { string }`, `AnalysisRatchet.analyze(run, log, attempts?) -> Analysis`, `AnalysisRatchet.ceiling(count, contents, previous?) -> (boolean, string)`.
+
+### `tools/lib/derived-cache.luau`
+
+[Derived outputs](checks.md#derived-outputs). Types: `DerivedCache.Unit`, `DerivedCache.Input`, `DerivedCache.Entry`, `DerivedCache.Host`, `DerivedCache.Mode`, `DerivedCache.Cache`, `DerivedCache.Status`, `DerivedCache.Outcome`.
+
+- `DerivedCache.digest(unit, inputs, tools, hash) -> string`, `DerivedCache.current(host, cache, unit, digest) -> boolean`, `DerivedCache.trim(host, cache, unit) -> number`, `DerivedCache.stage(host, cache, mode, units, digestOf) -> { Outcome }`, `DerivedCache.run(host, cache, mode, stages, digestOf) -> ({ Outcome }, boolean)`.
+
+### `tools/lib/feature-matrix.luau`
+
+[Feature matrix](checks.md#feature-matrix). Types: `FeatureMatrix.Row`, `FeatureMatrix.Column`, `FeatureMatrix.Matrix`, `FeatureMatrix.Report`.
+
+- `FeatureMatrix.audit(files, ids, matrix) -> Report`, `FeatureMatrix.line(label, report) -> string`, `FeatureMatrix.link(cell) -> (string?, string?)`: Text and target of a cell holding one link, `FeatureMatrix.lowest(cell, order) -> (string?, string?)`: Lowest of the `/`-separated grades.
+
 ### `tools/lib/markdown-destination.luau`
 
 - `MarkdownDestination.check(source, raw, cache, available) -> string?`, `MarkdownDestination.dirname(path) -> string`.
@@ -228,6 +247,18 @@ See [checks.md](checks.md): `ImpactedGroups.Group`, `ImpactedGroups.Source`, `At
 - `LaneOperations.run(policy, action, repo, trees, deps, target?, note?)`: Executes `mode`, `tick`, `preview`, `status`, `wait`, `read`, `prompt`, `admit`, `claim`, `close`, `continue`, or `relane`.
 - `LaneOperations.host(config) -> Deps`, `LaneOperations.action(argv) -> (string, string?, string?)`, `LaneOperations.dispatchMode(root, default?) -> string`, `LaneOperations.model(models, tier) -> string`, `LaneOperations.effort(efforts, tier, chosen?) -> string?`.
 - `LaneOperations.secondaries(deps) -> { Harness }`, `LaneOperations.classify(lane, now, capSeconds) -> Status`, `LaneOperations.capRule(caps) -> string`, `LaneOperations.capSeconds(caps, limit) -> number?`, `LaneOperations.relaneName(name) -> string`.
+
+### `tools/lib/workspace-bootstrap.luau`
+
+[Workspace bootstrap](lanes.md#workspace-bootstrap). Types: `WorkspaceBootstrap.Options`, `WorkspaceBootstrap.Workspace`, `WorkspaceBootstrap.Host`.
+
+- `WorkspaceBootstrap.USAGE`, `WorkspaceBootstrap.parse(arguments, base) -> (Options?, string?)`, `WorkspaceBootstrap.run(options, workspace, host) -> number`.
+
+### `tools/lib/twin-checkout.luau`
+
+[Twin checkout](lanes.md#twin-checkout). Types: `TwinCheckout.Entry`, `TwinCheckout.Snapshot`, `TwinCheckout.Host`, `TwinCheckout.Spec`, `TwinCheckout.Keep`, `TwinCheckout.Reading`, `TwinCheckout.Sync`.
+
+- `TwinCheckout.isCommit(name) -> boolean`, `TwinCheckout.stage(host, spec) -> string`, `TwinCheckout.held(text) -> { [string]: boolean }`, `TwinCheckout.stale(snapshots, held, recent) -> { string }`, `TwinCheckout.prune(host, keep) -> { string }`, `TwinCheckout.sync(sync) -> (string?, string?)`.
 
 ### `extensions/luau/lane-hygiene.luau`
 
@@ -344,6 +375,14 @@ Type: `LandConflicts.Policy`.
 - `Promotion.stalled(beat, now) -> string?`, `Promotion.boundedRead(read, path, host) -> string?`, `Promotion.parallel(commands, run) -> { Result }`, `Promotion.staleCheckouts(listing, prefix, keep, modified) -> { string }`.
 - `Promotion.pruneCheckouts(host, prefix, keep) -> { string }`, `Promotion.sourceEntries(output, count, nul?) -> { SourceEntry }?`, `Promotion.resolveLfs(bytes, readObject, sha256) -> string`.
 
+### `tools/lib/release-pipeline.luau`
+
+[Release pipeline](release.md#release-pipeline). Types: `ReleasePipeline.Phase`, `ReleasePipeline.Record`, `ReleasePipeline.Frozen`, `ReleasePipeline.Step`, `ReleasePipeline.Check`, `ReleasePipeline.Channel`, `ReleasePipeline.Paths`, `ReleasePipeline.Pipeline`, `ReleasePipeline.Change`, `ReleasePipeline.Extended`, `ReleasePipeline.Git`.
+
+- `ReleasePipeline.run(pipeline, channel, commit, reason) -> Outcome`, `ReleasePipeline.preview(pipeline, channel, commit, files?) -> { string }`, `ReleasePipeline.sequence(sequence, extended?) -> Outcome`, `ReleasePipeline.published(pipeline, channel, commit) -> boolean`.
+- `ReleasePipeline.encode(record) -> string`, `ReleasePipeline.decode(bytes, contract, channel) -> Record?`, `ReleasePipeline.resume(pipeline, channel, commit) -> (Record?, string?)`, `ReleasePipeline.save(pipeline, record) -> string?`, `ReleasePipeline.candidate(record) -> Candidate`.
+- `ReleasePipeline.diff(before, after) -> { Change }`, `ReleasePipeline.line(label, channel, step) -> string`, `ReleasePipeline.checkout(git, exists, root, commit) -> string?`, `ReleasePipeline.fingerprint(git, root, digest) -> string?`.
+
 ### `tools/lib/release-journal.luau`
 
 [Channel promotion](release.md#channel-promotion) and [reading across checkouts](release.md#read-a-release-journal-across-retained-checkouts). Types: `ReleaseJournal.Store`, `ReleaseJournal.RootHost`.
@@ -401,6 +440,27 @@ Type: `LandConflicts.Policy`.
 
 - `PlaceReceipt.decode(bytes, contract) -> (object?, string?)`: Validates stored receipt (`PENDING`, `REFUSED`, `AMBIGUOUS`, `HOLD`, `PUBLISHED_AWAITING_PLAYER`, `VERIFIED`).
 
+### `extensions/roblox/prepared-publish.luau`
+
+[Prepared publish](roblox.md#prepared-publish). Types: `PreparedPublish.Publish`, `PreparedPublish.Target`, `PreparedPublish.Policy`, `PreparedPublish.Host`, `PreparedPublish.Input`, `PreparedPublish.Outcome`.
+
+- `PreparedPublish.check(policy, host, input) -> Outcome`, `PreparedPublish.run(policy, host, input) -> Outcome`, `PreparedPublish.reconcile(policy, host) -> Outcome`, `PreparedPublish.retrying(publish, preflightRefusal, wait, delays) -> Publish`.
+- `PreparedPublish.decode(policy, bytes) -> (Object?, string?)`: Validated receipt, `PreparedPublish.version(policy, receipt) -> string?`: Version proven by a published receipt.
+
+### `extensions/roblox/cloud-selftest.luau`
+
+[Cloud self-test](roblox.md#cloud-self-test). Types: `CloudSelfTest.Target`, `CloudSelfTest.Verdict`, `CloudSelfTest.Clock`, `CloudSelfTest.Quota`, `CloudSelfTest.Group`, `CloudSelfTest.Report`, `CloudSelfTest.Groups`.
+
+- `CloudSelfTest.code(template, values) -> string`, `CloudSelfTest.decode(target, marker, results) -> Verdict`, `CloudSelfTest.resolve(stored, fresh) -> Verdict`, `CloudSelfTest.all(targets, limit, boot) -> { Verdict }`, `CloudSelfTest.unproven(verdicts) -> string?`, `CloudSelfTest.line(verdict) -> string`.
+- `CloudSelfTest.submit(send, busy, quota, clock) -> T?`, `CloudSelfTest.groups(groups, limit, remote, fallback?) -> Groups`.
+
+### `extensions/roblox/workbench.luau`
+
+[Workbench](roblox.md#workbench). Types: `Workbench.Project`, `Workbench.Observed`, `Workbench.Window`, `Workbench.Moves`, `Workbench.Limits`, `Workbench.OpenHost`, `Workbench.Restart`.
+
+- `Workbench.SOCKETS`, `Workbench.MEMORY`, `Workbench.port(source) -> number?`: Serve port of a Rojo project, `Workbench.mount(source, path) -> string`: Project that serves the tree of another project file, `Workbench.sockets(list, port, studio?) -> (boolean, boolean, number?)`.
+- `Workbench.inspect(projects, observed) -> { Window }`, `Workbench.select(windows, names) -> ({ Window }?, string?)`, `Workbench.items(windows, moves, limits) -> { Item }`, `Workbench.open(windows, host) -> string?`, `Workbench.reconnect(windows, close) -> { string }`, `Workbench.restart(steps) -> string?`.
+
 ### `extensions/luau/tool-binaries.luau`
 
 - `ToolBinaries.project(macos, fs, process)` takes `require("@std/system").macos` and Lute's filesystem and process modules. Call once from the project root and use the returned `git`, `lute` and `rojo` paths as the first argument of each command.
@@ -421,9 +481,10 @@ Each missing or unsupported entry keeps its command name for PATH lookup. Other 
 
 ### `tools/lib/operator-brief.luau`
 
-[Operator brief](operator.md#operator-brief). Types: `OperatorBrief.Item`, `OperatorBrief.Source`, `OperatorBrief.Branch`, `OperatorBrief.Host`, `OperatorBrief.Lanes`.
+[Operator brief](operator.md#operator-brief). Types: `OperatorBrief.Item`, `OperatorBrief.Source`, `OperatorBrief.Branch`, `OperatorBrief.Host`, `OperatorBrief.Lanes`, `OperatorBrief.Tiers`, `OperatorBrief.Route`, `OperatorBrief.Live`, `OperatorBrief.Release`, `OperatorBrief.Cadence`.
 
 - `OperatorBrief.compose(sources, idle, limit) -> string`, `OperatorBrief.branches(lanes, host) -> { Branch }`, `OperatorBrief.lanes(lanes, host, branches) -> { Item }`, `OperatorBrief.landings(lanes, host, branches) -> { Item }`.
+- `OperatorBrief.routing(routes) -> string`, `OperatorBrief.release(release) -> { Item }`, `OperatorBrief.alert(release, now) -> string?`, `OperatorBrief.velocity(label, tally, previous?) -> string`, `OperatorBrief.cadence(cadence) -> { Item }`, `OperatorBrief.prepend(brief, next) -> string`.
 
 ### `tools/lib/operator-process.luau`
 

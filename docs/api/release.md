@@ -12,6 +12,35 @@ Helpers: `bounded(call, seconds, log?)` (cancels yielding call at limit with `bo
 
 `release-journal`: `record(store, canonical, commit, status, bytes, observation, digest)` writes immutable `<target>.<commit>.<status>.json`, reads back, then updates `<target>.json` (differing `HOLD`/`REFUSED`/`AMBIGUOUS` observations use digest suffixes). `write`/`writeOnce`/`writeOnceDocument` return `receipt_write_failed`, `receipt_readback_failed`, or `immutable_receipt_exists`. `landedSince(attemptedAt, updateTime)` checks if destination updated after pending attempt. See [journal retention](#journal-retention) and [release verdicts](#release-verdicts).
 
+## Release pipeline
+
+`tools/lib/release-pipeline` takes one commit through your ordered channels and can resume after a crash or a hold.
+It joins [channel promotion](#channel-promotion), the release journal and [release candidates](#release-candidates). You supply every host operation in `ReleasePipeline.Pipeline`.
+
+`ReleasePipeline.run(pipeline, channel, commit, reason)` works inside your `lock` in this order:
+
+1. Runs the `preflight` checks and stops at the first problem.
+2. Resumes the retained record. Without one, the first channel calls `freeze(commit)` and a later channel copies the files of the channel before it, which must be published and `banked`.
+3. Calls `verify(record)`, saves the record, then calls `publish(record, target)` for each target without a version. It saves after each upload.
+4. Verifies again, requires `banked(record)` to return nil and marks the record `published`.
+5. Calls the optional `retain` hook. A failure there is logged and never fails the release.
+
+`publish` must journal its own intent and refuse an uncertain retry, as [prepared publish](roblox.md#prepared-publish) does. `uploads` limits concurrent uploads and defaults to 1.
+
+| Phase | Meaning | Next run |
+| --- | --- | --- |
+| `frozen` | Nothing is uploaded | Resumes |
+| `held` | At least one target has a version | Uploads the missing targets, or finishes banking |
+| `published` | Every target is uploaded and banked | Refuses with `pipeline_already_published` |
+
+Each save writes the commit's `retained` path before the channel's `active` path, so an interrupted save resumes from the retained record.
+Refusals: `pipeline_record_{invalid,mismatch,unsaved}`, `pipeline_commit_repeated`, `pipeline_targets_changed`, `pipeline_promotion_{missing,unproven}`, `pipeline_publish_{refused,threw}` and `pipeline_{channel_unknown,reason_missing,commit_invalid}`.
+
+- `ReleasePipeline.preview(pipeline, channel, commit, files?)` is the dry run. It lists the targets left and the files that differ from the published record without locking, writing, freezing or uploading.
+- `ReleasePipeline.sequence(sequence, extended?)` runs `Promotion.sequence` beside a [background check](#join-a-background-checkout-check). A known failure stops the next stage, and the check is always settled.
+- `ReleasePipeline.checkout(git, exists, root, commit)` resets a detached worktree to the commit and deletes its untracked files. It refuses the primary checkout with `release_checkout_primary`.
+- `ReleasePipeline.fingerprint(git, root, digest)` detects a checkout that changed while a check ran.
+
 ## Release candidates
 
 `tools/lib/release-candidate` freezes a checkout for [place transactions](roblox.md#publish-several-places-as-one-transaction). Types: `ReleaseCandidate.Candidate`, `ReleaseCandidate.Reader`, `ReleaseCandidate.Run`.

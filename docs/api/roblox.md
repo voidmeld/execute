@@ -72,6 +72,44 @@ Enforces `settleSeconds` (default 120) plus `uploadSeconds` after crashes before
 
 `PlaceReceipt.decode(bytes, contract) -> (row?, problem?)` (`extensions/roblox/place-receipt`) validates destination, status, required fields, and caller `validate(row, allowed)`. Returns `nil, nil` when missing or `nil, "receipt_invalid"` on malformed data.
 
+## Prepared publish
+
+`extensions/roblox/prepared-publish` publishes one frozen place under a receipt journal and is safe to rerun.
+Use it for places released independently. Use a [place transaction](#publish-several-places-as-one-transaction) when several places must land together.
+
+- `PreparedPublish.check(policy, host, input)` compares the frozen bytes and receipts without writing or calling the network.
+- `PreparedPublish.run(policy, host, input)` retains the artifact, records the intent, publishes once and banks the result. A second run of a published commit returns the banked version.
+- `PreparedPublish.reconcile(policy, host)` settles a `PENDING` or `AMBIGUOUS` receipt from the place's update time. `reconciled_unpublished` allows one retry. `reconciled_published_unknown_version` blocks publishing until a person resolves it.
+- `PreparedPublish.retrying(publish, preflightRefusal, wait, delays)` repeats only a refused preflight, which proves that no upload started.
+
+Run `reconcile` only when no process is still publishing. An outcome with `reconcile = true` had an uncertain upload.
+Outcome reasons: `source_identity_invalid`, `prepared_bytes_{missing,changed}`, `artifact_binding_conflict`, `unchanged_{commit,artifact}`, `retry_refused`, `credential_missing`, `receipt_invalid`, `disposition_write_failed` and the [publication](#issue-one-journaled-place-publication) reasons.
+Put your own receipt fields in `policy.fields` and check them in `policy.validate`.
+
+## Cloud self-test
+
+`extensions/roblox/cloud-selftest` boots published places through your Open Cloud task runner and reads their verdicts.
+The task returns one JSON string with `booted`, `refusal`, `placeVersion`, `commit` and `lines`. A verdict line starts with your marker and contains `|ok=true|` or `|ok=false|`.
+
+- `CloudSelfTest.code(template, values)` replaces each `{{NAME}}` with a Luau literal and refuses missing or unused values.
+- `CloudSelfTest.decode(target, marker, results)` passes only a booted place of the expected version and commit. The last verdict line decides.
+- `CloudSelfTest.resolve(stored, fresh)` reuses a stored pass and boots again after anything else.
+- `CloudSelfTest.all(targets, limit, boot)` boots targets concurrently. `CloudSelfTest.unproven(verdicts)` returns the first gap or nil.
+- `CloudSelfTest.submit(send, busy, quota, clock)` waits for submission quota with growing delays inside one deadline and returns the last answer.
+- `CloudSelfTest.groups(groups, limit, remote, fallback?)` runs check groups remotely and repeats only groups without a report. An empty report is a failure.
+
+## Workbench
+
+`extensions/roblox/workbench` keeps Studio windows connected to their Rojo servers on macOS. It computes from text you capture with `Workbench.SOCKETS` and `Workbench.MEMORY`.
+
+- `Workbench.inspect(projects, observed)` binds each project to its Rojo listener, Studio connection and memory.
+- `Workbench.items(windows, moves, limits)` returns [operator brief](operator.md#operator-brief) items. An unopened, unlocked project produces none.
+- `Workbench.open(windows, host)` starts each missing server, waits for it, then opens the missing windows.
+- `Workbench.reconnect(windows, close)` closes unlocked windows that lost a live server. Open them again afterwards.
+- `Workbench.restart(steps)` takes an exclusive lock, requires Edit mode, then closes, stops and opens. It always releases the lock.
+
+Your `close` and `stop` callbacks must confirm the process identity, because process IDs are reused.
+
 ## Bind prepared place inputs
 
 `PlaceEvidence.prepared(paths, bytes, hash)` computes digests/size for `buildOutput`, `projectFile`, `identityFile`; `PlaceEvidence.matchesPrepared(raw, paths, isDigest)` validates the stored shape.
