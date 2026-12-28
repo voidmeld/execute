@@ -4,6 +4,8 @@
 
 `promotion.sequence(spec)` runs each channel stage in order. Before each stage it checks clean checkout, head/remote match (or `contains(ancestor, descendant)` via `onRemote`/`pinnedRemote`), and optional `admit(channel)`. After each stage it verifies `published(channel)` from the journal. Refusals: `clean_primary_source_required`, `sequence_source_changed`, `sequence_not_admitted`, `sequence_publication_unproven`.
 
+`promotion.cachedRemote(remote, ttlSeconds?, clock?)` wraps a remote reader and reuses its revision for `ttlSeconds` (default 30). It never keeps a missing revision or a problem. A trunk change can stay unseen for that long, so pass the uncached reader where a stage needs the current trunk.
+
 `promotion.supervise(command, supervision)` runs a stage child and monitors `beatPath` (`encodeBeat({ pid, at, phase, budget })`) every 2s, killing silent trees via `killTree` ([`LaneProcess.killTree`](modules.md#toolsliblane-processluau)) and returning nonzero + stall reason. `stopPath`/`SIGINT`/`SIGTERM` calls `interrupted` and exits 143/130. Optional flags: `pidPath` (records stage PID via `/bin/sh`), `parentAlive()` (returns `parent_lost` on false), `onStall(pid)` (60s hook before kill), `capture` (captures stdout/stderr via files and appends the runner's own reason on exit 124 or 127).
 
 Helpers: `bounded(call, seconds, log?)` (cancels yielding call at limit with `bounded_timed_out:<n>s`), `boundedRead`, `parallel` (throw -> exit 127), `pruneCheckouts(host, prefix, keep)`, `sourceEntries`, `resolveLfs`.
@@ -80,6 +82,7 @@ For Lute, redirect through private temporary files with positional arguments and
 - `GitBatch.digests(host, commit, paths)` returns lowercase SHA-256 by path in the same form. Both maps use `GitBatch.Contents`.
 - `GitBatch.problem(host, commit, expected)` verifies all expected paths in sorted order. It returns nil on success or a reason such as `candidate_file_missing:<path>` or `candidate_file_changed:<path>`.
 - `GitBatch.verifyTree(host, commit, expectedTree, expected, extraPaths?)` verifies `commit^{commit}`, `commit^{tree}`, and tracked blob entries in one `cat-file --batch-check -Z` call, then hashes only untracked fallback and `extraPaths` entries via `GitBatch.problem`.
+- `GitBatch.remoteRef(host, remote, ref)` returns the commit ID of the exact branch `refs/heads/<ref>` from one `ls-remote --heads` call and fetches no objects. Otherwise it returns nil and a reason such as `remote_ref_missing:<ref>` or `remote_batch_failed:<detail>`.
 
 Use optional `resolve(bytes)` for tracked LFS pointers. Restrict optional `fallback(path)` to known generated inputs in the frozen root. Only missing paths use it. A failed or malformed batch stops verification. Keep checkout and target checks in place.
 

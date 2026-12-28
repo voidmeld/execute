@@ -180,4 +180,55 @@ return function(suite: Verify.Harness)
 
 		expect(GitBatch.verifyTree(source, sha, "bad", { ["a.luau"] = "x" })):toBe("candidate_tree_invalid")
 	end)
+
+	test.it("reads one exact remote branch in a single ls-remote call", function()
+		local long = string.rep("c", 64)
+		local calls = 0
+		local source = host(nil)
+		source.batch = function(argv, input)
+			calls += 1
+			expect(argv):toEqual({ "/tools/git", "ls-remote", "--heads", "origin", "main" })
+			expect(input):toBe("")
+			return long .. "\trefs/heads/feature/main\n" .. sha .. "\trefs/heads/main\n", nil
+		end
+		local revision, reason = GitBatch.remoteRef(source, "origin", "main")
+		expect(revision):toBe(sha)
+		expect(reason == nil):toBe(true)
+		expect(calls):toBe(1)
+		expect((GitBatch.remoteRef(host(long .. "\trefs/heads/a/b\r\n"), "origin", "a/b"))):toBe(long)
+	end)
+
+	test.it("reports failed, missing, ambiguous and malformed remote replies", function()
+		local line = sha .. "\trefs/heads/main\n"
+		local cases: { { output: string?, reason: string } } = {
+			{ output = nil, reason = "remote_batch_failed:timeout" },
+			{ output = "", reason = "remote_ref_missing:main" },
+			{ output = sha .. "\trefs/heads/feature/main\n", reason = "remote_ref_missing:main" },
+			{ output = sha .. "\trefs/tags/main\n", reason = "remote_ref_missing:main" },
+			{ output = line .. line, reason = "remote_ref_ambiguous:main" },
+			{ output = sha:sub(2) .. "\trefs/heads/main\n", reason = "remote_batch_invalid" },
+			{ output = string.rep("g", 40) .. "\trefs/heads/main\n", reason = "remote_batch_invalid" },
+			{ output = line .. "unexpected\n", reason = "remote_batch_invalid" },
+		}
+		for _, case in cases do
+			local revision, reason = GitBatch.remoteRef(host(case.output), "origin", "main")
+			expect(revision == nil):toBe(true)
+			expect(reason):toBe(case.reason)
+		end
+	end)
+
+	test.it("rejects unsafe remote arguments before Git runs", function()
+		local source = host(nil)
+		source.batch = function(): (string?, string?)
+			error("unexpected Git")
+		end
+		for _, value in { "", "-x", "--upload-pack=x", "a b", "a\tb", "a\nb", "a\0b" } do
+			local remote, remoteReason = GitBatch.remoteRef(source, value, "main")
+			expect(remote == nil):toBe(true)
+			expect(remoteReason):toBe("remote_name_invalid")
+			local ref, refReason = GitBatch.remoteRef(source, "origin", value)
+			expect(ref == nil):toBe(true)
+			expect(refReason):toBe("remote_ref_invalid:" .. value)
+		end
+	end)
 end

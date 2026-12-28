@@ -2008,5 +2008,118 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
+		test.it("passes the batch size to precheck commands and still accepts four parameters", function()
+			Temporary.run(Temporary.root(), "precheck-batch-size", function(home)
+				local origin, repo = home .. "/origin.git", home .. "/repo"
+				local function git(cwd: string, ...: string): string
+					local result = process.run({ "git", ... }, { cwd = cwd })
+					assert(result.ok, result.stderr)
+					return (result.stdout:gsub("%s+$", ""))
+				end
+				git(home, "init", "-q", "--bare", "-b", "main", origin)
+				git(home, "clone", "-q", origin, repo)
+				git(repo, "config", "user.name", "Fixture")
+				git(repo, "config", "user.email", "fixture@example.invalid")
+				git(repo, "commit", "--allow-empty", "-qm", "base")
+				git(repo, "push", "-q", "origin", "HEAD:main")
+				for _, name in { "a", "b", "c", "d" } do
+					local tree = home .. "/" .. name
+					git(repo, "worktree", "add", "-qb", "work/" .. name, tree)
+					fs.writeStringToFile(tree .. "/" .. name, name)
+					git(tree, "add", ".")
+					git(tree, "commit", "-qm", name)
+				end
+				local sizes: { [string]: number } = {}
+				local ran: { string } = {}
+				local function policy(
+					commands: (Landing.Config, string, { string }, string, number?) -> { { string } }
+				): Landing.Policy
+					return {
+						precheck = { pool = { directory = home .. "/slots", limit = 1 }, commands = commands },
+						config = function(_, name)
+							return {
+								repo = repo,
+								worktree = home .. "/" .. name,
+								branch = "work/" .. name,
+								main = "main",
+								remote = "origin",
+								setup = { "true" },
+								check = { "true" },
+								release = { "true" },
+							}
+						end,
+						commands = function(): Peers.Commands
+							return {
+								run = function(argv, cwd): Peers.Result
+									if argv[1] == "static" or argv[1] == "isolated" then
+										table.insert(ran, table.concat(argv, " "))
+										return { exitcode = 0, stdout = "", stderr = "" }
+									end
+									return process.run(argv, { cwd = cwd })
+								end,
+								releaseRunning = function()
+									return false
+								end,
+								waitForPoll = function() end,
+							}
+						end,
+						peers = function(): Peers.Source
+							return {
+								processes = function()
+									return {}
+								end,
+								pause = function()
+									return nil
+								end,
+							}
+						end,
+						lock = function()
+							return home .. "/lock"
+						end,
+						queue = function()
+							return home .. "/queue"
+						end,
+						progress = function() end,
+					}
+				end
+				local sized = policy(function(_, name, _, _, batchSize)
+					sizes[name] = assert(batchSize)
+					local commands = { { "static", name } }
+					if batchSize > 1 then
+						table.insert(commands, { "isolated", name })
+					end
+					return commands
+				end)
+				local function land(source: Landing.Policy, ...: string)
+					local ok, message = Landing.command(source, home, { "land", ... })
+					assert(ok, message)
+				end
+				land(sized, "enqueue", "a")
+				test.expect(sizes):toEqual({ a = 1 })
+				land(sized, "a")
+				test.expect(sizes):toEqual({ a = 1 })
+				test.expect(ran):toEqual({ "static a", "static a" })
+				table.clear(sizes)
+				table.clear(ran)
+				land(sized, "--", "b", "", "c", "", "b", "")
+				test.expect(sizes):toEqual({ b = 2, c = 2 })
+				table.sort(ran)
+				test.expect(ran):toEqual({ "isolated b", "isolated c", "static b", "static c" })
+				table.clear(ran)
+				local function fourParameters(
+					_: Landing.Config,
+					name: string,
+					paths: { string },
+					base: string
+				): { { string } }
+					test.expect(paths):toEqual({ name })
+					test.expect(#base):toBe(40)
+					return { { "static", name } }
+				end
+				land(policy(fourParameters), "d")
+				test.expect(ran):toEqual({ "static d" })
+				return true
+			end)
+		end)
 	end)
 end

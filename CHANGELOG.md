@@ -4,6 +4,13 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.65.2
+
+- Kept escaped pipes (`\|`) inside Markdown checklist table cells, so a cell that contains one no longer splits into extra columns.
+- Passed the number of distinct lanes in the batch as an optional fifth argument to `Landing.Policy.precheck.commands(config, name, paths, base, batchSize?)`, and 1 at `enqueue`, so a policy can skip isolated tests for a single lane. Callbacks with four parameters work unchanged.
+- Added `Promotion.cachedRemote(remote, ttlSeconds?, clock?)` to reuse a remote revision for 30 seconds by default without keeping missing revisions or problems.
+- Added `GitBatch.remoteRef(host, remote, ref)` to read one exact remote branch with a single `ls-remote` call and no object transfer.
+
 ## 0.65.1
 
 - Passed the trunk merge-base commit `base` as an optional second argument to `Landing.Policy.precheck.identity(argv, base)` and added optional `Landing.Policy.precheck.parallel(argv)` so read-only prechecks cache across worktrees and run concurrently between serial barriers.

@@ -61,6 +61,7 @@ return table.freeze({
 	"tools/product-scaffold.verify.luau",
 	"tools/product-seat.verify.luau",
 	"tools/promotion.lute.verify.luau",
+	"tools/promotion.verify.luau",
 	"tools/release-candidate.lute.verify.luau",
 	"tools/release-journal.verify.luau",
 	"tools/release-outcome.verify.luau",
