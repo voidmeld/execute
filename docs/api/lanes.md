@@ -74,3 +74,23 @@ Prepares and checks isolated worktrees without copying from reference checkouts.
 - `restack = { note }`: Auto-continues clean lanes once after a rebase-conflict landing failure. `branchCreated` feeds `born` to `land-queue.drain` (oldest branches first).
 - `relane = { landing, hold }`: `relane LANE` withdraws waiting landing, writes `queue/<next>.txt` (`lane-operations.relaneName`), deletes worktree/branch, and moves marker to `hold`.
 - `stall = { waiting?, resource? }`: Prints `STALLED` for briefs or idle resources past limits.
+
+## Workspace bootstrap
+
+`tools/lib/workspace-bootstrap` turns [worker setup](#worker-setup) into one project command.
+`WorkspaceBootstrap.parse(arguments, base)` reads `[<worktree-path> [--branch=<name>]] [--base=<ref>] [--check]`.
+`WorkspaceBootstrap.run(options, workspace, host)` returns the exit code:
+
+- With a path, it creates or reuses the worktree and runs your `command(options)` inside it.
+- Without a path, it prepares the current checkout, then runs the `after` steps.
+- With `--check`, it lists what is stale and changes nothing.
+
+## Twin checkout
+
+`tools/lib/twin-checkout` keeps immutable snapshots of commits beside a long-lived checkout, so an open editor never sees a half-switched tree.
+
+- `TwinCheckout.stage(host, spec)` prepares `<builds>/<commit>` with your `setup` and returns its path. It reuses a finished snapshot and hard-links unchanged files from `active`, so never edit a snapshot in place.
+- `TwinCheckout.sync(sync)` stamps a generation and waits until the editor reports that generation and commit. It restarts an unreachable server once.
+- `TwinCheckout.prune(host, keep)` removes old snapshots. It keeps the active one, the `recent` newest, any with a `marker` file and any commit named in `lock` or `inUse()`.
+
+Hold your own lock around these calls. Make `inUse` return the running commands and open files, and throw when it cannot list them.

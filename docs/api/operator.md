@@ -9,6 +9,11 @@
 - `branches(lanes, host)`: lane branches ahead of trunk with `ahead`, `behind`, `landed`, `parent`, and `moved`.
 - `lanes(lanes, host, branches)`: working, quiet (`quietAfter`), capped, reported, stacked, and unowned lanes.
 - `landings(lanes, host, branches)`: waiting/running landings, dead landing processes, and latest branch failures.
+- `routing(routes)`: one line with each helper engine and its model tiers in order.
+- `release(release)`: the live release, its entry result, commits since it and a separate hold. `alert(release, now)` returns one urgent line until the live release passes entry.
+- `velocity(label, tally, previous?)`: the [checklist](product-kit.md#acceptance-and-scenario-checks) line with changes since the previous line you saved.
+- `cadence(cadence)`: makes a whole review due after `everyDays`, or once every gap listed below its latest `<completed> YYYY-MM-DD` line has landed. List gaps as table rows that start ``| 1 | `lane` |``.
+- `prepend(brief, next)`: puts urgent lines above the composed next move.
 
 ## Operator process
 

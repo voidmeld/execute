@@ -58,6 +58,8 @@ local function cells(line: string): ({ string }, boolean)
 	return out, line:find("%S", start) == nil
 end
 
+Checklist.cells = cells
+
 local function lines(text: string): { string }
 	local out: { string } = {}
 	for line in (text .. "\n"):gmatch("([^\n]*)\n") do

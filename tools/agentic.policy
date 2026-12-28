@@ -100,6 +100,8 @@ target tools/lib/operator-process.luau
 target tools/lib/ops-retention.luau
 target tools/lib/promotion.luau
 target tools/lib/release-journal.luau
+target tools/lib/release-pipeline.luau
+target tools/release-pipeline.lute.verify.luau
 target tools/lib/release-outcome.luau
 target tools/operator-brief.verify.luau
 target tools/operator-process.verify.luau
@@ -134,6 +136,8 @@ target examples/ship.luau
 target examples/release-single-place.luau
 target tools/release-plan.verify.luau
 target tools/phase-timing.verify.luau
+target extensions/roblox/prepared-publish.luau
+target extensions/roblox/prepared-publish.verify.luau
 target extensions/roblox/publish-targets.luau
 target extensions/roblox/publish-smoke.luau
 target extensions/roblox/publish-targets.verify.luau
