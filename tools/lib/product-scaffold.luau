@@ -35,7 +35,7 @@ local routes = table.concat({
 	"| Take the seat | `rg -n '^## ' STATE.md OPERATOR.md` | [Strategy](STRATEGY.md), [state](STATE.md), [handoff](OPERATOR.md) |",
 	"| Choose work | `rg -n -F -- '- [ ]' BACKLOG.md OWNER.md` | [Backlog](BACKLOG.md), [owner](OWNER.md), [features](FEATURES.md) |",
 	"| Prove a promise | `rg -n 'P-' ACCEPTANCE.md` | [Ledger](ACCEPTANCE.md), [burn-down](tools/burndown.luau) |",
-	"| Check a change | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [policy](tools/agentic.policy)<place> |",
+	"| Check a change | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [policy](tools/agentic.policy), [size limits](tools/bloat.policy)<place> |",
 	"",
 }, "\n")
 
@@ -98,6 +98,7 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 			"OWNER.md",
 			"stylua.toml",
 			"lint.config.luau",
+			"tools/bloat.policy",
 			"tools/check.luau",
 			"tools/burndown.luau",
 			"tools/lanes.luau",

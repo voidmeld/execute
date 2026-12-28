@@ -136,6 +136,7 @@ local function check()
 	run({ binaries.lute, "run", tools .. "check-comments.luau" })
 	run({ binaries.lute, "run", tools .. "check-no-any.luau" })
 	run({ binaries.lute, "run", tools .. "check-agentic.luau", "tools/agentic.policy" })
+	run({ binaries.lute, "run", tools .. "check-bloat.luau", "tools/bloat.policy" })
 	run({ binaries.lute, "run", tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" })
 	run({ binaries.lute, "run", tools .. "check-links.luau" })
 
