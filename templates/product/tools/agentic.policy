@@ -21,6 +21,7 @@ target OWNER.md
 target STATE.md
 target STRATEGY.md
 target tools/agentic.policy
+target tools/bloat.policy
 target tools/burndown.luau
 target tools/check.luau
 target tools/land.luau

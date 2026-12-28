@@ -15,6 +15,11 @@ lute run tools/check.luau
 
 Rewrites `pkg.luau`, recorded `commit` fields, `<name>@<old>` mounts (aliases, lint rules, Rojo projects), and `/blob/<old>/` links across tracked text files (skipping lock and `CHANGELOG.md`; use `--exclude=<path>` for others). Validates revisions remotely before writing; follows transitive dependency pins (e.g. Compose follows Facet); `--latest` bumps all tag pins. Commit `pkg.luau`, `pkg.lock.luau`, skill pointers, and rewritten files together.
 
+## 0.67.1
+
+Optional: to give an existing product the scaffold's size limits, copy [bloat.policy](../templates/product/tools/bloat.policy) to `tools/bloat.policy`, then add the `check-bloat.luau` line from the scaffolded [check.luau](../templates/product/tools/check.luau) after `check-agentic.luau`.
+Run the check. Record each file it reports as `file-ceiling` under `ratchets` at its current length, and set the `trees` ceiling just above the printed total.
+
 ## 0.59.0
 
 Repin `execute=v0.59.0 verify=v0.23.0`, then rename the keys in `.config.luau` so luau-lsp applies them, if the product came from the scaffold of v0.47.0 through v0.58.0:

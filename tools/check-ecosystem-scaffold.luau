@@ -96,7 +96,7 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	must(project, lute, "run", ".lpm/execute@" .. REV .. "/tools/package-skills.luau")
 	must(project, "git", "add", "-A")
 	local passed = must(project, lute, "run", "tools/check.luau")
-	for _, line in { "place boot: built", "Product checks passed", "src/shared/Starter.verify.luau" } do
+	for _, line in { "check-bloat: ok", "place boot: built", "Product checks passed", "src/shared/Starter.verify.luau" } do
 		assert(passed:find(line, 1, true), "the scaffolded check did not print " .. line .. "\n" .. passed)
 	end
 	local server, typed = "src/server/main.server.luau", "\n\tlocal typed: number = game.Name\n\tprint(typed)"

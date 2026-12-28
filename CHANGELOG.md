@@ -4,6 +4,11 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.67.1
+
+- Added a starter [`tools/bloat.policy`](docs/api/product-kit.md#product-checks) to the product scaffold and ran `CheckBloat` on it from the generated `tools/check.luau`. An existing product can [adopt the same limits](docs/UPGRADING.md#0671).
+- Depend on Verify `v0.27.1`; new products scaffolded with `--roblox-ecosystem` start on Compose 0.12.3, Facet 0.26.1, Generate 0.21.2, Play 0.46.2 and Verify 0.27.1.
+
 ## 0.67.0
 
 - Added [`CheckBloat` and `BloatCheck`](docs/api/checks.md#bloat-check) to refuse oversized files, growing legacy files and directory trees, dumped table literals and dated entries in timeless docs, all from one policy file.
