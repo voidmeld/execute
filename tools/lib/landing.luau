@@ -37,7 +37,13 @@ export type Policy = {
 		pool: Slots.Pool,
 		identity: ((argv: { string }, base: string?) -> string?)?,
 		parallel: ((argv: { string }) -> boolean)?,
-		commands: (config: Config, name: string, paths: { string }, base: string) -> { { string } },
+		commands: (
+			config: Config,
+			name: string,
+			paths: { string },
+			base: string,
+			batchSize: number?
+		) -> { { string } },
 	}?,
 	groups: {
 		rules: { { pattern: string, groups: { string } } },
@@ -215,11 +221,12 @@ local function screen(
 	host: Peers.Commands,
 	peers: Peers.Source,
 	progress: (string) -> (),
-	alone: Runner.Alone?
+	alone: Runner.Alone?,
+	batchSize: number
 )
 	local precheck = assert(policy.precheck)
 	local paths = changed(run, base, tip, config.worktree)
-	local commands = precheck.commands(config, name, paths, base)
+	local commands = precheck.commands(config, name, paths, base, batchSize)
 	local isParallel = precheck.parallel
 	local function runOne(command: { string })
 		local identity = if precheck.identity then precheck.identity(command, base) else nil
@@ -278,7 +285,7 @@ local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	end
 	local tip = clean(run, config)
 	local base = run({ "git", "merge-base", config.remote .. "/" .. config.main, tip }, config.worktree)
-	screen(policy, config, name, base, tip, run, host, peers, policy.progress or print, nil)
+	screen(policy, config, name, base, tip, run, host, peers, policy.progress or print, nil, 1)
 end
 
 local function landBatch(
@@ -632,7 +639,7 @@ local function landBatch(
 			local config = policy.config(home, name)
 			review(policy, config, name)
 			local tip = apply(name, base)
-			screen(policy, config, name, base, tip, run, host, peers, progress, alone)
+			screen(policy, config, name, base, tip, run, host, peers, progress, alone, #queued)
 		end, function(name, detail)
 			settle(failedDecision(name, detail))
 			settled[name] = settled[name] or detail

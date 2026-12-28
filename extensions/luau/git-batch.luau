@@ -224,4 +224,39 @@ function GitBatch.verifyTree(
 	return nil
 end
 
+local function invalidArgument(value: string): boolean
+	return value == "" or value:sub(1, 1) == "-" or value:find("[%s%z]") ~= nil
+end
+
+function GitBatch.remoteRef(host: Host, remote: string, ref: string): (string?, string?)
+	if invalidArgument(remote) then
+		return nil, "remote_name_invalid"
+	end
+	if invalidArgument(ref) then
+		return nil, "remote_ref_invalid:" .. ref
+	end
+	local output, problem = host.batch({ host.git, "ls-remote", "--heads", remote, ref }, "")
+	if not output then
+		return nil, "remote_batch_failed:" .. (problem or ref)
+	end
+	local wanted = "refs/heads/" .. ref
+	local found: string? = nil
+	for line in output:gmatch("[^\r\n]+") do
+		local id, name = line:match("^(%x+)\t(%S+)$")
+		if not id or (#id ~= 40 and #id ~= 64) then
+			return nil, "remote_batch_invalid"
+		end
+		if name == wanted then
+			if found then
+				return nil, "remote_ref_ambiguous:" .. ref
+			end
+			found = id
+		end
+	end
+	if not found then
+		return nil, "remote_ref_missing:" .. ref
+	end
+	return found, nil
+end
+
 return table.freeze(GitBatch)

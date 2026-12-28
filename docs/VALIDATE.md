@@ -62,7 +62,7 @@ pull request. A changed specification must run through Verify.
 | Check scheduling and reuse | [check-pool](../tools/lib/check-pool.luau), [host-load](../tools/lib/host-load.luau) | [check-pool spec](../tools/check-pool.lute.verify.luau), [host-load spec](../tools/host-load.verify.luau) |
 | Status feed | [status-feed](../tools/lib/status-feed.luau) | [status-feed spec](../tools/status-feed.verify.luau) |
 | Storage | [slots](../tools/lib/ops-slots.luau), [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau), [slot range spec](../tools/ops-slots.lute.verify.luau) |
-| Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau) |
+| Promotion | [promotion](../tools/lib/promotion.luau) | [promotion spec](../tools/promotion.lute.verify.luau), [remote cache spec](../tools/promotion.verify.luau) |
 | Release evidence | [journal](../tools/lib/release-journal.luau), [outcome](../tools/lib/release-outcome.luau) | [journal spec](../tools/release-journal.verify.luau), [outcome spec](../tools/release-outcome.verify.luau) |
 | Release plan and timing | [plan](../tools/lib/release-plan.luau), [phase timing](../tools/lib/phase-timing.luau), [ship example](../examples/ship.luau), [single-place example](../examples/release-single-place.luau) | [plan spec](../tools/release-plan.verify.luau), [timing spec](../tools/phase-timing.verify.luau) |
 | Place transactions | [transaction](../extensions/roblox/place-transaction.luau), [candidate](../tools/lib/release-candidate.luau) | [crash spec](../extensions/roblox/place-transaction.verify.luau), [candidate and retention spec](../tools/release-candidate.lute.verify.luau) |

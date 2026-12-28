@@ -42,4 +42,47 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end)
+	test.it("reads the exact remote branch without fetching its objects", function()
+		TemporaryDirectory.run(TemporaryDirectory.root(), "execute-remote-ref", function(root)
+			local function run(argv: { string }): string
+				local result = process.run(argv)
+				assert(CommandResult.passed(result), result.stderr)
+				return (result.stdout:gsub("%s+$", ""))
+			end
+			local remote = root .. "/remote"
+			run({ "git", "init", "-q", "-b", "main", remote })
+			local identity = { "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid" }
+			local function commit(message: string): string
+				local argv = { "git", "-C", remote }
+				table.move(identity, 1, #identity, #argv + 1, argv)
+				for _, part in { "commit", "-q", "--allow-empty", "-m", message } do
+					table.insert(argv, part)
+				end
+				run(argv)
+				return run({ "git", "-C", remote, "rev-parse", "HEAD" })
+			end
+			local first = commit("first")
+			run({ "git", "-C", remote, "branch", "feature/main" })
+			local second = commit("second")
+			local source: GitBatch.Host = {
+				git = "git",
+				batch = function(argv)
+					local result = process.run(argv)
+					if not CommandResult.passed(result) then
+						return nil, result.stderr
+					end
+					return result.stdout, nil
+				end,
+			}
+			expect((GitBatch.remoteRef(source, remote, "main"))):toBe(second)
+			expect((GitBatch.remoteRef(source, remote, "feature/main"))):toBe(first)
+			local missing, reason = GitBatch.remoteRef(source, remote, "absent")
+			expect(missing == nil):toBe(true)
+			expect(reason):toBe("remote_ref_missing:absent")
+			local failed, failure = GitBatch.remoteRef(source, root .. "/absent", "main")
+			expect(failed == nil):toBe(true)
+			expect(failure):toContain("remote_batch_failed:")
+			return true
+		end)
+	end)
 end

@@ -7,6 +7,7 @@ local Command = require("./command-result")
 local Promotion = {}
 local PROGRESS_SECONDS = 30
 local ON_STALL_SECONDS = 60
+local REMOTE_TTL_SECONDS = 30
 
 export type Result = {
 	exitcode: number,
@@ -80,6 +81,32 @@ function Promotion.pinnedRemote(
 			return nil, problem
 		end
 		return if Promotion.onRemote(source, current, contains) then source else current, nil
+	end
+end
+
+function Promotion.cachedRemote(
+	remote: () -> (string?, string?),
+	ttlSeconds: number?,
+	clock: (() -> number)?
+): () -> (string?, string?)
+	local ttl = ttlSeconds or REMOTE_TTL_SECONDS
+	assert(ttl >= 0, "expected a remote lifetime of zero or more seconds")
+	local now = clock or os.clock
+	local cached: { revision: string, at: number }? = nil
+	return function(): (string?, string?)
+		local started = now()
+		if cached then
+			local age = started - cached.at
+			if age >= 0 and age < ttl then
+				return cached.revision, nil
+			end
+		end
+		cached = nil
+		local revision, problem = remote()
+		if revision ~= nil and problem == nil then
+			cached = { revision = revision, at = started }
+		end
+		return revision, problem
 	end
 end
 
