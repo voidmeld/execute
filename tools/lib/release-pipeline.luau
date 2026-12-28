@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("./release-fields")
 local json = require("@std/json")
 local CheckoutCheck = require("./checkout-check")
 local Command = require("./command-result")
@@ -45,10 +46,6 @@ export type Extended = { start: () -> CheckoutCheck.Run, last: string }
 export type Git = (arguments: { string }) -> Command.Ended & { read stdout: string, read stderr: string }
 
 local Pipeline = {}
-
-local function commitName(value: string): boolean
-	return (#value == 40 or #value == 64) and value:match("^[0-9a-f]+$") ~= nil
-end
 
 local function hold(name: string, reason: string, detail: string?): Step
 	return { passed = false, name = name, reason = reason, detail = detail }
@@ -129,9 +126,9 @@ function Pipeline.decode(bytes: string?, contract: string, channel: string): Rec
 	local targetRows, versions, files = json.asArray(row.targets), texts(row.versions), texts(row.files)
 	if
 		type(commit) ~= "string"
-		or not commitName(commit)
+		or not Fields.commit(commit)
 		or type(tree) ~= "string"
-		or not commitName(tree)
+		or not Fields.commit(tree)
 		or type(root) ~= "string"
 		or root == ""
 		or not (phase == "frozen" or phase == "held" or phase == "published")
@@ -387,7 +384,7 @@ function Pipeline.run(pipeline: Pipeline, channel: string, commit: string, reaso
 		return { ok = report(hold("preflight", "pipeline_channel_unknown")), lines = lines }
 	elseif not reason:find("%S") then
 		return { ok = report(hold("preflight", "pipeline_reason_missing")), lines = lines }
-	elseif not commitName(commit) then
+	elseif not Fields.commit(commit) then
 		return { ok = report(hold("preflight", "pipeline_commit_invalid", commit)), lines = lines }
 	end
 	return pipeline.lock(function(): Promotion.Outcome
@@ -496,7 +493,7 @@ function Pipeline.sequence(sequence: Promotion.Sequence, extended: Extended?): P
 end
 
 function Pipeline.checkout(git: Git, exists: (path: string) -> boolean, root: string, commit: string): string?
-	assert(root:sub(1, 1) == "/" and commitName(commit), "expected an absolute checkout path and a full commit ID")
+	assert(root:sub(1, 1) == "/" and Fields.commit(commit), "expected an absolute checkout path and a full commit ID")
 	local function at(...: string): string?
 		local result = git({ "-C", root, ... })
 		return if Command.passed(result) then (result.stdout:gsub("%s+$", "")) else nil

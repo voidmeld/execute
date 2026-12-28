@@ -2,8 +2,7 @@
 
 local json = require("@std/json")
 local OpenCloud = require("./open-cloud")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local OPERATOR = "4401"
 local GROUP = "7702"
@@ -120,10 +119,7 @@ local function requirement(operation: string): { [string]: unknown }
 	}
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("place publication", function()
 		it("returns the published version, the destination it checked and the response without pausing", function()
 			local deps, record = cloud(PRIVATE, "PRIVATE", { respond({ versionNumber = 241 }) })
@@ -558,4 +554,4 @@ return function(suite: Verify.Harness)
 			)):toBe("introspection_deps_invalid")
 		end)
 	end)
-end
+end)

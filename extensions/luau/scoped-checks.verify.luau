@@ -1,8 +1,7 @@
 --!strict
 
 local ScopedChecks = require("./scoped-checks")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local groups: { ScopedChecks.Group } = {
 	{
@@ -19,10 +18,7 @@ local groups: { ScopedChecks.Group } = {
 	},
 }
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("scoped checks", function()
 		it("matches path patterns", function()
 			expect(ScopedChecks.matches("assets/a.png", { "^docs/", "^assets/" })):toBeTruthy()
@@ -85,4 +81,4 @@ return function(suite: Verify.Harness)
 			expect(selection.checks[2][3]):toBe("tools/b.luau")
 		end)
 	end)
-end
+end)

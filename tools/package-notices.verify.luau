@@ -1,16 +1,15 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
-local Temporary = require("@verify/src/checks").temporaryDirectory
+local spec = require("./spec")
 local fs = require("@std/fs")
 local Luau = require("@std/luau")
 local process = require("@std/process")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	test.it("generates and checks the complete notices for locked packages and place mounts", function()
-		Temporary.run(Temporary.root(), "notices", function(repo)
+return spec(function(_, expect, _, inDirectory)
+	inDirectory(
+		"generates and checks the complete notices for locked packages and place mounts",
+		"notices",
+		function(repo)
 			local output = "build/ThirdPartyNotices.luau"
 			local project = "build/game.project.json"
 			local license = 'Copyright "A"\r\n\nPermission ]=] ©\n'
@@ -58,39 +57,39 @@ return function(suite: Verify.Harness)
 			write("loom/store/draw-pin/src/THIRD_PARTY_NOTICES", "Vendor notice\n")
 			mount("ThirdPartyNotices", "ThirdPartyNotices.luau")
 
-			test.expect(run("--check", project).ok):toBe(false)
+			expect(run("--check", project).ok):toBe(false)
 			local generated = run()
 			assert(generated.ok, generated.stderr)
 			local bytes = fs.readFileToString(repo .. "/" .. output)
 			local data = Luau.loadModule(repo .. "/" .. output, {})
-			test.expect(data["draw@v1"].name):toBe("draw")
-			test.expect(data["draw@v1"].version):toBe("v1")
-			test.expect(data["draw@v1"].license):toBe("MIT")
-			test.expect(data["draw@v1"].licenseText):toBe(license)
-			test.expect(data["draw@v1"].thirdPartyNotices):toEqual({
+			expect(data["draw@v1"].name):toBe("draw")
+			expect(data["draw@v1"].version):toBe("v1")
+			expect(data["draw@v1"].license):toBe("MIT")
+			expect(data["draw@v1"].licenseText):toBe(license)
+			expect(data["draw@v1"].thirdPartyNotices):toEqual({
 				["THIRD_PARTY_NOTICES.md"] = notice,
 				["src/THIRD_PARTY_NOTICES"] = "Vendor notice\n",
 			})
-			test.expect(data["helper@v2"].licenseText):toBe(license)
-			test.expect(data["tool@local"].version):toBe("0.1.0")
+			expect(data["helper@v2"].licenseText):toBe(license)
+			expect(data["tool@local"].version):toBe("0.1.0")
 			local checked = run("--check", project)
 			assert(checked.ok, checked.stderr)
 			mount("Notices", "ThirdPartyNotices.luau")
-			test.expect(run("--check", project).stderr):toContain("ReplicatedStorage.ThirdPartyNotices")
+			expect(run("--check", project).stderr):toContain("ReplicatedStorage.ThirdPartyNotices")
 			write(
 				project,
 				[[{"tree":{"ReplicatedStorage":{"ThirdPartyNotices":{"$path":"ThirdPartyNotices.luau"},"Library":{"$path":"../packages/unknown/src"}}}}]]
 			)
-			test.expect(run("--check", "--mirror", "packages", project).stderr)
-				:toContain("without a package in pkg.lock.luau")
+			expect(run("--check", "--mirror", "packages", project).stderr):toContain(
+				"without a package in pkg.lock.luau"
+			)
 			write("loom/store/draw-pin/THIRD_PARTY_NOTICES.md", "Updated notice\n")
-			test.expect(run("--check").stderr):toContain("absent or stale")
-			test.expect(fs.readFileToString(repo .. "/" .. output)):toBe(bytes)
-			test.expect(run().ok):toBe(true)
-			test.expect(run("--check").ok):toBe(true)
+			expect(run("--check").stderr):toContain("absent or stale")
+			expect(fs.readFileToString(repo .. "/" .. output)):toBe(bytes)
+			expect(run().ok):toBe(true)
+			expect(run("--check").ok):toBe(true)
 			fs.remove(repo .. "/loom/store/helper-pin/LICENSE")
-			test.expect(run().stderr):toContain("helper@v2 needs a nonempty")
-			return true
-		end)
-	end)
-end
+			expect(run().stderr):toContain("helper@v2 needs a nonempty")
+		end
+	)
+end)

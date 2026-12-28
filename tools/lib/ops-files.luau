@@ -8,16 +8,11 @@ local Files = {}
 local sequence = 0
 function Files.sha256(body: string): string
 	local hash = crypto.digest(crypto.hash.sha256, body)
-	return ("%08x%08x%08x%08x%08x%08x%08x%08x"):format(
-		bit32.byteswap(buffer.readu32(hash, 0)),
-		bit32.byteswap(buffer.readu32(hash, 4)),
-		bit32.byteswap(buffer.readu32(hash, 8)),
-		bit32.byteswap(buffer.readu32(hash, 12)),
-		bit32.byteswap(buffer.readu32(hash, 16)),
-		bit32.byteswap(buffer.readu32(hash, 20)),
-		bit32.byteswap(buffer.readu32(hash, 24)),
-		bit32.byteswap(buffer.readu32(hash, 28))
-	)
+	local words: { string } = {}
+	for offset = 0, 28, 4 do
+		table.insert(words, ("%08x"):format(bit32.byteswap(buffer.readu32(hash, offset))))
+	end
+	return table.concat(words)
 end
 
 function Files.unique(): string

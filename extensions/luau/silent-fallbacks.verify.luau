@@ -1,8 +1,7 @@
 --!strict
 
 local SilentFallbacks = require("./silent-fallbacks")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local SELECTED = "area/Selected.luau"
 local OTHER = "shared/Other.luau"
@@ -61,10 +60,7 @@ local function rules(source: string, path: string?): { string }
 	return found
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("silent fallback rules", function()
 		it("flags a keyed lookup that falls back to a string literal", function()
 			expect(rules(UNSAFE)):toEqual({ "lookup-or-literal" })
@@ -183,4 +179,4 @@ return function(suite: Verify.Harness)
 			expect(selected[1].path):toBe(SELECTED)
 		end)
 	end)
-end
+end)

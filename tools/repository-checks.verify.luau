@@ -1,14 +1,11 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
 local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
+return spec(function(it, expect)
 	local lute = tostring(process.execPath())
 	local tools = tostring(process.cwd()) .. "/tools/"
 
@@ -24,7 +21,7 @@ return function(suite: Verify.Harness)
 		end)
 	end
 
-	test.it("checks a consumer's MIT license under its own copyright line", function()
+	it("checks a consumer's MIT license under its own copyright line", function()
 		project(function(repo, check)
 			local holder = "Copyright (c) 2031 Example Maintainers"
 			local own = fs.readFileToString("LICENSE")
@@ -44,7 +41,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("allows a consumer's own comment directives and still rejects other comments", function()
+	it("allows a consumer's own comment directives and still rejects other comments", function()
 		project(function(repo, check)
 			fs.writeStringToFile(repo .. "/a.luau", "--!strict\n-- selene: allow(unused)\nreturn 1\n")
 			local ok, output = check("check-comments")
@@ -58,7 +55,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("finds a command result that is judged by its raw fields", function()
+	it("finds a command result that is judged by its raw fields", function()
 		project(function(repo, check)
 			local function judged(source: string): (boolean, string)
 				fs.writeStringToFile(repo .. "/input.luau", source)
@@ -82,7 +79,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("adds a consumer's leakage rules, exclusions and literal allowances", function()
+	it("adds a consumer's leakage rules, exclusions and literal allowances", function()
 		project(function(repo, check)
 			fs.writeStringToFile(repo .. "/notes.md", "The harbour codename ships next.\n")
 			expect((check("check-leakage"))):toBe(true)
@@ -103,4 +100,4 @@ return function(suite: Verify.Harness)
 			expect(material):toContain("product asset identifier")
 		end)
 	end)
-end
+end)

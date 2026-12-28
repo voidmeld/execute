@@ -1,28 +1,21 @@
 --!strict
+local Double = require("../../tools/test-double")
 local Publication = require("./place-publication")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+local spec = require("../../tools/spec")
+
+return spec(function(it, expect, describe)
 	describe("one place publication", function()
 		it("distinguishes a refused read, uncertain upload and lost final read", function()
 			local request = { key = "", universeId = "1", placeId = "2", root = true, artifact = "bytes" }
 			local calls = 0
 			local host: Publication.Host = {
-				readPlace = function()
-					return nil
-				end,
+				readPlace = Double.returns(nil),
 				publish = function()
 					calls += 1
 					return "8", {}, { status = 200, versionNumber = 8 }
 				end,
-				preflightRefusal = function()
-					return nil
-				end,
-				validDestination = function()
-					return true
-				end,
+				preflightRefusal = Double.returns(nil),
+				validDestination = Double.returns(true),
 				describeFailure = tostring,
 			}
 			expect((Publication.run(request, host))):toBe("REFUSED")
@@ -43,4 +36,4 @@ return function(suite: Verify.Harness)
 			expect(calls):toBe(1)
 		end)
 	end)
-end
+end)

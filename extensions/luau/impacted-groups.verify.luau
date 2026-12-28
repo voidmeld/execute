@@ -1,8 +1,7 @@
 --!strict
 
 local Impacted = require("./impacted-groups")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local files: { [string]: string } = {
 	["tests/Ui.verify.luau"] = 'local Button = require("@src/ui/Button")\nlocal Theme = require("./Theme")',
@@ -30,10 +29,7 @@ local groups: { Impacted.Group } = {
 	{ name = "server", entries = { "tests/Server.verify.luau" }, reads = { "^data/" } },
 }
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("impacted groups", function()
 		it("selects a group whose entries reach a changed file through relative and aliased requires", function()
 			for _, path in { "src/ui/Text.luau", "src/shared/strings.luau", "src/ui/colors.luau", "tests/Theme.luau" } do
@@ -97,4 +93,4 @@ return function(suite: Verify.Harness)
 			expect(Impacted.requires("require('./a')\nrequire \"@b/c\"\nrequire(name)")):toEqual({ "./a", "@b/c" })
 		end)
 	end)
-end
+end)

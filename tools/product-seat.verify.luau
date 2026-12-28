@@ -1,18 +1,17 @@
 --!strict
+local Double = require("./test-double")
 
-local Bdd = require("@verify/src/bdd")
 local Brief = require("./lib/operator-brief")
 local Checklist = require("./lib/checklist")
 local Reports = require("./lib/lane-reports")
 local Seat = require("./lib/product-seat")
-local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-	test.it("reviews optional supervisor messages before open rows and surfaces unreadable inputs", function()
-		Temporary.run(Temporary.root(), "seat", function(repo)
+return spec(function(_, expect, _, inDirectory)
+	inDirectory(
+		"reviews optional supervisor messages before open rows and surfaces unreadable inputs",
+		"seat",
+		function(repo)
 			local lanes: Brief.Lanes = {
 				repo = repo,
 				stateDir = "state",
@@ -21,9 +20,7 @@ return function(suite: Verify.Harness)
 				trunk = "main",
 				markers = "doing",
 				quietAfter = 600,
-				capSeconds = function()
-					return nil
-				end,
+				capSeconds = Double.returns(nil),
 				moves = {
 					continue = "",
 					review = "",
@@ -48,12 +45,8 @@ return function(suite: Verify.Harness)
 			end
 			local host: Seat.Host = {
 				brief = {
-					run = function()
-						return ""
-					end,
-					now = function()
-						return 0
-					end,
+					run = Double.returns(""),
+					now = Double.returns(0),
 					modified = absent,
 					created = absent,
 					identity = absent,
@@ -116,7 +109,6 @@ return function(suite: Verify.Harness)
 			expect(compose(nil):find("Next\n  idle", 1, true)):toBe(1)
 			files["ACCEPTANCE.md"] = header .. "| P-01 | Walk | 3 steps | walk | pass: source |"
 			expect(compose(nil):find("Next\n  Acceptance unknown", 1, true)):toBe(1)
-			return true
-		end)
-	end)
-end
+		end
+	)
+end)

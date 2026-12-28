@@ -2,8 +2,7 @@
 
 local json = require("@std/json")
 local RojoEndpoint = require("./rojo-endpoint")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local PROJECT = '{"name":"example-scenarios","servePort":34874,"servePlaceIds":[132560041350108]}'
 local NOW = 1780000000
@@ -24,12 +23,9 @@ local function store(files: { [string]: string })
 	return io, written
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("Rojo endpoint", function()
-		test.it("opens a cloud place through the macOS Studio URL handler", function()
+return spec(function(it, expect, describe)
+	describe("Rojo endpoint", function()
+		it("opens a cloud place through the macOS Studio URL handler", function()
 			local argv, reason = RojoEndpoint.macEditPlace("132560041350108", "9876543210")
 			expect(reason):toBe(nil)
 			expect(argv):toEqual({
@@ -38,7 +34,7 @@ return function(suite: Verify.Harness)
 			})
 		end)
 
-		test.it("rejects invalid IDs and extra protocol fields in either position", function()
+		it("rejects invalid IDs and extra protocol fields in either position", function()
 			for _, id in { "", "0", "01", "-1", "1.2", " 3", "1+task:EditFile", "4%20", "5\n" } do
 				local place, placeError = RojoEndpoint.macEditPlace(id, "2")
 				local universe, universeError = RojoEndpoint.macEditPlace("1", id)
@@ -49,7 +45,7 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
-		test.it("reads the open place from a Studio command line in either launch form", function()
+		it("reads the open place from a Studio command line in either launch form", function()
 			local mac = "/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio"
 			local link = "roblox-studio:1+task:EditPlace+placeId:12+universeId:34"
 			local id = "12"
@@ -74,7 +70,7 @@ return function(suite: Verify.Harness)
 			expect((RojoEndpoint.studioPlace(`{mac} -protocolString {argv[2]}`))):toBe("12")
 		end)
 
-		test.it("records the served port for every listed place and skips the first-sync prompt", function()
+		it("records the served port for every listed place and skips the first-sync prompt", function()
 			local io, written = store({
 				["project.json"] = PROJECT,
 				["settings.json"] = json.serialize({
@@ -99,7 +95,7 @@ return function(suite: Verify.Harness)
 			expect(settings.Rojo_playSounds):toBe(true)
 		end)
 
-		test.it("keeps a stricter confirmation choice and starts from empty settings", function()
+		it("keeps a stricter confirmation choice and starts from empty settings", function()
 			local strict = RojoEndpoint.pin({ Rojo_confirmationBehavior = "Never" }, {
 				name = "example",
 				servePort = 34872,
@@ -111,7 +107,7 @@ return function(suite: Verify.Harness)
 			expect(written["settings.json"] ~= nil):toBe(true)
 		end)
 
-		test.it("refuses projects without a serve port or listed places and leaves settings untouched", function()
+		it("refuses projects without a serve port or listed places and leaves settings untouched", function()
 			local cases: { [string]: string } = {
 				['{"servePort":34872,"servePlaceIds":[1]}'] = "project_name_missing",
 				['{"name":"example","servePlaceIds":[1]}'] = "serve_port_missing",
@@ -131,4 +127,4 @@ return function(suite: Verify.Harness)
 			expect(written["settings.json"]):toBeNil()
 		end)
 	end)
-end
+end)

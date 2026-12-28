@@ -1,8 +1,7 @@
 --!strict
 
 local SourceScan = require("./source-scan")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local TREE: { [string]: { string } } = {
 	src = { "b.luau", "a.luau", "notes.md", "deep" },
@@ -25,10 +24,7 @@ local host: SourceScan.Host = {
 	end,
 }
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("source scan", function()
 		it("collects matching files depth first in name order and skips absent roots", function()
 			expect(SourceScan.collect({ "src", "missing", "other" }, host, "%.luau$")):toEqual({
@@ -65,4 +61,4 @@ return function(suite: Verify.Harness)
 			expect(reconciled.stale):toEqual({ "z" })
 		end)
 	end)
-end
+end)

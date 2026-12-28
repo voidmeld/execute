@@ -186,6 +186,14 @@ Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe
 
 - `AnalysisRatchet.errors(output, scope?) -> Counts`, `AnalysisRatchet.total(counts) -> number`, `AnalysisRatchet.growth(candidate, baseline) -> { Growth }`, `AnalysisRatchet.fresh(output, root, baseline, baselineRoot) -> { string }`, `AnalysisRatchet.analyze(run, log, attempts?) -> Analysis`, `AnalysisRatchet.ceiling(count, contents, previous?) -> (boolean, string)`.
 
+### `tools/lib/bloat-check.luau`
+
+[Bloat check](checks.md#bloat-check). Types: `BloatCheck.Policy`, `BloatCheck.Rule`, `BloatCheck.Literals`, `BloatCheck.Dates`, `BloatCheck.Report`, `BloatCheck.Finding`, `BloatCheck.Tree`.
+
+- `BloatCheck.policy(value) -> Policy`: Validates a loaded policy table and fills omitted sections. Throws the field and the expected value.
+- `BloatCheck.audit(policy, paths, read) -> Report`: Findings by path, tree totals and overall counts. Reads each path that `exclude` does not match.
+- `BloatCheck.matches(path, glob) -> boolean`, `BloatCheck.literalShare(text) -> number`: The path rule and the measured share, for choosing policy values.
+
 ### `tools/lib/derived-cache.luau`
 
 [Derived outputs](checks.md#derived-outputs). Types: `DerivedCache.Unit`, `DerivedCache.Input`, `DerivedCache.Entry`, `DerivedCache.Host`, `DerivedCache.Mode`, `DerivedCache.Cache`, `DerivedCache.Status`, `DerivedCache.Outcome`.

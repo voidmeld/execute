@@ -1,15 +1,13 @@
 --!strict
 local fs = require("@std/fs")
 local process = require("@lute/process")
-local Bdd = require("@verify/src/bdd")
 local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
+return spec(function(it, expect, describe)
 	local routes = "\n## Where things are\n\n| Task | Search |\n| --- | --- |\n| Review | `rg -n review` |\n"
-	test.describe("agent instruction policy", function()
-		test.it("checks navigation and skill identity independently of editorial checks", function()
+	describe("agent instruction policy", function()
+		it("checks navigation and skill identity independently of editorial checks", function()
 			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
 			Temporary.run(process.cwd() .. "/.lute/tmp", "routes", function(dir)
 				fs.createDirectory(dir .. "/review")
@@ -22,18 +20,18 @@ return function(suite: Verify.Harness)
 					dir .. "/policy",
 					"checks routes\nroot root.md\nskill review/SKILL.md\ntarget run.luau\n"
 				)
-				test.expect(process.run(command, { cwd = dir }).ok):toBe(true)
+				expect(process.run(command, { cwd = dir }).ok):toBe(true)
 				fs.writeStringToFile(dir .. "/guide.md", "[run](missing.luau)\n")
 				fs.writeStringToFile(dir .. "/review/SKILL.md", skill:gsub("name: review", "name: other"))
 				local fail = process.run(command, { cwd = dir })
-				test.expect(fail.ok):toBe(false)
+				expect(fail.ok):toBe(false)
 				for _, rule in { "broken-link missing.luau", "missing-route run.luau", "skill-frontmatter" } do
-					test.expect(fail.stdout:find(rule, 1, true) ~= nil):toBe(true)
+					expect(fail.stdout:find(rule, 1, true) ~= nil):toBe(true)
 				end
 				return true
 			end)
 		end)
-		test.it(
+		it(
 			"charges exact bytes and distinguishes broken links, repeated prose, skill shape and absent routes",
 			function()
 				local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
@@ -54,8 +52,8 @@ return function(suite: Verify.Harness)
 						"root root.md\nbudget " .. size .. "\ndoc guide.md\nskill review/SKILL.md\ntarget check.txt\n"
 					)
 					local pass = process.run(command, { cwd = dir })
-					test.expect(pass.ok):toBe(true)
-					test.expect(pass.stdout:find(size .. "/" .. size, 1, true) ~= nil):toBe(true)
+					expect(pass.ok):toBe(true)
+					expect(pass.stdout:find(size .. "/" .. size, 1, true) ~= nil):toBe(true)
 					fs.writeStringToFile(dir .. "/root.md", root .. "[missing](gone.md)\n")
 					fs.writeStringToFile(dir .. "/guide.md", "")
 					fs.writeStringToFile(
@@ -63,17 +61,17 @@ return function(suite: Verify.Harness)
 						skill:gsub("name: review", "name: wrong") .. "Keep evidence.\n"
 					)
 					local fail = process.run(command, { cwd = dir })
-					test.expect(fail.ok):toBe(false)
+					expect(fail.ok):toBe(false)
 					for _, rule in
 						{ "broken-link", "missing-route", "duplicate-sentence", "skill-frontmatter", "cold-budget" }
 					do
-						test.expect(fail.stdout:find(rule, 1, true) ~= nil):toBe(true)
+						expect(fail.stdout:find(rule, 1, true) ~= nil):toBe(true)
 					end
 					return true
 				end)
 			end
 		)
-		test.it("charges the larger skills folder once and names it", function()
+		it("charges the larger skills folder once and names it", function()
 			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
 			Temporary.run(process.cwd() .. "/.lute/tmp", "skill-folders", function(dir)
 				local root = "[check](check.txt)\n\nKeep evidence.\n" .. routes
@@ -107,8 +105,8 @@ return function(suite: Verify.Harness)
 				skill(".claude/skills", pointer)
 				local size = #root + #shared
 				local pass = check(size)
-				test.expect(pass.ok):toBe(true)
-				test.expect(
+				expect(pass.ok):toBe(true)
+				expect(
 					pass.stdout:find(
 						("cold-context %d/%d bytes with .agents/skills descriptions %d\n"):format(size, size, #shared),
 						1,
@@ -116,8 +114,8 @@ return function(suite: Verify.Harness)
 					) ~= nil
 				):toBe(true)
 				local fail = check(size - 1)
-				test.expect(fail.ok):toBe(false)
-				test.expect(
+				expect(fail.ok):toBe(false)
+				expect(
 					fail.stdout:find(
 						("cold-budget %d/%d bytes from root.md %d, .agents/skills descriptions %d charged, .claude/skills descriptions %d not charged\n"):format(
 							size,
@@ -133,7 +131,7 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-		test.it(
+		it(
 			"flags long sentences, unattributed dates, cold procedures, search-less routes, unlisted skills and unlinked references, then names the rerun",
 			function()
 				local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
@@ -155,7 +153,7 @@ return function(suite: Verify.Harness)
 						"root root.md\nbudget 4096\ndoc guide.md\nskill skills/review/SKILL.md\ntarget check.txt\n"
 					fs.writeStringToFile(dir .. "/policy", policy)
 					local pass = process.run(command, { cwd = dir })
-					test.expect(pass.ok):toBe(true)
+					expect(pass.ok):toBe(true)
 					local long = string.rep("word ", 40) .. "end.\n"
 					fs.writeStringToFile(
 						dir .. "/root.md",
@@ -165,7 +163,7 @@ return function(suite: Verify.Harness)
 					fs.writeStringToFile(dir .. "/skills/other/SKILL.md", "")
 					fs.writeStringToFile(dir .. "/skills/review/references/extra.md", "Extra.\n")
 					local fail = process.run(command, { cwd = dir })
-					test.expect(fail.ok):toBe(false)
+					expect(fail.ok):toBe(false)
 					for _, finding in
 						{
 							"root.md:9: route-search",
@@ -178,18 +176,18 @@ return function(suite: Verify.Harness)
 							"then rerun: lute run " .. process.cwd() .. "/tools/check-agentic.luau policy",
 						}
 					do
-						test.expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
+						expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
 					end
 					fs.writeStringToFile(dir .. "/policy", policy .. "colder root.md\n")
 					local refused = process.run(command, { cwd = dir })
-					test.expect(refused.ok):toBe(false)
-					test.expect(refused.stdout:find("policy:6: unknown field colder", 1, true) ~= nil):toBe(true)
-					test.expect(refused.stdout:find("then rerun:", 1, true) ~= nil):toBe(true)
+					expect(refused.ok):toBe(false)
+					expect(refused.stdout:find("policy:6: unknown field colder", 1, true) ~= nil):toBe(true)
+					expect(refused.stdout:find("then rerun:", 1, true) ~= nil):toBe(true)
 					return true
 				end)
 			end
 		)
-		test.it("audits every reachable document unless excluded and reads inline code as one word", function()
+		it("audits every reachable document unless excluded and reads inline code as one word", function()
 			local command = { "lute", "run", process.cwd() .. "/tools/check-agentic.luau", "policy" }
 			Temporary.run(process.cwd() .. "/.lute/tmp", "reachable", function(dir)
 				local root = "[guide](guide.md), [other](other.md) and [notes](notes/study.md)\n\nKeep evidence.\n"
@@ -203,7 +201,7 @@ return function(suite: Verify.Harness)
 				local policy = "root root.md\nbudget 4096\ntarget run.luau\n"
 				fs.writeStringToFile(dir .. "/policy", policy)
 				local fail = process.run(command, { cwd = dir })
-				test.expect(fail.ok):toBe(false)
+				expect(fail.ok):toBe(false)
 				for _, finding in
 					{
 						"guide.md:1: unlisted-doc",
@@ -212,13 +210,13 @@ return function(suite: Verify.Harness)
 						"3 findings.",
 					}
 				do
-					test.expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
+					expect(fail.stdout:find(finding, 1, true) ~= nil):toBe(true)
 				end
 				fs.writeStringToFile(dir .. "/policy", policy .. "doc guide.md\ndoc other.md\nexclude notes/\n")
 				local pass = process.run(command, { cwd = dir })
-				test.expect(pass.ok):toBe(true)
+				expect(pass.ok):toBe(true)
 				return true
 			end)
 		end)
 	end)
-end
+end)

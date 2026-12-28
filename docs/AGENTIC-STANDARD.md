@@ -24,11 +24,8 @@ with `exclude` (a path, or a directory ending in `/`) when it is not an instruct
 reports. Set a positive `budget` in bytes for the full audit, or `checks routes` to check only
 document presence, skill frontmatter, local links and target reachability. Keep the policy with the adopter's gate.
 
-The audit groups the `skill` lines by skills folder and sums the description bytes of each group.
-Only the largest group counts toward the `budget`, and two equal groups count once.
-A harness discovers skills in one folder, so a skill and its pointer in a second folder never load together.
-The `cold-context` line and a `cold-budget` finding name the charged folder and its bytes.
-Every other skill rule still covers each listed skill in every folder.
+The cold context rule above counts tied folders once. The `cold-context` line and any `cold-budget` finding give the charged folder and bytes.
+All other skill checks cover every listed skill in every folder.
 
 Links are single-line inline links and reference definitions. Routes follow them two deep from the root; the full audit
 also checks every listed file's links and heading fragments. Prose excludes headings, tables and fenced code. No prose

@@ -1,22 +1,14 @@
 --!strict
+local Double = require("./test-double")
 local json = require("@std/json")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Journal = require("./lib/release-journal")
 
 local CANONICAL = "journal/web.json"
 local COMMIT = string.rep("a", 40)
 
 local function store(files: { [string]: string }, failing: string?): Journal.Store
-	return {
-		read = function(path: string): string?
-			return files[path]
-		end,
-		write = function(path: string, bytes: string)
-			assert(path ~= failing, "disk full")
-			files[path] = bytes
-		end,
-	}
+	return Double.store(files, Double.returns(failing))
 end
 
 local function digest(bytes: string): string
@@ -27,10 +19,7 @@ local function outcome(status: string, reason: string): string
 	return json.serialize({ target = "web", commit = COMMIT, status = status, reason = reason })
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("release journal", function()
 		it("reads all roots, including copies created after listing, and creates only in the primary", function()
 			local files: { [string]: string } = { ["archive/log/a"] = "approved" }
@@ -116,4 +105,4 @@ return function(suite: Verify.Harness)
 			expect(Journal.epochSeconds("2024-02-29T00:00:00Z")):toBe(1709164800)
 		end)
 	end)
-end
+end)

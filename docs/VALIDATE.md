@@ -8,7 +8,9 @@ lute setup
 lute pkg install --vendor --locked
 ```
 
-While editing, use `--file` to run one specification or `--tier fast` to run all the fast checks.
+[Specs](../tools/spec.luau) use Verify's `it`, `expect` and `describe`. Use `inDirectory(name, prefix, body)` for a case with a temporary directory.
+[Host fixtures](../tools/test-host.luau) accept injected Git and filesystem operations. [Test doubles](../tools/test-double.luau) provide fixed responses and an in-memory store with optional write failures.
+Run one file or all fast checks while editing.
 
 ```sh
 lute run tools/gate.luau --file extensions/luau/scoped-checks.verify.luau
@@ -17,6 +19,8 @@ lute run tools/gate.luau --tier fast
 
 If you add or remove a specification, run `lute run tools/check-test-manifest.luau --write`.
 If you change a public export, update the [API reference](api.md) page that owns it and, for a new module, the [surface list](../tools/public-surfaces.luau).
+
+If the `bloat` check fails, shorten or split the file. Lower a ratchet in the [policy](../tools/bloat.policy) when its file shrinks, and explain any raised number in the pull request.
 
 Commit your changes, then run `lute run tools/gate.luau` with a clean worktree. The full gate also tests a fresh clone.
 Its `ecosystem-scaffold` check needs network access: it installs the pinned libraries into a scratch project.
@@ -61,6 +65,7 @@ pull request. A changed specification must run through Verify.
 | Operator | [brief](../tools/lib/operator-brief.luau), [process](../tools/lib/operator-process.luau), [branch age](../tools/lib/branch-age.luau) | [brief spec](../tools/operator-brief.verify.luau), [summary spec](../tools/operator-summary.verify.luau), [process spec](../tools/operator-process.verify.luau), [branch age spec](../tools/branch-age.verify.luau) |
 | Check scheduling and reuse | [check-pool](../tools/lib/check-pool.luau), [host-load](../tools/lib/host-load.luau) | [check-pool spec](../tools/check-pool.lute.verify.luau), [host-load spec](../tools/host-load.verify.luau) |
 | Analysis, derived files and feature matrix | [ratchet](../tools/lib/analysis-ratchet.luau), [derived cache](../tools/lib/derived-cache.luau), [matrix](../tools/lib/feature-matrix.luau) | [ratchet spec](../tools/analysis-ratchet.verify.luau), [cache spec](../tools/derived-cache.verify.luau), [matrix spec](../tools/feature-matrix.verify.luau) |
+| Repository growth | [command](../tools/check-bloat.luau), [checker](../tools/lib/bloat-check.luau), [policy](../tools/bloat.policy) | [bloat spec](../tools/check-bloat.lute.verify.luau) |
 | Link anchors | [destinations](../tools/lib/markdown-destination.luau) | [anchor spec](../tools/markdown-destination.lute.verify.luau) |
 | Status feed | [status-feed](../tools/lib/status-feed.luau) | [status-feed spec](../tools/status-feed.verify.luau) |
 | Storage | [slots](../tools/lib/ops-slots.luau), [retention](../tools/lib/ops-retention.luau) | [storage spec](../tools/ops-storage.verify.luau), [slot range spec](../tools/ops-slots.lute.verify.luau) |

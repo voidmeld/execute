@@ -191,12 +191,7 @@ local function rojoRuntimePaths(projectSource: string): { string }
 	return paths
 end
 
-local function underRoot(file: string, root: string): boolean
-	return file == root or file:sub(1, #root + 1) == root .. "/"
-end
-
-local function runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
-	local failures: { string } = {}
+local function runtimeMatcher(roots: { string }): (string) -> boolean
 	local cleanedRoots: { string } = {}
 	for _, root in roots do
 		local cleaned = normalizePath(root)
@@ -204,19 +199,34 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 			table.insert(cleanedRoots, cleaned)
 		end
 	end
-	for _, rawPath in files do
-		local file = normalizePath(rawPath)
+	return function(file: string): boolean
 		if file:match("%.verify%.luau$") or isVendorPath(file) then
-			continue
+			return false
 		end
-		local mapped = false
 		for _, root in cleanedRoots do
-			if underRoot(file, root) then
-				mapped = true
-				break
+			if file == root or file:sub(1, #root + 1) == root .. "/" then
+				return true
 			end
 		end
-		if not mapped then
+		return false
+	end
+end
+
+local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
+	local matches = runtimeMatcher(roots)
+	local runtime: { string }, other: { string } = {}, {}
+	for _, rawPath in files do
+		table.insert(if matches(normalizePath(rawPath)) then runtime else other, rawPath)
+	end
+	return runtime, other
+end
+
+local function runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
+	local failures: { string } = {}
+	local matches = runtimeMatcher(roots)
+	for _, rawPath in files do
+		local file = normalizePath(rawPath)
+		if not matches(file) then
 			continue
 		end
 		local source = read(rawPath)
@@ -246,35 +256,6 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 	end
 	table.sort(failures)
 	return failures
-end
-
-local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
-	local cleanedRoots: { string } = {}
-	for _, root in roots do
-		local cleaned = normalizePath(root)
-		if cleaned ~= "" then
-			table.insert(cleanedRoots, cleaned)
-		end
-	end
-	local runtime: { string }, other: { string } = {}, {}
-	for _, rawPath in files do
-		local file = normalizePath(rawPath)
-		local mapped = false
-		if not file:match("%.verify%.luau$") and not isVendorPath(file) then
-			for _, root in cleanedRoots do
-				if underRoot(file, root) then
-					mapped = true
-					break
-				end
-			end
-		end
-		if mapped then
-			table.insert(runtime, rawPath)
-		else
-			table.insert(other, rawPath)
-		end
-	end
-	return runtime, other
 end
 
 local function duplicates(lock: string): { string }

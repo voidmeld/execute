@@ -37,6 +37,7 @@ return table.freeze({
 	"tools/analysis-ratchet.verify.luau",
 	"tools/antigravity-harness.verify.luau",
 	"tools/branch-age.verify.luau",
+	"tools/check-bloat.lute.verify.luau",
 	"tools/check-pool.lute.verify.luau",
 	"tools/checklist-host.verify.luau",
 	"tools/checklist.verify.luau",

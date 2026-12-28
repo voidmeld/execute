@@ -1,4 +1,5 @@
 --!strict
+local LaneHarness = require("./lane-harness")
 local json = require("@std/json")
 local Quota = require("./lane-quota")
 
@@ -22,18 +23,9 @@ export type Request = {
 	poll: number,
 }
 export type Result = { conversation: string, outcome: Outcome, report: string }
-export type Models = { heavy: string, medium: string, light: string }
-export type Efforts = { heavy: string?, medium: string?, light: string? }
-export type Harness = {
-	engine: string,
-	command: string?,
-	models: Models,
-	efforts: Efforts?,
-	args: (string, string, string, string?) -> { string },
-	reportOnStdout: boolean,
-	promptFlag: string?,
-	exhaustedUntil: (string, number) -> number?,
-}
+export type Models = LaneHarness.Models
+export type Efforts = LaneHarness.Efforts
+export type Harness = LaneHarness.Harness
 export type HarnessOptions = {
 	script: string,
 	command: string?,

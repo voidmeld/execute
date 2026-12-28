@@ -1,50 +1,45 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local CommandFake = require("../extensions/luau/command-fake")
 local HostLoad = require("./lib/host-load")
 local Stall = require("./lib/stall-state")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("host load and swap pressure", function()
-		test.it("parses macOS sysctl, Linux meminfo, free swap and memory pressure formats", function()
-			local mac = HostLoad.parseSwap("total = 24576.00M  used = 23200.00M  free = 1376.00M  (encrypted)\n")
-			expect(mac ~= nil):toBe(true)
-			if mac then
-				expect(mac.totalMiB):toBe(24576)
-				expect(mac.usedMiB):toBe(23200)
-				expect(mac.freeMiB):toBe(1376)
-				expect(mac.ratio > 0.94):toBe(true)
-				expect(mac.dynamic):toBe(true)
+return spec(function(it, expect, describe)
+	describe("host load and swap pressure", function()
+		it("parses macOS sysctl, Linux meminfo, free swap and memory pressure formats", function()
+			local function checkSwap(
+				source: string,
+				total: number,
+				used: number,
+				free: number,
+				dynamic: boolean,
+				minimum: number?
+			)
+				local swap = HostLoad.parseSwap(source)
+				expect(swap ~= nil):toBe(true)
+				if swap then
+					expect(swap.totalMiB):toBe(total)
+					expect(swap.usedMiB):toBe(used)
+					expect(swap.freeMiB):toBe(free)
+					if minimum then
+						expect(swap.ratio > minimum):toBe(true)
+					else
+						expect(swap.ratio):toBe(0.25)
+					end
+					expect(swap.dynamic):toBe(dynamic)
+				end
 			end
-			local gib = HostLoad.parseSwap("total = 16.00G  used = 4.00G  free = 12.00G")
-			expect(gib ~= nil):toBe(true)
-			if gib then
-				expect(gib.totalMiB):toBe(16384)
-				expect(gib.usedMiB):toBe(4096)
-				expect(gib.ratio):toBe(0.25)
-				expect(gib.dynamic):toBe(true)
-			end
-			local linux = HostLoad.parseSwap("MemTotal: 16000000 kB\nSwapTotal: 4194304 kB\nSwapFree: 3145728 kB\n")
-			expect(linux ~= nil):toBe(true)
-			if linux then
-				expect(linux.totalMiB):toBe(4096)
-				expect(linux.usedMiB):toBe(1024)
-				expect(linux.freeMiB):toBe(3072)
-				expect(linux.ratio):toBe(0.25)
-				expect(linux.dynamic):toBe(false)
-			end
-			local freeCmd = HostLoad.parseSwap("Mem: 32768 12000 20768\nSwap: 8192 2048 6144\n")
-			expect(freeCmd ~= nil):toBe(true)
-			if freeCmd then
-				expect(freeCmd.totalMiB):toBe(8192)
-				expect(freeCmd.usedMiB):toBe(2048)
-				expect(freeCmd.freeMiB):toBe(6144)
-				expect(freeCmd.dynamic):toBe(false)
-			end
+			checkSwap(
+				"total = 24576.00M  used = 23200.00M  free = 1376.00M  (encrypted)\n",
+				24576,
+				23200,
+				1376,
+				true,
+				0.94
+			)
+			checkSwap("total = 16.00G  used = 4.00G  free = 12.00G", 16384, 4096, 12288, true)
+			checkSwap("MemTotal: 16000000 kB\nSwapTotal: 4194304 kB\nSwapFree: 3145728 kB\n", 4096, 1024, 3072, false)
+			checkSwap("Mem: 32768 12000 20768\nSwap: 8192 2048 6144\n", 8192, 2048, 6144, false)
 			expect(HostLoad.parseSwap("unrelated text")):toBeNil()
 			expect(HostLoad.parseMemoryPressure("1\n")):toBe(1)
 			expect(HostLoad.parseMemoryPressure("2\n")):toBe(2)
@@ -53,29 +48,17 @@ return function(suite: Verify.Harness)
 			expect(HostLoad.parseMemoryPressure("warn\n")):toBeNil()
 		end)
 
-		test.it("probes load, swap and memory pressure through injected command runners", function()
+		it("probes load, swap and memory pressure through injected command runners", function()
+			local function step(argv: { string }, output: string, failure: string?): CommandFake.Step
+				return { argv = argv, result = CommandFake.result(output, failure) }
+			end
 			local fake = CommandFake.new({
-				{ argv = { "getconf", "_NPROCESSORS_ONLN" }, result = CommandFake.result("12\n") },
-				{
-					argv = { "uptime" },
-					result = CommandFake.result("10:00 up 2 days, load averages: 14.40 12.00 10.00\n"),
-				},
-				{
-					argv = { "sysctl", "-n", "vm.swapusage" },
-					result = CommandFake.result("total = 20480.00M  used = 10240.00M  free = 10240.00M\n"),
-				},
-				{
-					argv = { "sysctl", "-n", "vm.swapusage" },
-					result = CommandFake.result("", "sysctl unavailable"),
-				},
-				{
-					argv = { "sysctl", "-n", "kern.memorystatus_vm_pressure_level" },
-					result = CommandFake.result("4\n"),
-				},
-				{
-					argv = { "sysctl", "-n", "kern.memorystatus_vm_pressure_level" },
-					result = CommandFake.result("", "sysctl unavailable"),
-				},
+				step({ "getconf", "_NPROCESSORS_ONLN" }, "12\n"),
+				step({ "uptime" }, "10:00 up 2 days, load averages: 14.40 12.00 10.00\n"),
+				step({ "sysctl", "-n", "vm.swapusage" }, "total = 20480.00M  used = 10240.00M  free = 10240.00M\n"),
+				step({ "sysctl", "-n", "vm.swapusage" }, "", "sysctl unavailable"),
+				step({ "sysctl", "-n", "kern.memorystatus_vm_pressure_level" }, "4\n"),
+				step({ "sysctl", "-n", "kern.memorystatus_vm_pressure_level" }, "", "sysctl unavailable"),
 			})
 			local sample = HostLoad.probe(fake.run)()
 			expect(sample):toEqual({ average = 14.4, cores = 12 })
@@ -98,7 +81,7 @@ return function(suite: Verify.Harness)
 			fake.assertDone()
 		end)
 
-		test.it("reports old, quiet processes by real footprint, including compressed memory", function()
+		it("reports old, quiet processes by real footprint, including compressed memory", function()
 			local census = table.concat({
 				"42 1 501 02-16:00:00 18.0 /Apps/Editor.app/editor",
 				"43 1 501 02-16:00:00 90.0 /Apps/Editor.app/editor",
@@ -151,7 +134,7 @@ return function(suite: Verify.Harness)
 			expect(#strict):toBe(3)
 		end)
 
-		test.it(
+		it(
 			"handles dynamic macOS swap safely while enforcing fixed swap, memory pressure and explicit limits",
 			function()
 				expect(HostLoad.overloaded({
@@ -199,4 +182,4 @@ return function(suite: Verify.Harness)
 			end
 		)
 	end)
-end
+end)

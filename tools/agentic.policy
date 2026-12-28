@@ -38,6 +38,10 @@ skill .agents/skills/execute-operate/SKILL.md
 skill .claude/skills/execute-operate/SKILL.md
 target docs/AGENTIC-STANDARD.md
 target tools/check-agentic.luau
+target tools/bloat.policy
+target tools/check-bloat.luau
+target tools/check-bloat.lute.verify.luau
+target tools/lib/bloat-check.luau
 target tools/agentic.verify.luau
 target docs/VALIDATE.md
 target docs/api.md

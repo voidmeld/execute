@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local PublishTargets = require("./publish-targets")
 
 local function row(name: string, universeId: string, placeId: string, output: string?): PublishTargets.Row
@@ -17,10 +16,7 @@ local function refusal(rows: { PublishTargets.Row }): string?
 	return problem
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("publish targets", function()
 		it("keeps declared order and derives a missing output from the target name", function()
 			local targets = matrix()
@@ -153,4 +149,4 @@ return function(suite: Verify.Harness)
 			expect(PublishTargets.settled({})):toBe(nil)
 		end)
 	end)
-end
+end)

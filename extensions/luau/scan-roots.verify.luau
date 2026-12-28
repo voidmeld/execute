@@ -1,15 +1,11 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
 local Impacted = require("./impacted-groups")
 local ScanRoots = require("./scan-roots")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("declared scan roots", function()
-		test.it("reads one declared list and refuses anything it cannot read whole", function()
+return spec(function(it, expect, describe)
+	describe("declared scan roots", function()
+		it("reads one declared list and refuses anything it cannot read whole", function()
 			local cases: { { text: string, roots: { string }?, problem: string? } } = {
 				{ text = "return 1" },
 				{ text = "local SCAN_ROOTS = { \"docs\", 'src/ui', }", roots = { "docs", "src/ui" } },
@@ -29,7 +25,7 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
-		test.it("asks a file that calls a scanner to declare what it scans", function()
+		it("asks a file that calls a scanner to declare what it scans", function()
 			local scanners = { "fs.listDirectory", "collect" }
 			expect(ScanRoots.problem('fs.listDirectory("docs")', scanners)):toBe("scan_roots_missing:fs.listDirectory")
 			expect(ScanRoots.problem('collect ("docs")', scanners)):toBe("scan_roots_missing:collect")
@@ -38,7 +34,7 @@ return function(suite: Verify.Harness)
 			expect(ScanRoots.problem("local SCAN_ROOTS = {}\ncollect(SCAN_ROOTS)", scanners)):toBe("scan_roots_invalid")
 		end)
 
-		test.it("selects a group for a change, a new file or a deletion below a root that it reaches", function()
+		it("selects a group for a change, a new file or a deletion below a root that it reaches", function()
 			local files: { [string]: string } = {
 				["docs.verify.luau"] = 'require("./reader")',
 				["reader.luau"] = 'local SCAN_ROOTS = { "docs" }',
@@ -59,4 +55,4 @@ return function(suite: Verify.Harness)
 			expect(tostring(problem)):toContain("reader.luau: scan_roots_invalid")
 		end)
 	end)
-end
+end)

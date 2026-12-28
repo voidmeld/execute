@@ -1,8 +1,7 @@
 # API reference
 
-Each page describes the public API of a group of Luau modules: what each call accepts, what it returns and how it can fail.
-The public-surface check requires an entry in these pages for every exported member and type of a module listed in `tools/public-surfaces.luau`.
-The [module reference](api/modules.md) lists every export of the host modules by module, and names the topical page for each module documented there instead.
+Find arguments, results and failures by task below or by path in the [module reference](api/modules.md).
+The public-surface check requires documentation for every member and type exported by modules in `tools/public-surfaces.luau`.
 
 | Task | Reference |
 | --- | --- |
@@ -25,5 +24,6 @@ The [module reference](api/modules.md) lists every export of the host modules by
 | Reopen a Studio place already synced to its Rojo server, with no panel clicks | [Rojo endpoint](api/roblox.md#rojo-endpoint) |
 | Find calls, choose checks for changed files and reuse passed checks | [Source checks](api/checks.md) |
 | Refuse new type errors, cache generated files or audit a feature table | [Analysis ratchet](api/checks.md#analysis-ratchet), [derived outputs](api/checks.md#derived-outputs), [feature matrix](api/checks.md#feature-matrix) |
+| Refuse oversized files, growing trees, dumped tables and dated docs | [Bloat check](api/checks.md#bloat-check) |
 | Check license, comments and links in a project | [Repository checks](api/checks.md#repository-checks) |
 | Merge Markdown tables row by row when branches change different rows | [Row merge driver](api/checks.md#row-merge-driver) |

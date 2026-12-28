@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local PhaseTiming = require("./lib/phase-timing")
 
 local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> ())
@@ -19,10 +18,7 @@ local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> (
 	end
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("phase timing", function()
 		it("times a phase with the injected clock, logs it and returns the work's values", function()
 			local timer, logs, advance = fixture()
@@ -111,4 +107,4 @@ return function(suite: Verify.Harness)
 			}, "\n"))
 		end)
 	end)
-end
+end)

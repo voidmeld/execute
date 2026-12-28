@@ -1,7 +1,6 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local GitBatch = require("./git-batch")
 
 local sha = string.rep("a", 40)
@@ -18,10 +17,8 @@ local function host(output: string?): GitBatch.Host
 	}
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-	test.it("hashes 500 unique paths in one call and reports exact drift", function()
+return spec(function(it, expect)
+	it("hashes 500 unique paths in one call and reports exact drift", function()
 		local paths: { string } = {}
 		for index = 1, 500 do
 			table.insert(paths, "dir/file " .. index)
@@ -44,7 +41,7 @@ return function(suite: Verify.Harness)
 		expect(calls):toBe(3)
 	end)
 
-	test.it("deduplicates binary files and resolves only tracked bytes", function()
+	it("deduplicates binary files and resolves only tracked bytes", function()
 		local source = host(header .. sha .. " blob 3\0a\0\n\0" .. missing)
 		source.resolve = string.upper
 		source.fallback = function(path)
@@ -56,7 +53,7 @@ return function(suite: Verify.Harness)
 		expect(files):toEqual({ [path] = "A\0\n", generated = "" })
 	end)
 
-	test.it("distinguishes missing files, trees, broken batches and unavailable commits", function()
+	it("distinguishes missing files, trees, broken batches and unavailable commits", function()
 		local function problem(output: string?): string?
 			return GitBatch.problem(host(output), sha, { generated = "hash" })
 		end
@@ -68,7 +65,7 @@ return function(suite: Verify.Harness)
 		expect(problem(sha .. "^{commit} missing\0" .. missing)):toBe("candidate_commit_missing:" .. sha)
 	end)
 
-	test.it("avoids Git for empty or invalid requests", function()
+	it("avoids Git for empty or invalid requests", function()
 		local source = host(nil)
 		expect(GitBatch.problem(source, sha, {}) == nil):toBe(true)
 		expect(GitBatch.problem(source, "HEAD", {})):toBe("candidate_commit_invalid")
@@ -76,7 +73,7 @@ return function(suite: Verify.Harness)
 			expect(GitBatch.problem(source, sha, { [path] = "" })):toBe("candidate_path_invalid:" .. path)
 		end
 	end)
-	test.it("hashes unique working files once and restores positional duplicates", function()
+	it("hashes unique working files once and restores positional duplicates", function()
 		local source = host(nil)
 		local calls = 0
 		local second = string.rep("b", 40)
@@ -98,7 +95,7 @@ return function(suite: Verify.Harness)
 		end
 	end)
 
-	test.it("accepts long blob IDs and rejects incomplete or malformed batches", function()
+	it("accepts long blob IDs and rejects incomplete or malformed batches", function()
 		local long = string.rep("c", 64)
 		local function hash(output: string?)
 			return GitBatch.hashWorkingTreeFiles(host(output), ".", { "a", "b" })
@@ -123,7 +120,7 @@ return function(suite: Verify.Harness)
 		expect(reason):toBe("working_batch_failed:timeout")
 	end)
 
-	test.it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
+	it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
 		local source = host(nil)
 		source.batch = function(): (string?, string?)
 			error("unexpected Git")
@@ -136,7 +133,7 @@ return function(suite: Verify.Harness)
 		end
 	end)
 
-	test.it("verifies tracked blobs via batch-check tree identity and hashes only dynamic or extra paths", function()
+	it("verifies tracked blobs via batch-check tree identity and hashes only dynamic or extra paths", function()
 		local tree = string.rep("b", 40)
 		local calls: { { string } } = {}
 		local batchInputs: { string } = {}
@@ -181,7 +178,7 @@ return function(suite: Verify.Harness)
 		expect(GitBatch.verifyTree(source, sha, "bad", { ["a.luau"] = "x" })):toBe("candidate_tree_invalid")
 	end)
 
-	test.it("reads one exact remote branch in a single ls-remote call", function()
+	it("reads one exact remote branch in a single ls-remote call", function()
 		local long = string.rep("c", 64)
 		local calls = 0
 		local source = host(nil)
@@ -198,7 +195,7 @@ return function(suite: Verify.Harness)
 		expect((GitBatch.remoteRef(host(long .. "\trefs/heads/a/b\r\n"), "origin", "a/b"))):toBe(long)
 	end)
 
-	test.it("reports failed, missing, ambiguous and malformed remote replies", function()
+	it("reports failed, missing, ambiguous and malformed remote replies", function()
 		local line = sha .. "\trefs/heads/main\n"
 		local cases: { { output: string?, reason: string } } = {
 			{ output = nil, reason = "remote_batch_failed:timeout" },
@@ -217,7 +214,7 @@ return function(suite: Verify.Harness)
 		end
 	end)
 
-	test.it("rejects unsafe remote arguments before Git runs", function()
+	it("rejects unsafe remote arguments before Git runs", function()
 		local source = host(nil)
 		source.batch = function(): (string?, string?)
 			error("unexpected Git")
@@ -231,4 +228,4 @@ return function(suite: Verify.Harness)
 			expect(refReason):toBe("remote_ref_invalid:" .. value)
 		end
 	end)
-end
+end)

@@ -1,7 +1,6 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local Hygiene = require("./lane-hygiene")
 local WorkerSetup = require("./worker-setup")
 
@@ -129,9 +128,7 @@ local function fixture()
 	}
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("lane hygiene", function()
 		it("matches detached lane paths through directory aliases and still reports idle branch work", function()
 			local f = fixture()
@@ -257,4 +254,4 @@ return function(suite: Verify.Harness)
 			expect(f.paths["/lanes/started"]):toBe("started")
 		end)
 	end)
-end
+end)

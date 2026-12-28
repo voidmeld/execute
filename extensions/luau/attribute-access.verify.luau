@@ -1,10 +1,8 @@
 --!strict
 local Access = require("./attribute-access")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+local spec = require("../../tools/spec")
+
+return spec(function(it, expect, describe)
 	describe("attribute access", function()
 		it("checks configured receivers, carried keys and bounded writes", function()
 			local check = Access.configure({
@@ -22,4 +20,4 @@ return function(suite: Verify.Harness)
 			expect(#check.lintFile("example", 'node:SetAttribute("X", "12345")')):toBe(1)
 		end)
 	end)
-end
+end)

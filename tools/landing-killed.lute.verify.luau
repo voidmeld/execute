@@ -1,13 +1,13 @@
 --!strict
+local Host = require("./test-host")
 local fs = require("@std/fs")
 local process = require("@std/process")
-local Bdd = require("@verify/src/bdd")
 local LandHost = require("./lib/land-host")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
 local Queue = require("./lib/land-queue")
 local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 
 local PASS = { "/bin/sh", "-c", "exit 0" }
 local KILLED = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
@@ -26,11 +26,7 @@ local function never(): boolean
 	return false
 end
 
-local function git(cwd: string, ...: string): string
-	local result = process.run({ "git", ... }, { cwd = cwd })
-	assert(result.ok, result.stderr)
-	return (result.stdout:gsub("%s+$", ""))
-end
+local git = Host.git(process.run)
 
 type Case = {
 	setup: { string }?,
@@ -123,13 +119,10 @@ local function land(directory: string, case: Case): (string?, boolean)
 	return outcome.failed.lane or outcome.held, git(origin, "rev-parse", "main") ~= base
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("a landing whose command dies", function()
+return spec(function(it, expect, describe, inDirectory)
+	describe("a landing whose command dies", function()
 		local function holds(label: string, case: Case, reason: string, lands: boolean?)
-			test.it(label, function()
+			it(label, function()
 				Temporary.run(Temporary.root(), "killed-landing", function(directory)
 					local failure, pushed = land(directory, case)
 					expect(pushed):toBe(lands == true)
@@ -157,19 +150,22 @@ return function(suite: Verify.Harness)
 			holds("reports a package install that " .. ending.name, { install = command }, reason, true)
 		end
 
-		test.it("does not count a push that was killed before it sent anything, and keeps the lane", function()
-			Temporary.run(Temporary.root(), "killed-push", function(directory)
+		inDirectory(
+			"does not count a push that was killed before it sent anything, and keeps the lane",
+			"killed-push",
+			function(directory)
 				local failure, pushed = land(directory, { push = "kill -KILL $PPID" })
 				expect(pushed):toBe(false)
 				expect(failure or "landed"):toContain("ended by signal 9")
 				expect(fs.exists(directory .. "/lane/change")):toBe(true)
 				expect(git(directory .. "/repo", "branch", "--list", "work/lane")):toContain("work/lane")
-				return true
-			end)
-		end)
+			end
+		)
 
-		test.it("finds lost pushes in the queue's own record with the documented command", function()
-			Temporary.run(Temporary.root(), "lost-push", function(directory)
+		inDirectory(
+			"finds lost pushes in the queue's own record with the documented command",
+			"lost-push",
+			function(directory)
 				land(directory, {})
 				local repo = directory .. "/repo"
 				local kept = git(repo, "rev-parse", "origin/main")
@@ -195,22 +191,18 @@ return function(suite: Verify.Harness)
 				local result = process.run({ "/bin/sh", "-c", command }, { cwd = repo })
 				expect(result.stdout):toBe(("missing: lost %s\nmissing: logged %s\n"):format(lost, logged))
 				expect(result.exitcode):toBe(0)
-				return true
-			end)
-		end)
+			end
+		)
 
-		test.it("pushes the same lane when every command passes", function()
-			Temporary.run(Temporary.root(), "passing-landing", function(directory)
-				local failure, pushed = land(directory, {
-					group = PASS,
-					beforeCheck = PASS,
-					beforePush = PASS,
-					install = PASS,
-				})
-				expect(failure):toBe(nil)
-				expect(pushed):toBe(true)
-				return true
-			end)
+		inDirectory("pushes the same lane when every command passes", "passing-landing", function(directory)
+			local failure, pushed = land(directory, {
+				group = PASS,
+				beforeCheck = PASS,
+				beforePush = PASS,
+				install = PASS,
+			})
+			expect(failure):toBe(nil)
+			expect(pushed):toBe(true)
 		end)
 	end)
-end
+end)

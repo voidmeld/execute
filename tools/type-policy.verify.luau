@@ -2,8 +2,7 @@
 
 local fs = require("@std/fs")
 local process = require("@lute/process")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("./spec")
 local TemporaryDirectory = require("@verify/src/checks").temporaryDirectory
 
 type Probe = { name: string, source: string, accepted: boolean }
@@ -20,9 +19,7 @@ local probes: { Probe } = {
 	{ name = "rejects unchecked files", source = "--!nocheck\nreturn 1\n", accepted = false },
 }
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("repository syntax policy", function()
 		for _, probe in probes do
 			it(probe.name, function()
@@ -38,4 +35,4 @@ return function(suite: Verify.Harness)
 			end)
 		end
 	end)
-end
+end)

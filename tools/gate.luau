@@ -77,6 +77,7 @@ local producers: { Gate.ProducerDraft } = {
 	script("license", "tools/check-license.luau"),
 	command("links", { binaries.lute, "run", "tools/check-links.luau", "--all" }),
 	script("agentic", "tools/check-agentic.luau"),
+	command("bloat", { binaries.lute, "run", "tools/check-bloat.luau", "tools/bloat.policy" }),
 	script("type-policy", "tools/check-no-any.luau"),
 	script("command-results", "tools/check-command-results.luau"),
 	script("spec-style", "tools/check-spec-style.luau"),

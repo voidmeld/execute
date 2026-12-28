@@ -1,7 +1,6 @@
 --!strict
 local json = require("@std/json")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Antigravity = require("./lib/antigravity-harness")
 
 local TOKEN = "fixture-session-secret"
@@ -141,10 +140,7 @@ local function request(timeout: number?): Antigravity.Request
 	}
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("antigravity connection", function()
 		it("refuses when the app has written no language server hub", function()
 			local post = server({})
@@ -457,4 +453,4 @@ return function(suite: Verify.Harness)
 			)
 		end)
 	end)
-end
+end)

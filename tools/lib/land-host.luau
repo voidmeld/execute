@@ -105,6 +105,13 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		return result
 	end
 
+	local function beforeRelease(cwd: string)
+		if policy.beforeRelease then
+			policy.beforeRelease(function(argv)
+				return capture(argv, cwd, policy.timeout(argv))
+			end)
+		end
+	end
 	local function advance(command: { string }, cwd: string): process.ProcessResult
 		local branch = checked({ "git", "branch", "--show-current" }, cwd)
 		assert(branch.stdout:match("([^\r\n]+)[\r\n]*$") == config.main, "expected primary main")
@@ -192,11 +199,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 				if mergeOnly(command) then
 					return ""
 				end
-				if policy.beforeRelease then
-					policy.beforeRelease(function(argv)
-						return capture(argv, cwd, policy.timeout(argv))
-					end)
-				end
+				beforeRelease(cwd)
 				local log = policy.releaseLog(config)
 				fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
 				fs.createDirectory(directory, { makeParents = true })
@@ -243,11 +246,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		if mergeOnly(command) then
 			return merged
 		end
-		if policy.beforeRelease then
-			policy.beforeRelease(function(argv)
-				return capture(argv, cwd, policy.timeout(argv))
-			end)
-		end
+		beforeRelease(cwd)
 		local log = policy.releaseLog(config)
 		fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
 		print("SHIP " .. config.branch .. " log=" .. log)

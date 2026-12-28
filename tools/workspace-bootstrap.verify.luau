@@ -1,6 +1,6 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local Double = require("./test-double")
+local spec = require("./spec")
 local Bootstrap = require("./lib/workspace-bootstrap")
 local Setup = require("../extensions/luau/worker-setup")
 
@@ -28,12 +28,8 @@ local function run(fixture: Fixture, options: Bootstrap.Options, after: { Setup.
 			exists = function(path)
 				return fixture.paths[path] == true
 			end,
-			modified = function()
-				return nil
-			end,
-			read = function()
-				return nil
-			end,
+			modified = Double.returns(nil),
+			read = Double.returns(nil),
 			write = function() end,
 			remove = function() end,
 			createDirectory = function(path)
@@ -50,9 +46,7 @@ local function fixture(code: number?): Fixture
 	return { commands = {}, lines = {}, paths = {}, code = code or 0 }
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("workspace bootstrap", function()
 		it("parses one path and its options and refuses anything else", function()
 			local parsed = Bootstrap.parse({ "../lane", "--branch=fix", "--base=next", "--check" }, "main")
@@ -95,4 +89,4 @@ return function(suite: Verify.Harness)
 			expect(state.lines):toEqual({ "workspace is current" })
 		end)
 	end)
-end
+end)

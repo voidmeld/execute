@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("../../tools/lib/release-fields")
 local json = require("@std/json")
 local Evidence = require("./place-evidence")
 local Journal = require("../../tools/lib/release-journal")
@@ -44,10 +45,6 @@ local UNKNOWN_VERSION = "reconciled_published_unknown_version"
 local ATTEMPTS = table.freeze({ "refused", "ambiguous", "hold", "published-awaiting-player", "verified" })
 local PreparedPublish = {}
 
-local function isCommit(value: unknown): boolean
-	return type(value) == "string" and (#value == 40 or #value == 64) and value:match("^[0-9a-f]+$") ~= nil
-end
-
 local function isDigest(value: unknown): boolean
 	return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
 end
@@ -78,7 +75,8 @@ function PreparedPublish.decode(policy: Policy, bytes: string?): (json.Object?, 
 			allowed.reconciliation = receipt.status == "HOLD"
 				and (receipt.reason == UNPUBLISHED or receipt.reason == UNKNOWN_VERSION)
 				and type(receipt.reconciliation) == "table"
-			return isCommit(receipt.commit)
+			return type(receipt.commit) == "string"
+				and Fields.commit(receipt.commit)
 				and Evidence.matchesPrepared(receipt.attempt, policy.target.paths, isDigest)
 				and (policy.validate == nil or policy.validate(receipt, allowed))
 		end,
@@ -122,7 +120,7 @@ end
 
 local function prepared(policy: Policy, host: Host, input: Input): (json.Object?, string?)
 	local paths = policy.target.paths
-	if not isCommit(input.commit) or not policy.validIdentity(input) then
+	if type(input.commit) ~= "string" or not Fields.commit(input.commit) or not policy.validIdentity(input) then
 		return nil, "source_identity_invalid"
 	elseif input.artifact == "" or input.projectBytes == "" or input.identityBytes == "" then
 		return nil, "prepared_bytes_missing"

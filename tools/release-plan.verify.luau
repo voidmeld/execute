@@ -1,7 +1,6 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
-local ReleaseJournal = require("./lib/release-journal")
+local Double = require("./test-double")
+local spec = require("./spec")
 local ReleasePlan = require("./lib/release-plan")
 
 local COMMIT = string.rep("a", 40)
@@ -32,22 +31,11 @@ local function refusal(change: (ReleasePlan.Plan) -> ()): string?
 	return problem
 end
 
-local function store(files: { [string]: string }, failing: string?): ReleaseJournal.Store
-	return {
-		read = function(path: string): string?
-			return files[path]
-		end,
-		write = function(path: string, bytes: string)
-			assert(path ~= failing, "disk full")
-			files[path] = bytes
-		end,
-	}
+local function store(files: { [string]: string }, failing: string?)
+	return Double.store(files, Double.returns(failing))
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("release plan", function()
 		it("creates a copy of a complete plan and refuses an incomplete one", function()
 			local source = draft()
@@ -177,9 +165,7 @@ return function(suite: Verify.Harness)
 				"receipt_write_failed"
 			)
 			local lossy = store({})
-			lossy.read = function(): string?
-				return nil
-			end
+			lossy.read = Double.returns(nil)
 			expect(ReleasePlan.write(lossy, "journal/plan.json", plan)):toBe("receipt_readback_failed")
 		end)
 
@@ -216,4 +202,4 @@ return function(suite: Verify.Harness)
 			expect(ReleasePlan.lines(plan)[5]):toBe("gate build required: unproven")
 		end)
 	end)
-end
+end)

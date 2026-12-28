@@ -4,6 +4,11 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.67.0
+
+- Added [`CheckBloat` and `BloatCheck`](docs/api/checks.md#bloat-check) to refuse oversized files, growing legacy files and directory trees, dumped table literals and dated entries in timeless docs, all from one policy file.
+- Shared lane harness types, release field checks and runtime file selection across their consumers, and centralized the Verify setup and test fixtures. Existing interfaces and commands are unchanged.
+
 ## 0.66.0
 
 - Added [`ReleasePipeline`](docs/api/release.md#release-pipeline) to take one commit through ordered channels with a resumable record, a dry run, a background-check hook and a guarded release checkout.

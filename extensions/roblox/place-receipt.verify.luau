@@ -1,11 +1,9 @@
 --!strict
 local Receipt = require("./place-receipt")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 local json = require("@std/json")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
+return spec(function(it, expect)
 	local contract: Receipt.Contract = {
 		name = "place.v1",
 		target = "lobby",
@@ -31,19 +29,19 @@ return function(suite: Verify.Harness)
 	local function accepted(row: json.Object): boolean
 		return Receipt.decode(json.serialize(row), contract) ~= nil
 	end
-	test.it("requires destination and adopter binding and rejects undeclared fields", function()
+	it("requires destination and adopter binding and rejects undeclared fields", function()
 		local row = record("PENDING")
-		test.expect(accepted(row)):toBe(true)
+		expect(accepted(row)):toBe(true)
 		row.readback = {}
-		test.expect(accepted(row)):toBe(false)
+		expect(accepted(row)):toBe(false)
 		row.readback = nil
 		row.operator = "unknown"
-		test.expect(accepted(row)):toBe(false)
+		expect(accepted(row)):toBe(false)
 		row.operator = "builder"
 		row.placeId = "3"
-		test.expect(accepted(row)):toBe(false)
+		expect(accepted(row)):toBe(false)
 	end)
-	test.it("requires complete publication evidence and a verified observation", function()
+	it("requires complete publication evidence and a verified observation", function()
 		local row = record("VERIFIED")
 		row.reason = "joined"
 		for _, key in
@@ -56,24 +54,24 @@ return function(suite: Verify.Harness)
 				"playerObservation",
 			}
 		do
-			test.expect(accepted(row)):toBe(false)
+			expect(accepted(row)):toBe(false)
 			row[key] = "evidence"
 		end
-		test.expect(accepted(row)):toBe(true)
+		expect(accepted(row)):toBe(true)
 		row.status = "PUBLISHED_AWAITING_PLAYER"
-		test.expect(accepted(row)):toBe(false)
+		expect(accepted(row)):toBe(false)
 		row.playerObservation = nil
-		test.expect(accepted(row)):toBe(true)
+		expect(accepted(row)):toBe(true)
 	end)
-	test.it("accepts partial failed attempts while rejecting unknown dispositions", function()
+	it("accepts partial failed attempts while rejecting unknown dispositions", function()
 		for _, status in { "REFUSED", "AMBIGUOUS", "HOLD" } do
 			local row = record(status)
-			test.expect(accepted(row)):toBe(false)
+			expect(accepted(row)):toBe(false)
 			row.reason = "read_failed"
 			row.publishFailure = {}
-			test.expect(accepted(row)):toBe(true)
+			expect(accepted(row)):toBe(true)
 			row.status = "UNKNOWN"
-			test.expect(accepted(row)):toBe(false)
+			expect(accepted(row)):toBe(false)
 		end
 	end)
-end
+end)

@@ -1,8 +1,7 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
 local Brief = require("./lib/operator-brief")
 local Process = require("./lib/operator-process")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 
 local SEAT: Process.Seat = { as = "an established user on a phone", move = "use it and record a clip" }
 local GATE: Process.Gate = { name = "fixture gate", pattern = "fixture%-gate%.luau$", move = "write the gate" }
@@ -42,12 +41,9 @@ local function judge(releases: { string }, quiet: { [string]: boolean }?): Brief
 	})[1]
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("operator process", function()
-		test.it("refuses dispatch until reports are read and overdue finished work is resolved", function()
+return spec(function(it, expect, describe)
+	describe("operator process", function()
+		it("refuses dispatch until reports are read and overdue finished work is resolved", function()
 			local function action(lane: string): string
 				return "resolve " .. lane
 			end
@@ -63,7 +59,7 @@ return function(suite: Verify.Harness)
 			expect(#Process.finishFirst({}, finished, 20, 10, action, action)):toBe(0)
 		end)
 
-		test.it("uses the first weakest layer of the latest row and counts every running lane", function()
+		it("uses the first weakest layer of the latest row and counts every running lane", function()
 			local rows = {
 				{ { name = "Import", rank = 0, finding = "old" } },
 				{
@@ -81,7 +77,7 @@ return function(suite: Verify.Harness)
 			expect(Process.mission({}, {}, 1, "grade")[1].broken):toBe(true)
 		end)
 
-		test.it("counts releases on the requested day by their retained enqueue reason", function()
+		it("counts releases on the requested day by their retained enqueue reason", function()
 			local releases: { Process.Release } = {
 				{ day = "today", reason = "visible" },
 				{ day = "today" },
@@ -97,7 +93,7 @@ return function(suite: Verify.Harness)
 			expect(Process.releaseShare(releases, "tomorrow", visible, 1, "review")[1].broken):toBeNil()
 		end)
 
-		test.it("lists only outstanding owner actions as information", function()
+		it("lists only outstanding owner actions as information", function()
 			local items = Process.ownerWaits("- [ ] Choose scope\r\n- [x] Pick name\n- [ ] Grant access")
 			expect(#items):toBe(2)
 			expect(items[1].text):toBe("Choose scope")
@@ -105,7 +101,7 @@ return function(suite: Verify.Harness)
 			expect(items[2].move):toBeNil()
 			expect(Process.ownerWaits("- [x] Done")[1].text):toBe("nothing waits on the owner")
 		end)
-		test.it("asks for an entry as an established user until the live release has one with evidence", function()
+		it("asks for an entry as an established user until the live release has one with evidence", function()
 			local missing = Process.entered(Process.entry(nil, "r2"), "r2", SEAT)[1]
 			expect(missing.text):toBe("nobody has entered r2 as an established user on a phone")
 			expect(missing.move):toBe(SEAT.move)
@@ -120,7 +116,7 @@ return function(suite: Verify.Harness)
 			expect(found.move):toBeNil()
 		end)
 
-		test.it("refuses an entry without evidence and a damaged ledger", function()
+		it("refuses an entry without evidence and a damaged ledger", function()
 			local entry: Process.Entry = { who = "Old Account", evidence = "clip.mp4" }
 			expect(pcall(Process.recordEntry, nil, "r1", entry, nil)):toBe(false)
 			expect(pcall(Process.recordEntry, nil, "r1", entry, 0)):toBe(false)
@@ -130,7 +126,7 @@ return function(suite: Verify.Harness)
 			expect(pcall(Process.entry, "r1 a clip.mp4\n", "r1")):toBe(false)
 		end)
 
-		test.it("lists a missing gate as broken and names the one that exists", function()
+		it("lists a missing gate as broken and names the one that exists", function()
 			local missing = Process.gate("checks/01-first.luau\nchecks/02-second.luau", GATE)[1]
 			expect(missing.text):toBe("no fixture gate runs before a release")
 			expect(missing.broken):toBe(true)
@@ -140,7 +136,7 @@ return function(suite: Verify.Harness)
 			expect(found.broken):toBeNil()
 		end)
 
-		test.it("reads the last judge run and the build it judged from a scoreboard", function()
+		it("reads the last judge run and the build it judged from a scoreboard", function()
 			local board =
 				"| Run | Search |\n| --- | --- |\n| 2026-01-01 run 1 at a1 | weak |\n| 2026-01-09 run 2 at b0 | fair |"
 			local label, build = Process.lastRun(board)
@@ -152,7 +148,7 @@ return function(suite: Verify.Harness)
 			expect((Process.lastRun("| Run | Search |"))):toBeNil()
 		end)
 
-		test.it("asks for the judge after the configured number of visible releases since its last run", function()
+		it("asks for the judge after the configured number of visible releases since its last run", function()
 			local waiting = judge({ "a9", "b1", "b1", "b2" })
 			expect(waiting.text):toBe("2 visible releases since 2026-01-01 run 3 at b0")
 			expect(waiting.move):toBeNil()
@@ -164,7 +160,7 @@ return function(suite: Verify.Harness)
 			expect(judge({ "b1", "b2", "b3", "b4" }, { b2 = true }).move):toBe("brief the judge")
 		end)
 
-		test.it("lists an idle simplification lane as broken only while the size is over its target", function()
+		it("lists an idle simplification lane as broken only while the size is over its target", function()
 			local size: Process.Size =
 				{ what = "tools", lines = 420, target = 190, running = false, move = "brief one" }
 			local idle = Process.simplify(size)
@@ -178,7 +174,7 @@ return function(suite: Verify.Harness)
 			expect(#Process.simplify(size)):toBe(1)
 		end)
 
-		test.it("holds helpers while the burn rate is over what is left until the reset", function()
+		it("holds helpers while the burn rate is over what is left until the reset", function()
 			local now = budget().time({ year = 2026, month = 1, day = 2, hour = 10, min = 30 })
 			local within = Process.budget(line(2, 10, 61, 90) .. "\n" .. line(2, 2, 60, 98), now, budget())[1]
 			expect(within.text):toBe("used 61%, burning 0.13%/h, allowed 0.43%/h")
@@ -189,7 +185,7 @@ return function(suite: Verify.Harness)
 			expect(over.broken):toBe(true)
 		end)
 
-		test.it("measures the burn inside one reset window and inside the configured span", function()
+		it("measures the burn inside one reset window and inside the configured span", function()
 			local now = budget().time({ year = 2026, month = 1, day = 3, hour = 11, min = 0 })
 			local reset = line(2, 20, 95, 2) .. "\n" .. line(3, 2, 1, 166) .. "\n" .. line(3, 10, 3, 158)
 			expect(Process.budget(reset, now, budget())[1].text):toBe("used 3%, burning 0.25%/h, allowed 0.61%/h")
@@ -201,7 +197,7 @@ return function(suite: Verify.Harness)
 			expect(only.text):toBe("used 44%, burning 0.00%/h, allowed 56.00%/h")
 		end)
 
-		test.it("lists a budget nobody has read lately as broken and refuses a ledger without a reading", function()
+		it("lists a budget nobody has read lately as broken and refuses a ledger without a reading", function()
 			local now = budget().time({ year = 2026, month = 1, day = 2, hour = 10, min = 30 })
 			local stale = Process.budget(line(2, 2, 50, 98) .. "\n- 2026-01-02 10:00 used 51%", now, budget())[1]
 			expect(stale.text):toBe("budget not read for 8 hours")
@@ -211,7 +207,7 @@ return function(suite: Verify.Harness)
 			expect(pcall(Process.budget, "- 2026-01-02 10:00 other 9%, 5 h to reset", now, budget())):toBe(false)
 		end)
 
-		test.it("escalates blockers that stay open past the threshold and uses ownerAction when provided", function()
+		it("escalates blockers that stay open past the threshold and uses ownerAction when provided", function()
 			local blockers: { Process.Blocker } = {
 				{ id = "fresh", summary = "still within grace", since = 2000 },
 				{ id = "host-stall", summary = "slow launches", since = 0, ownerAction = "reboot host" },
@@ -227,4 +223,4 @@ return function(suite: Verify.Harness)
 			expect(pcall(Process.escalate, blockers, 3600, -1, "notify")):toBe(false)
 		end)
 	end)
-end
+end)
