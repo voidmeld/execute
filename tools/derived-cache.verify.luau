@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Derived = require("./lib/derived-cache")
 
 type World = { files: { [string]: string }, runs: number, failing: boolean, silent: boolean }
@@ -85,9 +84,7 @@ local function digestOf(value: string): (Derived.Unit) -> string
 	end
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("derived cache", function()
 		local function only(state: World, mode: Derived.Mode, digest: string, unit: Derived.Unit?): Derived.Outcome
 			return Derived.stage(host(state), CACHE, mode, { unit or UNIT }, digestOf(digest))[1]
@@ -171,4 +168,4 @@ return function(suite: Verify.Harness)
 			expect(Derived.digest(changed, { a, b }, { "tool 1" }, identity) == base):toBe(false)
 		end)
 	end)
-end
+end)

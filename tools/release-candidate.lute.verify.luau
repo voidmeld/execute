@@ -1,12 +1,11 @@
 --!strict
+local Double = require("./test-double")
 
-local Bdd = require("@verify/src/bdd")
 local Candidate = require("./lib/release-candidate")
 local Files = require("./lib/ops-files")
 local Retention = require("./lib/ops-retention")
-local Temporary = require("@verify/src/checks").temporaryDirectory
 local Transaction = require("../extensions/roblox/place-transaction")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
@@ -15,12 +14,11 @@ local function digest(path: string): string?
 	return if bytes then Files.sha256(bytes) else nil
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.it("binds a real checkout to its commit, tracked files and prepared files", function()
-		Temporary.run(Temporary.root(), "release-candidate", function(root)
+return spec(function(_, expect, _, inDirectory)
+	inDirectory(
+		"binds a real checkout to its commit, tracked files and prepared files",
+		"release-candidate",
+		function(root)
 			local function git(...: string)
 				local result = process.run({
 					"git",
@@ -77,12 +75,13 @@ return function(suite: Verify.Harness)
 
 			local gone = Candidate.reader(root .. "/absent", process.run, digest)
 			expect(Candidate.problem(candidate, gone)):toBe("candidate_checkout_unreadable")
-			return true
-		end)
-	end)
+		end
+	)
 
-	test.it("retires old payloads of a place transaction and keeps the current one", function()
-		Temporary.run(Temporary.root(), "transaction-retention", function(root)
+	inDirectory(
+		"retires old payloads of a place transaction and keeps the current one",
+		"transaction-retention",
+		function(root)
 			fs.createDirectory(root .. "/journal")
 			local version = 0
 			local transaction = Transaction.new(
@@ -101,9 +100,7 @@ return function(suite: Verify.Harness)
 				end
 			)
 			local host: Transaction.Host = {
-				key = function(): string?
-					return "key"
-				end,
+				key = Double.returns("key"),
 				now = function()
 					return os.time()
 				end,
@@ -118,12 +115,8 @@ return function(suite: Verify.Harness)
 						version += 1
 						return tostring(version), {}, { status = 200, versionNumber = version }
 					end,
-					preflightRefusal = function(): string?
-						return nil
-					end,
-					validDestination = function(): boolean
-						return true
-					end,
+					preflightRefusal = Double.returns(nil),
+					validDestination = Double.returns(true),
 					describeFailure = tostring,
 				},
 			}
@@ -175,7 +168,6 @@ return function(suite: Verify.Harness)
 			fs.writeStringToFile(pointer, (fs.readFileToString(pointer):gsub("r3", "r4")))
 			Retention.run(root, policy, false)
 			expect(retained()):toEqual({ "r4" })
-			return true
-		end)
-	end)
-end
+		end
+	)
+end)

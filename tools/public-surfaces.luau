@@ -38,6 +38,7 @@ local tables: { { string } } = {
 	{ "Workbench", "extensions/roblox/workbench" },
 	{ "AnalysisRatchet", "tools/lib/analysis-ratchet" },
 	{ "AntigravityHarness", "tools/lib/antigravity-harness" },
+	{ "BloatCheck", "tools/lib/bloat-check" },
 	{ "BranchAge", "tools/lib/branch-age" },
 	{ "CommandResult", "tools/lib/command-result" },
 	{ "CheckPool", "tools/lib/check-pool" },

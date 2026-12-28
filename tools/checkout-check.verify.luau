@@ -1,11 +1,10 @@
 --!strict
+local Double = require("./test-double")
 local Runner = require("./lib/check-runner")
 local Check = require("./lib/checkout-check")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+local spec = require("./spec")
+
+return spec(function(it, expect, describe)
 	describe("checkout check results", function()
 		it("joins an owned check and detects a changed checkout after success", function()
 			local record: Check.Record = {
@@ -31,15 +30,11 @@ return function(suite: Verify.Harness)
 					record.exitcode = 0
 					record.last = "complete"
 				end,
-				checkout = function()
-					return "cc"
-				end,
+				checkout = Double.returns("cc"),
 				passLine = "complete",
 			}
 			expect(Check.join(reader, "receipt", record)):toEqual(record)
-			reader.checkout = function()
-				return "dd"
-			end
+			reader.checkout = Double.returns("dd")
 			expect(Check.join(reader, "receipt", record) == nil):toBe(true)
 			record.exitcode = 1
 			expect(Check.join(reader, "receipt", record)):toEqual(record)
@@ -61,15 +56,11 @@ return function(suite: Verify.Harness)
 				read = function()
 					return bytes
 				end,
-				alive = function()
-					return false
-				end,
+				alive = Double.returns(false),
 				wait = function()
 					error("a complete old record needs no wait")
 				end,
-				checkout = function()
-					return "cc"
-				end,
+				checkout = Double.returns("cc"),
 				passLine = "",
 			}
 			expect(Check.join(reader, "receipt", record)):toBeNil()
@@ -87,15 +78,11 @@ return function(suite: Verify.Harness)
 				ready = function()
 					return { source = "aa", tree = "bb", root = "/checkout" }
 				end,
-				busy = function()
-					return false
-				end,
+				busy = Double.returns(false),
 				spawn = function(work)
 					work()
 				end,
-				checkout = function()
-					return "cc"
-				end,
+				checkout = Double.returns("cc"),
 				write = function() end,
 				wait = function()
 					error("unexpected wait")
@@ -168,15 +155,11 @@ return function(suite: Verify.Harness)
 				ready = function()
 					return { source = "aa", tree = "bb", root = "/checkout" }
 				end,
-				busy = function()
-					return false
-				end,
+				busy = Double.returns(false),
 				spawn = function(work)
 					work()
 				end,
-				checkout = function()
-					return "cc"
-				end,
+				checkout = Double.returns("cc"),
 				write = function(record)
 					table.insert(states, record.state)
 				end,
@@ -197,4 +180,4 @@ return function(suite: Verify.Harness)
 			expect(stopped):toEqual({ false })
 		end)
 	end)
-end
+end)

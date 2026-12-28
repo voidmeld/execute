@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local ReleaseOutcome = require("../../tools/lib/release-outcome")
 local PublishSmoke = require("./publish-smoke")
 local PublishTargets = require("./publish-targets")
@@ -28,10 +27,7 @@ local function reading(ok: boolean, value: number?, detail: string?): PublishSmo
 	end
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("post-publish smoke", function()
 		it("classifies the probe's measurement and times the probe with the injected clock", function()
 			local seen: { string } = {}
@@ -151,4 +147,4 @@ return function(suite: Verify.Harness)
 			expect(PublishSmoke.refusal(nil, { "staging" }, 1, "New search")):toBeNil()
 		end)
 	end)
-end
+end)

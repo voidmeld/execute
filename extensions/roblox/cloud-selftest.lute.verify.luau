@@ -1,7 +1,6 @@
 --!strict
 local json = require("@std/json")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local SelfTest = require("./cloud-selftest")
 
 local COMMIT = string.rep("a", 40)
@@ -21,9 +20,7 @@ local function result(changes: { [string]: json.Value }): { unknown }
 	return { json.serialize(row) }
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("cloud self-test", function()
 		it("fills a task template with literals and refuses missing or unused values", function()
 			local code = SelfTest.code("local wait, mark = {{SECONDS}}, {{MARK}}", { SECONDS = 270, MARK = 'a"b' })
@@ -134,4 +131,4 @@ return function(suite: Verify.Harness)
 			expect(repeated):toEqual({ "c", "d" })
 		end)
 	end)
-end
+end)

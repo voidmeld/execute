@@ -1,7 +1,6 @@
 --!strict
 local json = require("@std/json")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local Workbench = require("./workbench")
 
 local SOCKETS = table.concat({
@@ -31,9 +30,7 @@ local function windows(): { Workbench.Window }
 	}, { sockets = SOCKETS, memory = "   50 1024\n   60 4194304\n" })
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("Studio workbench", function()
 		it("reads the serve port and mounts one project from another path", function()
 			local source = '{"name":"main","servePort":34872,"globIgnorePaths":["x"],"tree":{"$className":"DataModel"}}'
@@ -144,4 +141,4 @@ return function(suite: Verify.Harness)
 			expect(events):toEqual({ "release" })
 		end)
 	end)
-end
+end)

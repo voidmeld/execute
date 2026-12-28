@@ -1,17 +1,14 @@
 --!strict
+local Double = require("../../tools/test-double")
 
 local WorkerSetup = require("./worker-setup")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local function warning(paths: string): string
 	return "dirty: " .. paths
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("worker setup", function()
 		it("reads the first line", function()
 			expect(WorkerSetup.firstLine("first  \nsecond")):toBe("first")
@@ -135,15 +132,9 @@ return function(suite: Verify.Harness)
 					end
 					return { exitcode = 0, stdout = "", stderr = "", signal = "9" }
 				end,
-				exists = function(): boolean
-					return true
-				end,
-				modified = function(): number?
-					return 5
-				end,
-				read = function(): string?
-					return nil
-				end,
+				exists = Double.returns(true),
+				modified = Double.returns(5),
+				read = Double.returns(nil),
 				write = function() end,
 				remove = function() end,
 				createDirectory = function() end,
@@ -169,4 +160,4 @@ return function(suite: Verify.Harness)
 			expect(WorkerSetup.failureCount({})):toBe(0)
 		end)
 	end)
-end
+end)

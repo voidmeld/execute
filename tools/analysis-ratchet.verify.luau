@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Ratchet = require("./lib/analysis-ratchet")
 
 local OUTPUT = table.concat({
@@ -13,9 +12,7 @@ local OUTPUT = table.concat({
 	"src/b.luau(5,4): LocalUnused: not an error",
 }, "\n")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("analysis ratchet", function()
 		it("counts distinct errors by relative file and honours the scope", function()
 			expect(Ratchet.errors(OUTPUT, { root = "/work", ignored = { "build/" } })):toEqual({
@@ -79,4 +76,4 @@ return function(suite: Verify.Harness)
 			expect(previous):toBe("analysis_ceiling_previous_invalid")
 		end)
 	end)
-end
+end)

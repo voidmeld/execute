@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/execute",
-		version = "0.66.0",
+		version = "0.67.0",
 		files = {
 			"/.github/pull_request_template.md",
 			"/rokit.toml",
@@ -30,6 +30,9 @@ return {
 			"/tools/lib/command-result.luau",
 			"/tools/check-links.luau",
 			"/tools/check-agentic.luau",
+			"/tools/check-bloat.luau",
+			"/tools/bloat.policy",
+			"/tools/lib/bloat-check.luau",
 			"/tools/package-skills.luau",
 			"/tools/package-notices.luau",
 			"/tools/lib/package-notices.luau",
@@ -78,6 +81,7 @@ return {
 			license = "MIT",
 			repository = "https://github.com/voidmeld/execute",
 			exports = {
+				BloatCheck = "tools/lib/bloat-check.luau",
 				CallScanner = "extensions/luau/call-scanner.luau",
 				Lanes = "tools/lib/lane-operations.luau",
 				RegisterLimit = "extensions/luau/register-limit.luau",
@@ -90,6 +94,7 @@ return {
 			commands = {
 				CheckLinks = "tools/check-links.luau",
 				CheckAgentic = "tools/check-agentic.luau",
+				CheckBloat = "tools/check-bloat.luau",
 				CheckComments = "tools/check-comments.luau",
 				CheckLicense = "tools/check-license.luau",
 				CheckLeakage = "tools/check-leakage.luau",

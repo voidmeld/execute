@@ -1,4 +1,5 @@
 --!strict
+local LaneHarness = require("./lane-harness")
 local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
@@ -16,19 +17,10 @@ local Scoped = require("../../extensions/luau/scoped-checks")
 local PackageSkills = require("./package-skills")
 local task = require("@std/task")
 
-export type Models = { heavy: string, medium: string, light: string }
-export type Efforts = { heavy: string?, medium: string?, light: string? }
+export type Models = LaneHarness.Models
+export type Efforts = LaneHarness.Efforts
 export type NativeHarness = { engine: string, models: Models, efforts: Efforts?, native: true }
-export type Harness = {
-	engine: string,
-	command: string?,
-	models: Models,
-	efforts: Efforts?,
-	args: (string, string, string, string?) -> { string },
-	reportOnStdout: boolean,
-	promptFlag: string?,
-	exhaustedUntil: (string, number) -> number?,
-}
+export type Harness = LaneHarness.Harness
 type Exhaustion = { marker: string, untilTime: number, previous: number, lastExhausted: number, recovered: boolean }
 export type Memory = { availableBytes: number, swapFraction: number, hold: string? }
 export type Policy = {

@@ -1,15 +1,14 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Slots = require("./lib/ops-slots")
 local fs = require("@std/fs")
 local task = require("@std/task")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	test.it("keeps slot 1 free while four range workers enter a five-slot pool together", function()
-		Temporary.run(Temporary.root(), "slot-range", function(root)
+return spec(function(_, expect, _, inDirectory)
+	inDirectory(
+		"keeps slot 1 free while four range workers enter a five-slot pool together",
+		"slot-range",
+		function(root)
 			local tickets: { string } = {}
 			local problems: { string } = {}
 			local finished, rounds = 0, 0
@@ -36,23 +35,24 @@ return function(suite: Verify.Harness)
 			while finished < 4 do
 				bounded(0.01)
 			end
-			test.expect(problems):toEqual({})
+			expect(problems):toEqual({})
 			local slots: { string } = {}
 			for _, ticket in tickets do
 				table.insert(slots, (assert(ticket:match("^(slot%-%d+)/"))))
 			end
 			table.sort(slots)
-			test.expect(slots):toEqual({ "slot-2", "slot-3", "slot-4", "slot-5" })
-			test.expect(fs.exists(root .. "/slot-1") and #fs.listDirectory(root .. "/slot-1") > 0):toBe(false)
+			expect(slots):toEqual({ "slot-2", "slot-3", "slot-4", "slot-5" })
+			expect(fs.exists(root .. "/slot-1") and #fs.listDirectory(root .. "/slot-1") > 0):toBe(false)
 			for _, ticket in tickets do
 				Slots.release(root, ticket)
 			end
-			return true
-		end)
-	end)
+		end
+	)
 
-	test.it("lets a later request take a free slot outside a waiting range and keeps range order", function()
-		Temporary.run(Temporary.root(), "slot-range-order", function(root)
+	inDirectory(
+		"lets a later request take a free slot outside a waiting range and keeps range order",
+		"slot-range-order",
+		function(root)
 			local rounds = 0
 			local function bounded(seconds: number)
 				rounds += 1
@@ -106,33 +106,32 @@ return function(suite: Verify.Harness)
 			ranged("late")
 			Slots.withRun(root, true, 3, function(reserve)
 				local ticket = reserve("priority", 1)
-				test.expect(ticket:match("^slot%-%d+")):toBe("slot-1")
+				expect(ticket:match("^slot%-%d+")):toBe("slot-1")
 				Slots.release(root, ticket)
 				return true
 			end, nil, immediate)
 			Slots.withRun(root, false, 3, function(reserve)
 				local ticket = reserve("any")
-				test.expect(ticket:match("^slot%-%d+")):toBe("slot-1")
+				expect(ticket:match("^slot%-%d+")):toBe("slot-1")
 				Slots.release(root, ticket)
 				return true
 			end, nil, immediate)
-			test.expect(entered):toEqual({})
+			expect(entered):toEqual({})
 			Slots.release(root, held[2])
 			settle(function()
 				return #entered > 0 or #problems > 0
 			end)
-			test.expect(entered):toEqual({ "early" })
-			test.expect(tickets.early:match("^slot%-%d+")):toBe("slot-3")
+			expect(entered):toEqual({ "early" })
+			expect(tickets.early:match("^slot%-%d+")):toBe("slot-3")
 			Slots.release(root, held[1])
 			settle(function()
 				return #entered > 1 or #problems > 0
 			end)
-			test.expect(problems):toEqual({})
-			test.expect(entered):toEqual({ "early", "late" })
-			test.expect(tickets.late:match("^slot%-%d+")):toBe("slot-2")
+			expect(problems):toEqual({})
+			expect(entered):toEqual({ "early", "late" })
+			expect(tickets.late:match("^slot%-%d+")):toBe("slot-2")
 			Slots.release(root, tickets.early)
 			Slots.release(root, tickets.late)
-			return true
-		end)
-	end)
-end
+		end
+	)
+end)

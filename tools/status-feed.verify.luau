@@ -1,15 +1,11 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local json = require("@std/json")
 local StatusFeed = require("./lib/status-feed")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("status snapshots and event webhooks", function()
-		test.it("formats honest text and JSON snapshots with acceptance, host pressure, stalls and blockers", function()
+return spec(function(it, expect, describe)
+	describe("status snapshots and event webhooks", function()
+		it("formats honest text and JSON snapshots with acceptance, host pressure, stalls and blockers", function()
 			local snapshot: StatusFeed.Snapshot = {
 				timestamp = 7200,
 				acceptance = { total = 416, pass = 28, sourcePass = 61, partial = 119, fail = 55, unmeasured = 96 },
@@ -55,7 +51,7 @@ return function(suite: Verify.Harness)
 			expect(string.find(idle, "Waiting on owner: none", 1, true) ~= nil):toBe(true)
 		end)
 
-		test.it("warns about bloated idle processes and orphaned daemons only when they were measured", function()
+		it("warns about bloated idle processes and orphaned daemons only when they were measured", function()
 			local snapshot: StatusFeed.Snapshot = {
 				timestamp = 100,
 				bloated = {
@@ -96,7 +92,7 @@ return function(suite: Verify.Harness)
 			expect(unmeasured.orphans):toBeNil()
 		end)
 
-		test.it("builds JSON and webhook payloads and reports partial delivery failures without throwing", function()
+		it("builds JSON and webhook payloads and reports partial delivery failures without throwing", function()
 			local event: StatusFeed.Event = {
 				kind = "ship",
 				title = "Wave 5 live",
@@ -134,4 +130,4 @@ return function(suite: Verify.Harness)
 			expect(#seen):toBe(3)
 		end)
 	end)
-end
+end)

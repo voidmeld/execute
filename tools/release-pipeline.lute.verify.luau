@@ -1,9 +1,8 @@
 --!strict
+local Double = require("./test-double")
 local fs = require("@std/fs")
 local process = require("@std/process")
-local Bdd = require("@verify/src/bdd")
-local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Command = require("./lib/command-result")
 local Pipeline = require("./lib/release-pipeline")
 local Promotion = require("./lib/promotion")
@@ -42,15 +41,9 @@ local function fixture(): (State, Pipeline.Pipeline)
 				return channel .. "." .. commit .. ".json"
 			end,
 		},
-		store = {
-			read = function(path)
-				return files[path]
-			end,
-			write = function(path, bytes)
-				assert(path ~= state.unwritable, "disk full")
-				files[path] = bytes
-			end,
-		},
+		store = Double.store(files, function()
+			return state.unwritable
+		end),
 		preflight = function()
 			return {
 				{
@@ -96,9 +89,7 @@ local function last(outcome: Promotion.Outcome): string
 	return outcome.lines[#outcome.lines]
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe, inDirectory)
 	describe("release pipeline", function()
 		it("freezes once and promotes the same files through each channel", function()
 			local state, pipeline = fixture()
@@ -244,15 +235,9 @@ return function(suite: Verify.Harness)
 				return Pipeline.sequence({
 					channels = { "staging", "production" },
 					source = ONE,
-					commit = function()
-						return true
-					end,
-					primary = function()
-						return true
-					end,
-					dirty = function()
-						return false
-					end,
+					commit = Double.returns(true),
+					primary = Double.returns(true),
+					dirty = Double.returns(false),
 					head = function()
 						return ONE
 					end,
@@ -265,9 +250,7 @@ return function(suite: Verify.Harness)
 						failure = failure or "check.log"
 						return { ok = true, lines = {} }
 					end,
-					published = function()
-						return true
-					end,
+					published = Double.returns(true),
 					held = function(channel, problem, detail)
 						return ("%s %s %s"):format(channel, problem, detail or "")
 					end,
@@ -300,41 +283,38 @@ return function(suite: Verify.Harness)
 	end)
 
 	describe("release checkout", function()
-		it("resets a detached worktree and refuses the primary checkout", function()
-			Temporary.run(Temporary.root(), "release-checkout", function(root)
-				local repo, frozen = root .. "/repo", root .. "/frozen"
-				fs.createDirectory(repo)
-				local function git(arguments: { string }): process.ProcessResult
-					local command = { "git", "-c", "user.name=Spec", "-c", "user.email=spec@example.invalid" }
-					table.move(arguments, 1, #arguments, #command + 1, command)
-					return process.run(command, { cwd = repo })
-				end
-				local function ok(...: string): string
-					local result = git({ ... })
-					assert(Command.passed(result), result.stderr)
-					return (result.stdout:gsub("%s+$", ""))
-				end
-				ok("init", "--quiet")
-				fs.writeStringToFile(repo .. "/value", "one")
-				ok("add", "value")
-				ok("commit", "--quiet", "-m", "one")
-				local commit = ok("rev-parse", "HEAD")
-				expect(Pipeline.checkout(git, fs.exists, frozen, commit)):toBe(nil)
-				local clean = Pipeline.fingerprint(git, frozen, tostring)
-				fs.writeStringToFile(frozen .. "/value", "edited")
-				fs.writeStringToFile(frozen .. "/stray", "left over")
-				expect(Pipeline.fingerprint(git, frozen, tostring) == clean):toBe(false)
-				expect(Pipeline.checkout(git, fs.exists, frozen, commit)):toBe(nil)
-				expect(fs.readFileToString(frozen .. "/value")):toBe("one")
-				expect(fs.exists(frozen .. "/stray")):toBe(false)
-				fs.writeStringToFile(repo .. "/draft", "keep")
-				expect(Pipeline.checkout(git, fs.exists, repo, commit)):toBe("release_checkout_primary")
-				expect(fs.exists(repo .. "/draft")):toBe(true)
-				fs.createDirectory(frozen .. "/inner")
-				expect(Pipeline.checkout(git, fs.exists, frozen .. "/inner", commit)):toBe("release_checkout_refused")
-				expect(Pipeline.checkout(git, fs.exists, root .. "/other", TWO)):toBe("release_checkout_refused")
-				return true
-			end)
+		inDirectory("resets a detached worktree and refuses the primary checkout", "release-checkout", function(root)
+			local repo, frozen = root .. "/repo", root .. "/frozen"
+			fs.createDirectory(repo)
+			local function git(arguments: { string }): process.ProcessResult
+				local command = { "git", "-c", "user.name=Spec", "-c", "user.email=spec@example.invalid" }
+				table.move(arguments, 1, #arguments, #command + 1, command)
+				return process.run(command, { cwd = repo })
+			end
+			local function ok(...: string): string
+				local result = git({ ... })
+				assert(Command.passed(result), result.stderr)
+				return (result.stdout:gsub("%s+$", ""))
+			end
+			ok("init", "--quiet")
+			fs.writeStringToFile(repo .. "/value", "one")
+			ok("add", "value")
+			ok("commit", "--quiet", "-m", "one")
+			local commit = ok("rev-parse", "HEAD")
+			expect(Pipeline.checkout(git, fs.exists, frozen, commit)):toBe(nil)
+			local clean = Pipeline.fingerprint(git, frozen, tostring)
+			fs.writeStringToFile(frozen .. "/value", "edited")
+			fs.writeStringToFile(frozen .. "/stray", "left over")
+			expect(Pipeline.fingerprint(git, frozen, tostring) == clean):toBe(false)
+			expect(Pipeline.checkout(git, fs.exists, frozen, commit)):toBe(nil)
+			expect(fs.readFileToString(frozen .. "/value")):toBe("one")
+			expect(fs.exists(frozen .. "/stray")):toBe(false)
+			fs.writeStringToFile(repo .. "/draft", "keep")
+			expect(Pipeline.checkout(git, fs.exists, repo, commit)):toBe("release_checkout_primary")
+			expect(fs.exists(repo .. "/draft")):toBe(true)
+			fs.createDirectory(frozen .. "/inner")
+			expect(Pipeline.checkout(git, fs.exists, frozen .. "/inner", commit)):toBe("release_checkout_refused")
+			expect(Pipeline.checkout(git, fs.exists, root .. "/other", TWO)):toBe("release_checkout_refused")
 		end)
 	end)
-end
+end)

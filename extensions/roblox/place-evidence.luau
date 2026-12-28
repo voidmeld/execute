@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("../../tools/lib/release-fields")
 local json = require("@std/json")
 local Evidence = {}
 local API_BASE = "https://apis.roblox.com"
@@ -35,7 +36,7 @@ local function positiveVersion(value: unknown): string?
 	end
 	if
 		type(value) ~= "string"
-		or string.match(value, "^[1-9]%d*$") == nil
+		or not Fields.decimal(value)
 		or #value > 16
 		or (#value == 16 and value > "9007199254740991")
 	then
@@ -43,23 +44,12 @@ local function positiveVersion(value: unknown): string?
 	end
 	return value
 end
-local function fields(value: unknown): { [string]: unknown }
-	local result: { [string]: unknown } = {}
-	if type(value) == "table" then
-		for name, entry in value do
-			if type(name) == "string" then
-				result[name] = entry
-			end
-		end
-	end
-	return result
-end
 
 local function validPublishResponse(raw: unknown, version: string): boolean
 	if type(raw) ~= "table" then
 		return false
 	end
-	local response = fields(raw)
+	local response = Fields.row(raw)
 	return exactKeys(raw, { status = true, versionNumber = true })
 		and response.status == 200
 		and positiveVersion(response.versionNumber) == version
@@ -76,7 +66,7 @@ local function readback(
 		return nil, "readback_unavailable"
 	end
 	local selected: json.Object = {}
-	local document = fields(place)
+	local document = Fields.row(place)
 	for _, field in READBACK_FIELDS do
 		local value: unknown = document[field]
 		if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
@@ -123,7 +113,7 @@ function Evidence.matchesPrepared(raw: unknown, paths: PreparedPaths, isDigest: 
 	then
 		return false
 	end
-	local value = fields(raw)
+	local value = Fields.row(raw)
 	return value.artifactPath == paths.buildOutput
 		and value.projectPath == paths.projectFile
 		and value.buildIdentityPath == paths.identityFile

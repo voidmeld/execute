@@ -1,11 +1,9 @@
 --!strict
 
 local Checklist = require("./lib/checklist")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("./spec")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
+return spec(function(it, expect, describe)
 	local text = table.concat({
 		"| ID | Requirement | Scenario | Status |",
 		"| --- | --- | --- | --- |",
@@ -16,19 +14,20 @@ return function(suite: Verify.Harness)
 		"| C1-CO-05 | Drift | `drift` | source pass: headless only |",
 		"| note | not a row | x | pass |",
 	}, "\n")
-	test.it("counts rows by status and the rows without a scenario", function()
+	it("counts rows by status and the rows without a scenario", function()
 		local rows = Checklist.rows(text, "C1%-%u%u%-%d+")
-		test.expect(#rows):toBe(5)
+		expect(#rows):toBe(5)
 		local tally = Checklist.tally(rows)
-		test.expect(tally.counts):toEqual({ partial = 1, fail = 1, unmeasured = 1, pass = 1, ["source-pass"] = 1 })
-		test.expect(tally.unscripted):toBe(2)
-		test.expect(Checklist.line("total", tally))
-			:toBe("total: 5 rows, pass 1, source-pass 1, partial 1, fail 1, unmeasured 1, without scenario 2")
+		expect(tally.counts):toEqual({ partial = 1, fail = 1, unmeasured = 1, pass = 1, ["source-pass"] = 1 })
+		expect(tally.unscripted):toBe(2)
+		expect(Checklist.line("total", tally)):toBe(
+			"total: 5 rows, pass 1, source-pass 1, partial 1, fail 1, unmeasured 1, without scenario 2"
+		)
 	end)
-	test.it("reads source pass with a space or a hyphen and files an unknown status under other", function()
-		test.expect(Checklist.status("Source pass, played pending")):toBe("source-pass")
-		test.expect(Checklist.status("source-pass")):toBe("source-pass")
-		test.expect(Checklist.status("blocked")):toBe("other")
+	it("reads source pass with a space or a hyphen and files an unknown status under other", function()
+		expect(Checklist.status("Source pass, played pending")):toBe("source-pass")
+		expect(Checklist.status("source-pass")):toBe("source-pass")
+		expect(Checklist.status("blocked")):toBe("other")
 	end)
 
 	local header = "| ID | Requirement | Measure | Scenario | Status |\n| --- | --- | --- | --- | --- |\n"
@@ -36,7 +35,7 @@ return function(suite: Verify.Harness)
 	local function row(id: string, scenario: string, status: string): string
 		return ("| %s | Walk | 3 steps | %s | %s |\n"):format(id, scenario, status)
 	end
-	test.it("keeps escaped pipes in their cells when counting failures and missing scenarios", function()
+	it("keeps escaped pipes in their cells when counting failures and missing scenarios", function()
 		local ledger = header
 			.. table.concat({
 				[[| P-01 | A \| B | left \|| walk | fail: expected A \| pass |]],
@@ -44,25 +43,24 @@ return function(suite: Verify.Harness)
 				[[| P-03 | Stop | time || fail: early \| late |]],
 			}, "\n")
 		local rows = Checklist.rows(ledger, "P%-%d+")
-		test.expect(rows[1].status):toBe("fail")
-		test.expect(rows[1].scenario):toBe("walk")
-		test.expect(rows[2].scenario):toBe([[new: left \| right]])
-		test.expect(rows[3].scenario):toBe("")
+		expect(rows[1].status):toBe("fail")
+		expect(rows[1].scenario):toBe("walk")
+		expect(rows[2].scenario):toBe([[new: left \| right]])
+		expect(rows[3].scenario):toBe("")
 		local expected = { rows = 3, counts = { fail = 2, partial = 1 }, unscripted = 2 }
-		test.expect(Checklist.tally(rows)):toEqual(expected)
-		test.expect(Checklist.tally(Checklist.ledger(ledger))):toEqual(expected)
+		expect(Checklist.tally(rows)):toEqual(expected)
+		expect(Checklist.tally(Checklist.ledger(ledger))):toEqual(expected)
 	end)
-	test.it("splits on a pipe only after an even number of backslashes", function()
+	it("splits on a pipe only after an even number of backslashes", function()
 		local rows = Checklist.rows([[| P-01 | left\\\|right\\| pass \| failed |]], "P%-%d+")
-		test.expect(rows[1].scenario):toBe([[left\\\|right\\]])
-		test.expect(rows[1].status):toBe("pass")
-		test.expect(rows[1].mixed):toBe(true)
+		expect(rows[1].scenario):toBe([[left\\\|right\\]])
+		expect(rows[1].status):toBe("pass")
+		expect(rows[1].mixed):toBe(true)
 	end)
-	test.it("reserves acceptance passes for a named live scenario with both captures", function()
+	it("reserves acceptance passes for a named live scenario with both captures", function()
 		local rows =
 			Checklist.ledger(header .. row("P-01", "walk", proof) .. row("P-02", "new: jump", "source-pass: unit"))
-		test.expect(Checklist.tally(rows))
-			:toEqual({ rows = 2, counts = { pass = 1, ["source-pass"] = 1 }, unscripted = 1 })
+		expect(Checklist.tally(rows)):toEqual({ rows = 2, counts = { pass = 1, ["source-pass"] = 1 }, unscripted = 1 })
 		for _, status in
 			{
 				"pass",
@@ -77,13 +75,13 @@ return function(suite: Verify.Harness)
 				"blocked",
 			}
 		do
-			test.expect(pcall(Checklist.ledger, header .. row("P-01", "walk", status))):toBe(false)
+			expect(pcall(Checklist.ledger, header .. row("P-01", "walk", status))):toBe(false)
 		end
 		for _, scenario in { "", "new: walk", "[scenario]", "New:walk" } do
-			test.expect(pcall(Checklist.ledger, header .. row("P-01", scenario, proof))):toBe(false)
+			expect(pcall(Checklist.ledger, header .. row("P-01", scenario, proof))):toBe(false)
 		end
 	end)
-	test.it("rejects missing, malformed and duplicate rows instead of reporting a clean ledger", function()
+	it("rejects missing, malformed and duplicate rows instead of reporting a clean ledger", function()
 		local valid = row("P-01", "walk", proof)
 		for _, text in
 			{
@@ -96,11 +94,11 @@ return function(suite: Verify.Harness)
 				header .. valid .. row("bad", "", "fail"),
 			}
 		do
-			test.expect(pcall(Checklist.ledger, text)):toBe(false)
+			expect(pcall(Checklist.ledger, text)):toBe(false)
 		end
 	end)
 
-	test.it("reads a ledger split across linked files in link order and validates the whole set", function()
+	it("reads a ledger split across linked files in link order and validates the whole set", function()
 		local files: { [string]: string } = {
 			["acceptance/move.md"] = "# Move\n\n"
 				.. header
@@ -123,64 +121,65 @@ return function(suite: Verify.Harness)
 		for _, found in rows do
 			table.insert(seen, ("%s %s:%d"):format(found.id, found.file or "", found.line or 0))
 		end
-		test.expect(seen)
-			:toEqual({ "F-01 acceptance/fight.md:3", "M-01 acceptance/move.md:5", "M-02 acceptance/move.md:6" })
-		test.expect(Checklist.lines("ACCEPTANCE.md", rows)):toEqual({
+		expect(seen):toEqual({ "F-01 acceptance/fight.md:3", "M-01 acceptance/move.md:5", "M-02 acceptance/move.md:6" })
+		expect(Checklist.lines("ACCEPTANCE.md", rows)):toEqual({
 			"acceptance/fight.md: 1 rows, pass 0, source-pass 1, partial 0, fail 0, unmeasured 0, without scenario 0",
 			"acceptance/move.md: 2 rows, pass 1, source-pass 0, partial 0, fail 1, unmeasured 0, without scenario 1",
 			"ACCEPTANCE.md: 3 rows, pass 1, source-pass 1, partial 0, fail 1, unmeasured 0, without scenario 1",
 		})
 		local nested = Checklist.ledger(from("[A](../docs/./ledger/a.md#top)\n", "docs/ACCEPTANCE.md"))
-		test.expect(nested[1].file):toBe("docs/ledger/a.md")
+		expect(nested[1].file):toBe("docs/ledger/a.md")
 		local linked = "| P-01 | [Walk](design/missing.md) | 3 steps | walk | fail |\n"
 		local single = Checklist.ledger(from(guide .. header .. linked))
-		test.expect(Checklist.lines("ACCEPTANCE.md", single)):toEqual({
+		expect(Checklist.lines("ACCEPTANCE.md", single)):toEqual({
 			"ACCEPTANCE.md: 1 rows, pass 0, source-pass 0, partial 0, fail 1, unmeasured 0, without scenario 0",
 		})
-		test.expect(Checklist.lines("ACCEPTANCE.md", Checklist.ledger(header .. linked)))
-			:toEqual(Checklist.lines("ACCEPTANCE.md", single))
+		expect(Checklist.lines("ACCEPTANCE.md", Checklist.ledger(header .. linked))):toEqual(
+			Checklist.lines("ACCEPTANCE.md", single)
+		)
 		local function refusal(text: string): string
 			local ok, problem = pcall(Checklist.ledger, from(text))
-			test.expect(ok):toBe(false)
+			expect(ok):toBe(false)
 			return tostring(problem)
 		end
-		test.expect(refusal(index .. "- [Gone](acceptance/gone.md)\n"))
-			:toBe("ACCEPTANCE.md:7: links to acceptance/gone.md, which does not resolve")
-		test.expect(refusal("[Notes](notes.md)\n"))
-			:toBe("ACCEPTANCE.md:1: links to notes.md, which has no ledger table")
-		test.expect(refusal(index .. "- [Fight again](acceptance/fight.md)\n"))
-			:toBe("acceptance/fight.md:3: F-01 repeats acceptance/fight.md:3")
+		expect(refusal(index .. "- [Gone](acceptance/gone.md)\n")):toBe(
+			"ACCEPTANCE.md:7: links to acceptance/gone.md, which does not resolve"
+		)
+		expect(refusal("[Notes](notes.md)\n")):toBe("ACCEPTANCE.md:1: links to notes.md, which has no ledger table")
+		expect(refusal(index .. "- [Fight again](acceptance/fight.md)\n")):toBe(
+			"acceptance/fight.md:3: F-01 repeats acceptance/fight.md:3"
+		)
 		files["acceptance/twin.md"] = header .. row("M-02", "run", "partial")
-		test.expect(refusal(index .. "- [Twin](acceptance/twin.md)\n"))
-			:toBe("acceptance/twin.md:3: M-02 repeats acceptance/move.md:6")
+		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n")):toBe(
+			"acceptance/twin.md:3: M-02 repeats acceptance/move.md:6"
+		)
 		files["acceptance/twin.md"] = header .. row("T-01", "run", "blocked")
-		test.expect(refusal(index .. "- [Twin](acceptance/twin.md)\n"))
-			:toBe("acceptance/twin.md:3: T-01 needs one of pass, source-pass, partial, fail, unmeasured")
+		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n")):toBe(
+			"acceptance/twin.md:3: T-01 needs one of pass, source-pass, partial, fail, unmeasured"
+		)
 		files["acceptance/twin.md"] = header .. row("T-01", "run", "pass: run 3")
-		test.expect(
+		expect(
 			refusal(index .. "- [Twin](acceptance/twin.md)\n"):find(
 				"acceptance/twin.md:3: T-01 needs live run",
 				1,
 				true
 			)
-		)
-			:toBe(1)
+		):toBe(1)
 		files["acceptance/twin.md"] = header .. "| T-01 | fail |\n"
-		test.expect(
-			refusal(index .. "- [Twin](acceptance/twin.md)\n"):find("acceptance/twin.md:3: expected five", 1, true)
+		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n"):find("acceptance/twin.md:3: expected five", 1, true)):toBe(
+			1
 		)
-			:toBe(1)
-		test.expect(refusal(guide)):toBe("ACCEPTANCE.md:1: restore at least one acceptance row")
+		expect(refusal(guide)):toBe("ACCEPTANCE.md:1: restore at least one acceptance row")
 		files["../outside.md"] = header .. row("O-01", "run", "fail")
-		test.expect(refusal("[Outside](../outside.md)\n"))
-			:toBe("ACCEPTANCE.md:1: links to ../outside.md, which does not resolve")
-		test.expect(
-			refusal(header .. row("P-01", "walk", "passing")):find("ACCEPTANCE.md:3: P-01 needs one of", 1, true)
+		expect(refusal("[Outside](../outside.md)\n")):toBe(
+			"ACCEPTANCE.md:1: links to ../outside.md, which does not resolve"
 		)
-			:toBe(1)
+		expect(refusal(header .. row("P-01", "walk", "passing")):find("ACCEPTANCE.md:3: P-01 needs one of", 1, true)):toBe(
+			1
+		)
 	end)
 
-	test.it("maps features to acceptance rows by header name and reports each gap with its file and line", function()
+	it("maps features to acceptance rows by header name and reports each gap with its file and line", function()
 		local ledgers: { Checklist.File } = {
 			{ path = "acceptance/move.md", text = header .. row("P-01", "walk", proof) .. row("P-02", "jump", "fail") },
 			{ path = "acceptance/fight.md", text = "# Fight\n\n" .. header .. row("F-01", "", "unmeasured") },
@@ -226,7 +225,7 @@ return function(suite: Verify.Harness)
 		for _, finding in map.findings do
 			table.insert(found, ("%s:%d: %s"):format(finding.path, finding.line, finding.fact))
 		end
-		test.expect(found):toEqual({
+		expect(found):toEqual({
 			"FEATURES.md:16: cites P-09, which the ledger does not define",
 			"FEATURES.md:16: cites P-010, which the ledger does not define",
 			"FEATURES.md:17: links to BACKLOG.md#fly, which does not resolve",
@@ -235,13 +234,14 @@ return function(suite: Verify.Harness)
 			"features/fight.md:4: Main source names src/block.luau, which does not exist",
 			"acceptance/fight.md:5: F-01 appears in no feature row",
 		})
-		test.expect(Checklist.featureLine("feature map", map))
-			:toBe("feature map: 5 features, without scenario 3, findings 7")
+		expect(Checklist.featureLine("feature map", map)):toBe(
+			"feature map: 5 features, without scenario 3, findings 7"
+		)
 		present["BACKLOG.md"], present["src/fly.luau"], present["src/block.luau"] = true, true, true
 		present["specs/strike.verify.luau"] = true
 		features[2].text = pillar:gsub("| | %[spec%]", "| F-01 | [spec]")
 		features[1].text = index:gsub("P%-09 and P%-010", "P-02")
-		test.expect(Checklist.featureMap(ledgers, features, exists).findings):toEqual({})
+		expect(Checklist.featureMap(ledgers, features, exists).findings):toEqual({})
 
 		local custom: Checklist.FeatureColumns =
 			{ id = "C%d%-%u%u%-%d+", acceptance = "checklist", check = "Scenario", paths = { "Source", "Spec" } }
@@ -253,13 +253,13 @@ return function(suite: Verify.Harness)
 					.. "| Ring | `src/ring.luau` | specs/ring.luau | C1-CO-04; C1-CO-05; C1-CO-06 | |\n",
 			},
 		}, exists, custom)
-		test.expect(other.findings):toEqual({
+		expect(other.findings):toEqual({
 			{ path = "docs/FEATURES.md", line = 3, fact = "Source names src/classes.luau, which does not exist" },
 			{ path = "docs/FEATURES.md", line = 4, fact = "cites C1-CO-06, which the ledger does not define" },
 			{ path = "docs/FEATURES.md", line = 4, fact = "Source names src/ring.luau, which does not exist" },
 			{ path = "docs/FEATURES.md", line = 4, fact = "Spec names specs/ring.luau, which does not exist" },
 		})
-		test.expect({ other.features, other.unscripted }):toEqual({ 2, 1 })
+		expect({ other.features, other.unscripted }):toEqual({ 2, 1 })
 		local outside = Checklist.featureMap(ledgers, {
 			{
 				path = "FEATURES.md",
@@ -268,16 +268,16 @@ return function(suite: Verify.Harness)
 		}, function()
 			return true
 		end)
-		test.expect(outside.findings):toEqual({
+		expect(outside.findings):toEqual({
 			{ path = "FEATURES.md", line = 3, fact = "links to ../kept.md, which does not resolve" },
 			{ path = "FEATURES.md", line = 3, fact = "Main source names ../kept.luau, which does not exist" },
 		})
-		test.expect(Checklist.featureMap(ledgers, features, exists, custom).findings):toEqual({
+		expect(Checklist.featureMap(ledgers, features, exists, custom).findings):toEqual({
 			{ path = "acceptance/move.md", line = 1, fact = "no row ID matches C%d%-%u%u%-%d+" },
 		})
 	end)
 
-	test.describe("cited checks", function()
+	describe("cited checks", function()
 		local registrations: { Checklist.Registration } = {
 			{ files = "^scenarios/(.+)%.luau$", runner = "lute run tools/scenario.luau" },
 			{
@@ -311,65 +311,61 @@ return function(suite: Verify.Harness)
 			return Checklist.rows(("| %s | Walk | %s | %s |"):format(id, scenario, status), "%u%-%d+", "ledger.md")[1]
 		end
 
-		test.it("resolves a name to the code that registers it, never to a comment, a string or prose", function()
+		it("resolves a name to the code that registers it, never to a comment, a string or prose", function()
 			local names: { string } = {}
 			for name in known do
 				table.insert(names, name)
 			end
 			table.sort(names)
-			test.expect(names):toEqual({ "floats", "gate", "market", "stops", "turns", "walk" })
-			test.expect(known.turns)
-				:toEqual({ path = "specs/move.luau", line = 3, runner = "lute run tools/check.luau" })
-			test.expect(known.floats):toEqual({ path = "specs/orphan.luau", line = 1 })
-			test.expect(known.gate.runner):toBe("replay")
-			test.expect(Checklist.citations("`walk`, `turns`; new: `fly`")):toEqual({ "walk", "turns" })
-			test.expect(Checklist.citations("walk, combat/turns")):toEqual({ "walk", "combat/turns" })
-			test.expect(Checklist.citations("walk through the town")):toEqual({})
-			test.expect(Checklist.citations("`new: fly`")):toEqual({})
+			expect(names):toEqual({ "floats", "gate", "market", "stops", "turns", "walk" })
+			expect(known.turns):toEqual({ path = "specs/move.luau", line = 3, runner = "lute run tools/check.luau" })
+			expect(known.floats):toEqual({ path = "specs/orphan.luau", line = 1 })
+			expect(known.gate.runner):toBe("replay")
+			expect(Checklist.citations("`walk`, `turns`; new: `fly`")):toEqual({ "walk", "turns" })
+			expect(Checklist.citations("walk, combat/turns")):toEqual({ "walk", "combat/turns" })
+			expect(Checklist.citations("walk through the town")):toEqual({})
+			expect(Checklist.citations("`new: fly`")):toEqual({})
 		end)
 
-		test.it(
-			"refuses a passing row whose names do not all run, are not all built or whose status is mixed",
-			function()
-				local rows = {
-					cited("P-1", "`walk`, `turns`", "pass (0 failed)"),
-					cited("P-2", "`walk`, `ghost`", "pass"),
-					cited("P-3", "`floats`", "pass"),
-					cited("P-4", "`walk`; new: `fly`", "pass"),
-					cited("P-5", "`walk`", "pass on desktop, phone unmeasured"),
-					cited("P-6", "", "pass"),
-				}
-				test.expect(Checklist.pins(rows, known, 3)):toEqual({
-					rows = 6,
-					unpinned = 3,
-					baseline = 3,
-					findings = {
-						{ path = "ledger.md", line = 1, fact = "P-2 passes but cites ghost, which nothing evaluates" },
-						{
-							path = "ledger.md",
-							line = 1,
-							fact = "P-3 passes but cites floats, which specs/orphan.luau:1 defines and nothing runs",
-						},
-						{
-							path = "ledger.md",
-							line = 1,
-							fact = "P-4 passes but still lists a new: scenario that is not built",
-						},
-						{
-							path = "ledger.md",
-							line = 1,
-							fact = "P-5 passes but has a passing status that also names a failure or a gap",
-						},
-						{ path = "ledger.md", line = 1, fact = "P-6 passes but names no scenario or check" },
+		it("refuses a passing row whose names do not all run, are not all built or whose status is mixed", function()
+			local rows = {
+				cited("P-1", "`walk`, `turns`", "pass (0 failed)"),
+				cited("P-2", "`walk`, `ghost`", "pass"),
+				cited("P-3", "`floats`", "pass"),
+				cited("P-4", "`walk`; new: `fly`", "pass"),
+				cited("P-5", "`walk`", "pass on desktop, phone unmeasured"),
+				cited("P-6", "", "pass"),
+			}
+			expect(Checklist.pins(rows, known, 3)):toEqual({
+				rows = 6,
+				unpinned = 3,
+				baseline = 3,
+				findings = {
+					{ path = "ledger.md", line = 1, fact = "P-2 passes but cites ghost, which nothing evaluates" },
+					{
+						path = "ledger.md",
+						line = 1,
+						fact = "P-3 passes but cites floats, which specs/orphan.luau:1 defines and nothing runs",
 					},
-				})
-			end
-		)
+					{
+						path = "ledger.md",
+						line = 1,
+						fact = "P-4 passes but still lists a new: scenario that is not built",
+					},
+					{
+						path = "ledger.md",
+						line = 1,
+						fact = "P-5 passes but has a passing status that also names a failure or a gap",
+					},
+					{ path = "ledger.md", line = 1, fact = "P-6 passes but names no scenario or check" },
+				},
+			})
+		end)
 
-		test.it("reads only the first word of a status that is not pass, after any marks", function()
+		it("reads only the first word of a status that is not pass, after any marks", function()
 			local function facts(status: string): number
 				local rows = Checklist.rows(("| P-1 | Walk | `walk` | %s |\n"):format(status), "P%-%d+", "ledger.md")
-				test.expect(#rows):toBe(1)
+				expect(#rows):toBe(1)
 				return #Checklist.pins(rows, known, 0).findings
 			end
 			for _, status in
@@ -383,30 +379,31 @@ return function(suite: Verify.Harness)
 					"open ✅ on desktop",
 				}
 			do
-				test.expect(facts(status)):toBe(0)
+				expect(facts(status)):toBe(0)
 			end
 			for _, status in { "Passed", "**passing** on phone", "✅ passes", "✅", "[x] pass", "- pass" } do
-				test.expect(facts(status)):toBe(1)
+				expect(facts(status)):toBe(1)
 			end
 		end)
 
-		test.it("lets open rows wait for a check and never lets their count rise", function()
+		it("lets open rows wait for a check and never lets their count rise", function()
 			local rows = {
 				cited("P-1", "`walk`", "partial"),
 				cited("P-2", "new: `fly`", "unmeasured"),
 				cited("P-3", "`ghost`", "fail"),
 			}
-			test.expect(Checklist.pins(rows, known, 2).findings):toEqual({})
-			test.expect(Checklist.pins(rows, known, 1).findings):toEqual({
+			expect(Checklist.pins(rows, known, 2).findings):toEqual({})
+			expect(Checklist.pins(rows, known, 1).findings):toEqual({
 				{
 					path = "ledger.md",
 					line = 1,
 					fact = "2 rows cite nothing that runs, above the baseline 1: P-2, P-3",
 				},
 			})
-			test.expect(Checklist.pinLine("pins", Checklist.pins(rows, known, 5)))
-				:toBe("pins: 2 of 3 rows cite nothing that runs, baseline 5, findings 0")
-			test.expect(pcall(Checklist.pins, rows, known, -1)):toBe(false)
+			expect(Checklist.pinLine("pins", Checklist.pins(rows, known, 5))):toBe(
+				"pins: 2 of 3 rows cite nothing that runs, baseline 5, findings 0"
+			)
+			expect(pcall(Checklist.pins, rows, known, -1)):toBe(false)
 		end)
 	end)
-end
+end)

@@ -1,11 +1,11 @@
 --!strict
+local Double = require("../../tools/test-double")
 
-local Bdd = require("@verify/src/bdd")
 local Candidate = require("../../tools/lib/release-candidate")
 local Journal = require("../../tools/lib/release-journal")
 local Publication = require("./place-publication")
 local Transaction = require("./place-transaction")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 
 local UPLOAD, SETTLE = 40, 60
 local COMMIT = string.rep("a", 40)
@@ -75,9 +75,7 @@ local function world(): World
 		preflightRefusal = function(problem)
 			return if problem == "refused" then "destination_preflight_failed" else nil
 		end,
-		validDestination = function()
-			return true
-		end,
+		validDestination = Double.returns(true),
 		describeFailure = tostring,
 	}
 	local created: World = {
@@ -96,9 +94,7 @@ local function world(): World
 			end
 			return index
 		end,
-		fault = function(): string?
-			return nil
-		end,
+		fault = Double.returns(nil),
 		landed = function() end,
 		send = function(placeId, bytes, delay, answer)
 			table.insert(at.landings, { at = at.now + delay, placeId = placeId, bytes = bytes, answer = answer })
@@ -132,9 +128,7 @@ local function world(): World
 			return at.places[placeId][at.listed(placeId)].number, nil
 		end,
 		host = {
-			key = function(): string?
-				return "key"
-			end,
+			key = Double.returns("key"),
 			now = function()
 				return at.now
 			end,
@@ -497,12 +491,9 @@ local function simulate(seed: number, tally: Tally)
 	end
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("a transaction of several places", function()
-		test.it("publishes every place once and proves a repeated run without another upload", function()
+return spec(function(it, expect, describe)
+	describe("a transaction of several places", function()
+		it("publishes every place once and proves a repeated run without another upload", function()
 			local at = world()
 			local transaction = open(at)
 			expect(transaction.state("one").status):toBe("missing")
@@ -523,7 +514,7 @@ return function(suite: Verify.Harness)
 			})
 		end)
 
-		test.it("reports what is live in every simulated release", function()
+		it("reports what is live in every simulated release", function()
 			local tally: Tally = {}
 			for seed = 1, 400 do
 				simulate(seed, tally)
@@ -550,7 +541,7 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
-		test.it("keeps two transactions apart that share a directory, an id and place names", function()
+		it("keeps two transactions apart that share a directory, an id and place names", function()
 			local at = world()
 			expect(release(at, "one").ok):toBe(true)
 			local production = open(at, "production")
@@ -578,7 +569,7 @@ return function(suite: Verify.Harness)
 			expect((pcall(open(at).run, "one", at.host, nil))):toBe(false)
 		end)
 
-		test.it("refuses to replace or to vouch for a version that someone else published", function()
+		it("refuses to replace or to vouch for a version that someone else published", function()
 			local at = world()
 			at.send("11", HAND, 0, function() end)
 			local first = release(at, "one")
@@ -603,15 +594,13 @@ return function(suite: Verify.Harness)
 			expect(#at.places["11"]):toBe(4)
 		end)
 
-		test.it("sends nothing after an upload that landed without an answer until told what it replaces", function()
+		it("sends nothing after an upload that landed without an answer until told what it replaces", function()
 			local at = world()
 			at.fault = function(placeId)
 				return if placeId == "12" then "timeout" else nil
 			end
 			expect(release(at, "one").reason):toBe("publish_ambiguous")
-			at.fault = function()
-				return nil
-			end
+			at.fault = Double.returns(nil)
 			at.settle(SETTLE)
 			local held = release(at, "one")
 			expect(held.reason):toBe("place_changed:1")
@@ -620,7 +609,7 @@ return function(suite: Verify.Harness)
 			expect(release(at, "one", { arena = 1 }).versions):toEqual({ lobby = "1", arena = "2", shop = "1" })
 		end)
 
-		test.it("prepares nothing without permission to read versions, and names the scope", function()
+		it("prepares nothing without permission to read versions, and names the scope", function()
 			local at = world()
 			local answer: number? = nil
 			at.liveVersion = function(placeId)
@@ -638,7 +627,7 @@ return function(suite: Verify.Harness)
 			expect(next(at.files)):toBeNil()
 		end)
 
-		test.it("stays unconfirmed until every uploaded version was read as the live one", function()
+		it("stays unconfirmed until every uploaded version was read as the live one", function()
 			local at = world()
 			local answer: number? = 0
 			at.liveVersion = function()
@@ -660,7 +649,7 @@ return function(suite: Verify.Harness)
 			expect(#at.places["11"]):toBe(2)
 		end)
 
-		test.it("uploads an answered version once however late the list of versions shows it", function()
+		it("uploads an answered version once however late the list of versions shows it", function()
 			local at = world()
 			at.send("11", HAND, 0, function() end)
 			at.settle(3 * SETTLE)
@@ -681,7 +670,7 @@ return function(suite: Verify.Harness)
 			expect(#at.places["11"]):toBe(3)
 		end)
 
-		test.it("sends nothing when the claim of the place took so long that the wait it promises is short", function()
+		it("sends nothing when the claim of the place took so long that the wait it promises is short", function()
 			local at = world()
 			local write = at.store.write
 			local slow = 2
@@ -700,7 +689,7 @@ return function(suite: Verify.Harness)
 			expect(release(at, "one").versions):toEqual({ lobby = "1", arena = "1", shop = "1" })
 		end)
 
-		test.it("knows its own version after a crash between the answer and the claim of the place", function()
+		it("knows its own version after a crash between the answer and the claim of the place", function()
 			for _, repeated in { false, true } do
 				local at = world()
 				expect(open(at).prepare(plan("one", "one"))):toBeNil()
@@ -723,7 +712,7 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
-		test.it("waits for any sent upload to settle, counted from its end or from its time limit", function()
+		it("waits for any sent upload to settle, counted from its end or from its time limit", function()
 			local at = world()
 			at.fault = function(placeId)
 				return if placeId == "12" then "lost" else nil
@@ -733,9 +722,7 @@ return function(suite: Verify.Harness)
 			expect(first.place):toBe("arena")
 			expect(first.versions):toEqual({ lobby = "1" })
 			expect(open(at).state("one").status):toBe("uncertain")
-			at.fault = function()
-				return nil
-			end
+			at.fault = Double.returns(nil)
 			at.settle(SETTLE - 10)
 			expect(release(at, "one").reason):toBe("publish_unsettled:10s")
 			local newer = release(at, "two")
@@ -762,7 +749,7 @@ return function(suite: Verify.Harness)
 			)
 		end)
 
-		test.it("retries a refused upload at once and checks every place before the first upload", function()
+		it("retries a refused upload at once and checks every place before the first upload", function()
 			local at = world()
 			at.fault = function(placeId)
 				return if placeId == "11" then "refuse" else nil
@@ -770,9 +757,7 @@ return function(suite: Verify.Harness)
 			expect(release(at, "one").reason):toBe("destination_preflight_failed")
 			expect(open(at).state("one").status):toBe("prepared")
 			expect(open(at).state("one").places[1]):toEqual({ name = "lobby", status = "waiting", attempt = 1 })
-			at.fault = function()
-				return nil
-			end
+			at.fault = Double.returns(nil)
 			at.files["journal/release@shop.one.rbxl"] = "damaged"
 			local damaged = open(at).run("one", at.host)
 			expect(damaged.reason):toBe("transaction_payload_changed")
@@ -782,22 +767,18 @@ return function(suite: Verify.Harness)
 			end
 			expect(release(at, "one").reason):toBe("credential_missing")
 			expect(#at.places["11"]):toBe(1)
-			at.host.key = function()
-				return "key"
-			end
+			at.host.key = Double.returns("key")
 			at.fault = function(placeId)
 				return if placeId == "13" then "blind" else nil
 			end
 			expect(release(at, "one").ok):toBe(true)
 		end)
 
-		test.it("stops before the next upload when a newer transaction was prepared", function()
+		it("stops before the next upload when a newer transaction was prepared", function()
 			local at = world()
 			at.fault = function(placeId)
 				if placeId == "12" then
-					at.fault = function()
-						return nil
-					end
+					at.fault = Double.returns(nil)
 					assert(open(at).prepare(plan("two", "two")) == nil)
 				end
 				return nil
@@ -810,7 +791,7 @@ return function(suite: Verify.Harness)
 			expect(live(at, "11").bytes):toBe("two-lobby")
 		end)
 
-		test.it("refuses changed bytes, invalid plans and damaged records", function()
+		it("refuses changed bytes, invalid plans and damaged records", function()
 			local at = world()
 			local transaction = open(at)
 			expect(transaction.run("one", at.host).reason):toBe("transaction_missing")
@@ -833,7 +814,7 @@ return function(suite: Verify.Harness)
 			expect(tostring(problem)):toContain("journal/transaction@release.one.plan.json")
 		end)
 
-		test.it("never takes over a file of another tool", function()
+		it("never takes over a file of another tool", function()
 			for _, path in { "journal/transaction@release.json", "journal/place@12.json" } do
 				local at = world()
 				at.files[path] = '{"id":"theirs"}'
@@ -845,16 +826,14 @@ return function(suite: Verify.Harness)
 			end
 		end)
 
-		test.it("accepts only artifacts of the frozen candidate, checked once in its checkout", function()
+		it("accepts only artifacts of the frozen candidate, checked once in its checkout", function()
 			local at = world()
 			local head = "moved"
 			local reader: Candidate.Reader = {
 				commit = function()
 					return head
 				end,
-				clean = function()
-					return true
-				end,
+				clean = Double.returns(true),
 				digest = function(path)
 					return digest(path)
 				end,
@@ -877,4 +856,4 @@ return function(suite: Verify.Harness)
 			expect(transaction.run("one", at.host).ok):toBe(true)
 		end)
 	end)
-end
+end)

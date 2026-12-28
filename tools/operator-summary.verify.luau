@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Brief = require("./lib/operator-brief")
 local Checklist = require("./lib/checklist")
 
@@ -12,9 +11,7 @@ local function live(entry: Brief.Live): Brief.Release
 	return { live = entry, limit = 20, moves = MOVES }
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("operator summaries", function()
 		it("prints routes in order and shares one model across efforts", function()
 			local text = Brief.routing({
@@ -109,4 +106,4 @@ return function(suite: Verify.Harness)
 			)
 		end)
 	end)
-end
+end)

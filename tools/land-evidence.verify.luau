@@ -1,9 +1,7 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
 local Evidence = require("./lib/land-evidence")
-local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local fs = require("@std/fs")
 
 local policy: Evidence.Policy = {
@@ -37,11 +35,8 @@ local function check(path: string, report: string, files: { string }, diff: stri
 	end, "captures/work")
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.it("requires independent labeled frames and both interface results within eight lines", function()
+return spec(function(it, expect, describe, inDirectory)
+	it("requires independent labeled frames and both interface results within eight lines", function()
 		local path = "designs/card.json"
 		expect(check("app/view.lua", summary, basic)):toBeNil()
 		expect(check(path, tooling .. reviews, basic)):toContain("handheld tall frame and tv frame")
@@ -55,7 +50,7 @@ return function(suite: Verify.Harness)
 		expect(check(path, summary .. reviews, full)):toBeNil()
 	end)
 
-	test.it("checks motion paths and changed lines including deletions without scanning diff headers", function()
+	it("checks motion paths and changed lines including deletions without scanning diff headers", function()
 		for _, path in { "sequences/one.json", "app/Camera.lua", "app/zoom-in.xml" } do
 			expect(check(path, summary, basic)):toContain("motion clip")
 			for _, name in { "demo.mov", "demo.MP4" } do
@@ -71,7 +66,7 @@ return function(suite: Verify.Harness)
 		expect(check("tools/Camera.lua", summary, {})):toBeNil()
 	end)
 
-	test.it("limits exceptions to explained claims and preserves frames for clip exceptions", function()
+	it("limits exceptions to explained claims and preserves frames for clip exceptions", function()
 		local clip = "Clips: none (no motion value changed: name only)"
 		local path = "app/Camera.lua"
 		expect(check(path, summary .. clip, basic)):toBeNil()
@@ -83,8 +78,10 @@ return function(suite: Verify.Harness)
 		expect(check(path, wording:gsub('"Start here"', "words"), {})):toContain("tablet frame")
 	end)
 
-	test.it("counts nested captures through the filesystem module or a narrow disk", function()
-		Temporary.run(Temporary.root(), "nested-evidence", function(root)
+	inDirectory(
+		"counts nested captures through the filesystem module or a narrow disk",
+		"nested-evidence",
+		function(root)
 			local nested = table.clone(policy)
 			nested.folder = ".ops/evidence"
 			nested.devices = { "desktop", "phone" }
@@ -132,11 +129,10 @@ return function(suite: Verify.Harness)
 				end,
 			}
 			expect(refusal(hidden)):toContain("missing phone frame and motion clip")
-			return true
-		end)
-	end)
+		end
+	)
 
-	test.it("only relaxes interface rules for opted-in nonvisual data fields", function()
+	it("only relaxes interface rules for opted-in nonvisual data fields", function()
 		local header = "@@ -1 +1 @@\n"
 		local fields = header .. "+itemId: string?,\n+itemId = state.itemId,"
 		local path = "panels/row.luau"
@@ -151,7 +147,7 @@ return function(suite: Verify.Harness)
 		end
 	end)
 
-	test.it("requires interface evidence for data fields in an excluded subtree", function()
+	it("requires interface evidence for data fields in an excluded subtree", function()
 		local fields = "@@ -1 +1 @@\n+objectiveId = row.objectiveId,"
 		local strict = table.clone(policy)
 		strict.interface = { "^ui/" }
@@ -171,7 +167,7 @@ return function(suite: Verify.Harness)
 		expect(land("ui/designs/Panel.luau")):toContain("tv frame")
 	end)
 
-	test.describe("path and waiver policy", function()
+	describe("path and waiver policy", function()
 		local function rules(change: (Evidence.Policy) -> ()): Evidence.Policy
 			local own = table.clone(policy)
 			change(own)
@@ -194,7 +190,7 @@ return function(suite: Verify.Harness)
 			end, "captures/work", lane)
 		end
 
-		test.it("does not count excluded paths as interface changes and still asks for visible evidence", function()
+		it("does not count excluded paths as interface changes and still asks for visible evidence", function()
 			local own = rules(function(value)
 				value.interface = { "^panels/", "^app/" }
 				value.interfaceExclude = { "^panels/tokens/", "^app/world/" }
@@ -209,7 +205,7 @@ return function(suite: Verify.Harness)
 			)
 		end)
 
-		test.it("accepts only the waivers a project allows, on the paths and lanes it allows", function()
+		it("accepts only the waivers a project allows, on the paths and lanes it allows", function()
 			local own = rules(function(value)
 				value.waivers = {
 					allow = { "tooling-only" },
@@ -235,7 +231,7 @@ return function(suite: Verify.Harness)
 			expect(judge(own, tooling, tools)):toContain("accepts no tooling-only waiver")
 		end)
 
-		test.it("limits a text-only waiver to changes inside quoted text when the project asks for it", function()
+		it("limits a text-only waiver to changes inside quoted text when the project asks for it", function()
 			local own = rules(function(value)
 				value.motionWords = {}
 				value.waivers = { textLiterals = true }
@@ -288,4 +284,4 @@ return function(suite: Verify.Harness)
 			expect(covered("one()", "two()")):toBe(true)
 		end)
 	end)
-end
+end)

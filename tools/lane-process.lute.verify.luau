@@ -1,14 +1,10 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
 local LaneProcess = require("./lib/lane-process")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local process = require("@std/process")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.it("lists a process tree parent first and leaves unrelated and ended processes out", function()
+return spec(function(it, expect)
+	it("lists a process tree parent first and leaves unrelated and ended processes out", function()
 		local census = table.concat({
 			"    1     0 Ss   188:52.03 /sbin/launchd",
 			"   30    20 T+     0:00.10 server --listen  ",
@@ -32,7 +28,7 @@ return function(suite: Verify.Harness)
 		expect(#LaneProcess.tree("0 0 S 0:00.00 kernel\n5 0 S 0:00.00 child\n", 0)):toBe(2)
 	end)
 
-	test.it("kills a whole process tree and refuses a process ID that names every process", function()
+	it("kills a whole process tree and refuses a process ID that names every process", function()
 		local started = process.run({
 			"/bin/sh",
 			"-c",
@@ -52,4 +48,4 @@ return function(suite: Verify.Harness)
 		expect(pcall(LaneProcess.killTree, 1)):toBe(false)
 		expect(pcall(LaneProcess.killTree, 0)):toBe(false)
 	end)
-end
+end)

@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("./release-fields")
 local json = require("@std/json")
 local ReleaseJournal = require("./release-journal")
 
@@ -22,7 +23,7 @@ local function blank(value: string): boolean
 end
 
 local function decimal(value: string?): boolean
-	return value == nil or value:match("^[1-9]%d*$") ~= nil
+	return value == nil or Fields.decimal(value)
 end
 
 function ReleasePlan.create(plan: Plan): (Plan?, string?)

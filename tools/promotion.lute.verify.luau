@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
@@ -20,9 +21,7 @@ local function sequence(fixture: Fixture, logs: { string }): Promotion.Sequence
 		commit = function(value: string): boolean
 			return #value == 40
 		end,
-		primary = function(): boolean
-			return true
-		end,
+		primary = Double.returns(true),
 		dirty = function(): boolean
 			return fixture.dirty
 		end,
@@ -490,12 +489,8 @@ return function(suite: Verify.Harness)
 				listing = function(): string
 					error("unused")
 				end,
-				modified = function(): number?
-					return nil
-				end,
-				remove = function(): boolean
-					return true
-				end,
+				modified = Double.returns(nil),
+				remove = Double.returns(true),
 				prune = function() end,
 			}, prefix, "HEAD")):toEqual({})
 		end)

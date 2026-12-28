@@ -1,8 +1,7 @@
 --!strict
 
 local PassRecords = require("./pass-records")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local function memory(clock: { now: number }): (PassRecords.Store, { [string]: string })
 	local files: { [string]: string } = {}
@@ -55,38 +54,43 @@ local function git(status: string, tree: string): PassRecords.Git
 	end
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	test.describe("pass records", function()
-		test.it("keys a clean checkout by its tree and refuses dirty checkouts and fresh runs", function()
-			test.expect(PassRecords.key(git("", "abc123"), false)):toBe("abc123")
-			test.expect(PassRecords.key(git(" M src/a.luau\n", "abc123"), false)):toBeNil()
-			test.expect(PassRecords.key(git("?? scratch.luau\n", "abc123"), false)):toBeNil()
-			test.expect(PassRecords.key(git("", "abc123"), true)):toBeNil()
-			test.expect(PassRecords.key(function()
+return spec(function(it, expect, describe)
+	describe("pass records", function()
+		it("keys a clean checkout by its tree and refuses dirty checkouts and fresh runs", function()
+			expect(PassRecords.key(git("", "abc123"), false)):toBe("abc123")
+			expect(PassRecords.key(git(" M src/a.luau\n", "abc123"), false)):toBeNil()
+			expect(PassRecords.key(git("?? scratch.luau\n", "abc123"), false)):toBeNil()
+			expect(PassRecords.key(git("", "abc123"), true)):toBeNil()
+			expect(PassRecords.key(function()
 				return false, ""
 			end, false)):toBeNil()
 		end)
 
-		test.it("reuses a pass only for the same tree, group and runtime and prunes old trees only", function()
+		it("reuses a pass only for the same tree, group and runtime and prunes old trees only", function()
 			local clock = { now = 1000 }
 			local store, files = memory(clock)
 			local records: PassRecords.Records = { store = store, root = "/passes", keepSeconds = 100 }
 			store.write("/passes/abc123/ui", "runtime-1")
-			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(false)
+			expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(false)
 			PassRecords.record(records, "abc123", "ui", "runtime-1")
-			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(true)
-			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-2")):toBe(false)
-			test.expect(PassRecords.hit(records, "abc123", "server", "runtime-1")):toBe(false)
-			test.expect(PassRecords.hit(records, "def456", "ui", "runtime-1")):toBe(false)
+			for index, key in
+				{
+					{ "abc123", "ui", "runtime-1" },
+					{ "abc123", "ui", "runtime-2" },
+					{ "abc123", "server", "runtime-1" },
+					{ "def456", "ui", "runtime-1" },
+				}
+			do
+				expect(PassRecords.hit(records, key[1], key[2], key[3])):toBe(index == 1)
+			end
 			store.write("/passes/units/ui/a", "kept")
 			PassRecords.prune(records, 1050)
-			test.expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(true)
+			expect(PassRecords.hit(records, "abc123", "ui", "runtime-1")):toBe(true)
 			PassRecords.prune(records, 1200)
-			test.expect(files["/passes/abc123/ui"]):toBeNil()
-			test.expect(files["/passes/units/ui/a"]):toBe("kept")
-			test.expect(pcall(PassRecords.record, records, "abc123", "../ui", "runtime-1")):toBe(false)
-			test.expect(pcall(PassRecords.record, records, "not-a-tree", "ui", "runtime-1")):toBe(false)
+			expect(files["/passes/abc123/ui"]):toBeNil()
+			expect(files["/passes/units/ui/a"]):toBe("kept")
+			expect(pcall(PassRecords.record, records, "abc123", "../ui", "runtime-1")):toBe(false)
+			expect(pcall(PassRecords.record, records, "not-a-tree", "ui", "runtime-1")):toBe(false)
 		end)
 	end)
-end
+end)

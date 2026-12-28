@@ -1,16 +1,14 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local BranchAge = require("./lib/branch-age")
 
 local HOUR = 3600
 local LIMITS: BranchAge.Limits = { limit = 6 * HOUR, warn = 5 * HOUR }
 local REFS: BranchAge.Refs = { trunk = "trunk", remote = "upstream" }
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	test.describe("branch age", function()
-		test.it("warns before the limit, breaks at it and lists younger branches plainly", function()
+return spec(function(it, expect, describe)
+	describe("branch age", function()
+		it("warns before the limit, breaks at it and lists younger branches plainly", function()
 			local now = 100000
 			local entries = {
 				{ name = "work/young", createdAt = now - HOUR },
@@ -18,18 +16,18 @@ return function(suite: Verify.Harness)
 				{ name = "upstream/work/stale", createdAt = now - 6 * HOUR - 1 },
 			}
 			local items = BranchAge.items(entries, now, LIMITS)
-			test.expect(items[1]):toEqual({ text = "branch work/young is 1.0 h old" })
-			test.expect(items[2].kind):toBe("aging branch")
-			test.expect(items[2].move):toBe("land it or delete it before it reaches 6 h")
-			test.expect(items[3].broken):toBe(true)
-			test.expect(items[3].kind):toBe("stale branch")
-			test.expect(items[3].text):toBe("branch upstream/work/stale is 6.0 h old, past the 6 h limit")
-			test.expect(BranchAge.stale(entries, now, LIMITS)):toEqual({ "upstream/work/stale" })
-			test.expect(BranchAge.items(entries, now, { limit = 2 * HOUR })[2].kind):toBe("stale branch")
-			test.expect(BranchAge.items({ entries[2] }, now, { limit = 12 * HOUR })[1].kind):toBeNil()
+			expect(items[1]):toEqual({ text = "branch work/young is 1.0 h old" })
+			expect(items[2].kind):toBe("aging branch")
+			expect(items[2].move):toBe("land it or delete it before it reaches 6 h")
+			expect(items[3].broken):toBe(true)
+			expect(items[3].kind):toBe("stale branch")
+			expect(items[3].text):toBe("branch upstream/work/stale is 6.0 h old, past the 6 h limit")
+			expect(BranchAge.stale(entries, now, LIMITS)):toEqual({ "upstream/work/stale" })
+			expect(BranchAge.items(entries, now, { limit = 2 * HOUR })[2].kind):toBe("stale branch")
+			expect(BranchAge.items({ entries[2] }, now, { limit = 12 * HOUR })[1].kind):toBeNil()
 		end)
 
-		test.it("dates local branches by reflog creation and remote ones by their oldest commit ahead", function()
+		it("dates local branches by reflog creation and remote ones by their oldest commit ahead", function()
 			local outputs: { [string]: string } = {
 				["for-each-ref refs/heads"] = "trunk\nwork/young\n",
 				["for-each-ref refs/remotes/upstream"] = "upstream/HEAD\nupstream/trunk\nupstream/work/pushed\n",
@@ -46,15 +44,15 @@ return function(suite: Verify.Harness)
 				end
 				return ""
 			end
-			test.expect(BranchAge.read(run, REFS)):toEqual({
+			expect(BranchAge.read(run, REFS)):toEqual({
 				{ name = "work/young", createdAt = 1000 },
 				{ name = "upstream/work/pushed", createdAt = 2500 },
 			})
-			test.expect(BranchAge.created(run, REFS, "work/young")):toBe(1000)
-			test.expect(BranchAge.created(run, REFS, "work/missing")):toBeNil()
+			expect(BranchAge.created(run, REFS, "work/young")):toBe(1000)
+			expect(BranchAge.created(run, REFS, "work/missing")):toBeNil()
 		end)
 
-		test.it("lets detached checkouts live long but flags one the limit behind the trunk", function()
+		it("lets detached checkouts live long but flags one the limit behind the trunk", function()
 			local function run(argv: { string }): string
 				if argv[2] == "worktree" then
 					return "worktree /repo\nbranch refs/heads/trunk\n\nworktree /release/a\ndetached\n\nworktree /release/b\ndetached\n"
@@ -64,15 +62,17 @@ return function(suite: Verify.Harness)
 				return "100000\n"
 			end
 			local checkouts = BranchAge.checkouts(run, REFS)
-			test.expect(checkouts)
-				:toEqual({ { path = "/release/a", behind = 1800 }, { path = "/release/b", behind = 30000 } })
+			expect(checkouts):toEqual({
+				{ path = "/release/a", behind = 1800 },
+				{ path = "/release/b", behind = 30000 },
+			})
 			local items = BranchAge.checkoutItems(checkouts, LIMITS)
-			test.expect(items[1]):toEqual({ text = "checkout /release/a is 0.5 h behind the trunk" })
-			test.expect(items[2].broken):toBe(true)
-			test.expect(items[2].kind):toBe("stale checkout")
-			test.expect(BranchAge.checkouts(function()
+			expect(items[1]):toEqual({ text = "checkout /release/a is 0.5 h behind the trunk" })
+			expect(items[2].broken):toBe(true)
+			expect(items[2].kind):toBe("stale checkout")
+			expect(BranchAge.checkouts(function()
 				return ""
 			end, REFS)):toEqual({})
 		end)
 	end)
-end
+end)

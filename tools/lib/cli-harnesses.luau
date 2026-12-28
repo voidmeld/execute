@@ -1,19 +1,11 @@
 --!strict
+local LaneHarness = require("./lane-harness")
 local Quota = require("./lane-quota")
 local Reports = require("./lane-reports")
 
-export type Models = { heavy: string, medium: string, light: string }
-export type Efforts = { heavy: string?, medium: string?, light: string? }
-export type Harness = {
-	engine: string,
-	command: string?,
-	models: Models,
-	efforts: Efforts?,
-	args: (string, string, string, string?) -> { string },
-	reportOnStdout: boolean,
-	promptFlag: string?,
-	exhaustedUntil: (string, number) -> number?,
-}
+export type Models = LaneHarness.Models
+export type Efforts = LaneHarness.Efforts
+export type Harness = LaneHarness.Harness
 export type Options = {
 	engine: string?,
 	effortInModel: boolean?,
@@ -75,6 +67,16 @@ function CliHarnesses.codex(options: Options): Harness
 	}
 end
 
+local function finish(args: { string }, options: Options, tree: string, effort: string?): { string }
+	if effort then
+		table.insert(args, "--effort")
+		table.insert(args, effort)
+	end
+	table.insert(args, "--add-dir")
+	table.insert(args, worktreeOf(options, tree))
+	return args
+end
+
 function CliHarnesses.claude(options: Options): Harness
 	return {
 		engine = "claude-cli",
@@ -84,13 +86,7 @@ function CliHarnesses.claude(options: Options): Harness
 		reportOnStdout = true,
 		args = function(tree: string, _report: string, model: string, effort: string?): { string }
 			local args = { "-p", "--model", model, "--dangerously-skip-permissions", "--output-format", "text" }
-			if effort then
-				table.insert(args, "--effort")
-				table.insert(args, effort)
-			end
-			table.insert(args, "--add-dir")
-			table.insert(args, worktreeOf(options, tree))
-			return args
+			return finish(args, options, tree, effort)
 		end,
 		exhaustedUntil = Quota(CliHarnesses.LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}
@@ -113,13 +109,7 @@ function CliHarnesses.antigravity(options: Options): Harness
 				"text",
 				"--dangerously-skip-permissions",
 			}
-			if effort and not options.effortInModel then
-				table.insert(args, "--effort")
-				table.insert(args, effort)
-			end
-			table.insert(args, "--add-dir")
-			table.insert(args, worktreeOf(options, tree))
-			return args
+			return finish(args, options, tree, if options.effortInModel then nil else effort)
 		end,
 		exhaustedUntil = Quota(CliHarnesses.ANTIGRAVITY_LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}

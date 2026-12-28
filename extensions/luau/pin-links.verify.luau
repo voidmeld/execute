@@ -1,8 +1,7 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
 local Impacted = require("./impacted-groups")
 local PinLinks = require("./pin-links")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 
 local function lock(versions: { ui: string, base: string, tool: string }): string
 	return table.concat({
@@ -43,12 +42,9 @@ local source = PinLinks.source({
 	end,
 }, BEFORE, { ["packages/ui"] = "ui" })
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("the impact of a pin change", function()
-		test.it("names the direct packages whose own entry or whose dependencies changed", function()
+return spec(function(it, expect, describe)
+	describe("the impact of a pin change", function()
+		it("names the direct packages whose own entry or whose dependencies changed", function()
 			expect(PinLinks.changed(BEFORE, BEFORE)):toEqual({})
 			expect(PinLinks.changed(BEFORE, lock({ ui = "v1", base = "v2", tool = "v1" }))):toEqual({ "pin:ui" })
 			expect(PinLinks.changed(BEFORE, lock({ ui = "v1", base = "v1", tool = "v2" }))):toEqual({ "pin:tool" })
@@ -56,7 +52,7 @@ return function(suite: Verify.Harness)
 			expect(PinLinks.changed(BEFORE, "")):toEqual({ "pin:tool", "pin:ui" })
 		end)
 
-		test.it("selects only the groups that reach the package", function()
+		it("selects only the groups that reach the package", function()
 			local function selected(after: string): { string }
 				return (Impacted.select(PinLinks.changed(BEFORE, after), groups, source))
 			end
@@ -67,7 +63,7 @@ return function(suite: Verify.Harness)
 			expect(source.read("pin:base")):toBeNil()
 		end)
 
-		test.it("refuses a lock file that it cannot read", function()
+		it("refuses a lock file that it cannot read", function()
 			local refused: { [string]: string } = {
 				["return {"] = "no packages table",
 				["return { dependencies = { ui = 'ui@v1' }, packages = {} }"] = "has a single quote",
@@ -80,4 +76,4 @@ return function(suite: Verify.Harness)
 			end
 		end)
 	end)
-end
+end)

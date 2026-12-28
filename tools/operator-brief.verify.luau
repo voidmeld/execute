@@ -1,9 +1,8 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
+local Double = require("./test-double")
 local Brief = require("./lib/operator-brief")
 local Reports = require("./lib/lane-reports")
-local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local fs = require("@std/fs")
 
 local COMMITS: { [string]: { string } } = {
@@ -58,15 +57,11 @@ local function fixture(dir: string)
 	end
 	local times: { [string]: number } = {}
 	local host: Brief.Host = {
-		now = function()
-			return 10000
-		end,
+		now = Double.returns(10000),
 		modified = function(path)
 			return times[path:match("evidence/.+$") or path:match("[^/]+/[^/]+$") or path]
 		end,
-		created = function()
-			return 9000
-		end,
+		created = Double.returns(9000),
 		identity = function(pid)
 			return if pid == 7 then "alive" else nil
 		end,
@@ -97,12 +92,9 @@ local function fixture(dir: string)
 	return { config = config, host = host, put = put, times = times }
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("operator brief", function()
-		test.it("lists all reports until their current contents have been acknowledged", function()
+return spec(function(it, expect, describe, inDirectory)
+	describe("operator brief", function()
+		it("lists all reports until their current contents have been acknowledged", function()
 			local files = { alpha = "first", beta = "second", empty = "" }
 			local markers: { [string]: string } = {}
 			local store: Reports.Store = {
@@ -128,7 +120,7 @@ return function(suite: Verify.Harness)
 			files.alpha = "revised"
 			expect(table.concat(Reports.unread(store), ",")):toBe("alpha,beta")
 		end)
-		test.it("puts what is broken before every other fact and never hides a failed source", function()
+		it("puts what is broken before every other fact and never hides a failed source", function()
 			local brief = Brief.compose({
 				{
 					name = "Live",
@@ -155,7 +147,7 @@ return function(suite: Verify.Harness)
 			expect(Brief.compose({}, "pick the worst", 2)):toBe("Next\n  pick the worst\nBroken\n  none")
 		end)
 
-		test.it("collapses repeated rows of one kind into one line naming their lanes", function()
+		it("collapses repeated rows of one kind into one line naming their lanes", function()
 			local items: { Brief.Item } = {}
 			for _, lane in { "a", "b", "c" } do
 				table.insert(items, {
@@ -188,7 +180,7 @@ return function(suite: Verify.Harness)
 			expect(#brief:split("\n")):toBeLessThan(12)
 		end)
 
-		test.it("accepts a report only when its first eight lines hold the summary block", function()
+		it("accepts a report only when its first eight lines hold the summary block", function()
 			local block = "Verdict: finding\nCommits: none\nChecks: spec 0\nFrames: none\nUnproven: x\nNext: y\n"
 			expect(Reports.summaryProblem(block .. "\nDetail.\n")):toBeNil()
 			expect(Reports.summaryProblem(nil)):toContain("no report")
@@ -200,8 +192,10 @@ return function(suite: Verify.Harness)
 			expect(Reports.summaryProblem(block .. "Next: again\n")):toContain("one Next:")
 		end)
 
-		test.it("finds the branch another is stacked on, a moved parent and commits that already landed", function()
-			Temporary.run(Temporary.root(), "operator-branches", function(dir)
+		inDirectory(
+			"finds the branch another is stacked on, a moved parent and commits that already landed",
+			"operator-branches",
+			function(dir)
 				local f = fixture(dir)
 				local byLane: { [string]: Brief.Branch } = {}
 				for _, branch in Brief.branches(f.config, f.host) do
@@ -215,46 +209,39 @@ return function(suite: Verify.Harness)
 				expect(byLane.gamma.moved):toBe(true)
 				expect(byLane.delta.parent):toBeNil()
 				expect(byLane.omega.landed):toBe(1)
-				return true
-			end)
-		end)
+			end
+		)
 
-		test.it("separates working, quiet, capped, reported and unowned lanes", function()
-			Temporary.run(Temporary.root(), "operator-lanes", function(dir)
-				local f = fixture(dir)
-				for _, lane in { "alpha", "beta", "gamma", "capped", "lost" } do
-					f.put(
-						"doing/" .. lane .. ".txt",
-						"resource: no\ncap: " .. (if lane == "capped" then "500" else "5000")
-					)
-					if lane ~= "lost" then
-						fs.createDirectory(f.config.trees .. "/" .. lane, { makeParents = true })
-					end
+		inDirectory("separates working, quiet, capped, reported and unowned lanes", "operator-lanes", function(dir)
+			local f = fixture(dir)
+			for _, lane in { "alpha", "beta", "gamma", "capped", "lost" } do
+				f.put("doing/" .. lane .. ".txt", "resource: no\ncap: " .. (if lane == "capped" then "500" else "5000"))
+				if lane ~= "lost" then
+					fs.createDirectory(f.config.trees .. "/" .. lane, { makeParents = true })
 				end
-				f.put("doing/beta.txt", "resource: no\ncap: 5000\nHelper: w7\nDo it.")
-				f.put("reports/gamma.txt")
-				f.times["reports/gamma.txt"] = 9500
-				f.put("hold/omega.txt")
-				f.times["evidence/alpha"] = 9900
-				local shown = text(Brief.lanes(f.config, f.host, Brief.branches(f.config, f.host)))
-				expect(shown):toContain("alpha: 2 ahead, 1 behind, 16m in, quiet 1m")
-				expect(shown):toContain(
-					"! beta: 3 ahead, 1 behind, on alpha, 16m in, quiet 15m -> continue beta with w7"
-				)
-				expect(shown):toContain("! capped: no commits, 16m in, quiet 15m, over its cap -> stop capped")
-				expect(shown):toContain("! lost: no worktree -> continue lost with its worker")
-				expect(shown):toContain("gamma: 2 ahead, 1 behind, on alpha, reported -> review gamma")
-				expect(shown):toContain("! delta: 1 ahead, 9 behind, no brief or report -> claim delta")
-				expect(shown):toContain("beta: stacked on lane alpha, not on origin/main -> restack beta")
-				expect(shown):toContain("1 of them already on origin/main -> restack omega")
-				expect(shown):toContain("! same: all 1 commits are on origin/main -> discard same")
-				expect(shown):toContain("omega: 2 ahead, 4 behind, held brief")
-				return true
-			end)
+			end
+			f.put("doing/beta.txt", "resource: no\ncap: 5000\nHelper: w7\nDo it.")
+			f.put("reports/gamma.txt")
+			f.times["reports/gamma.txt"] = 9500
+			f.put("hold/omega.txt")
+			f.times["evidence/alpha"] = 9900
+			local shown = text(Brief.lanes(f.config, f.host, Brief.branches(f.config, f.host)))
+			expect(shown):toContain("alpha: 2 ahead, 1 behind, 16m in, quiet 1m")
+			expect(shown):toContain("! beta: 3 ahead, 1 behind, on alpha, 16m in, quiet 15m -> continue beta with w7")
+			expect(shown):toContain("! capped: no commits, 16m in, quiet 15m, over its cap -> stop capped")
+			expect(shown):toContain("! lost: no worktree -> continue lost with its worker")
+			expect(shown):toContain("gamma: 2 ahead, 1 behind, on alpha, reported -> review gamma")
+			expect(shown):toContain("! delta: 1 ahead, 9 behind, no brief or report -> claim delta")
+			expect(shown):toContain("beta: stacked on lane alpha, not on origin/main -> restack beta")
+			expect(shown):toContain("1 of them already on origin/main -> restack omega")
+			expect(shown):toContain("! same: all 1 commits are on origin/main -> discard same")
+			expect(shown):toContain("omega: 2 ahead, 4 behind, held brief")
 		end)
 
-		test.it("shows pending, running, dead and failed landings of branches that still exist", function()
-			Temporary.run(Temporary.root(), "operator-landings", function(dir)
+		inDirectory(
+			"shows pending, running, dead and failed landings of branches that still exist",
+			"operator-landings",
+			function(dir)
 				local f = fixture(dir)
 				f.put("land-queue/000000000004-alpha.txt")
 				f.put("land-queue/000000000003-beta.running")
@@ -273,8 +260,7 @@ return function(suite: Verify.Harness)
 				local recycled = text(Brief.landings(f.config, f.host, {}))
 				expect(recycled):toContain("gamma: its landing process is gone")
 				expect(recycled):toContain("beta: its landing process is gone")
-				return true
-			end)
-		end)
+			end
+		)
 	end)
-end
+end)

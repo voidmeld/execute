@@ -1,14 +1,11 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
 local Policy = require("./lib/product-lint")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local parser = require("@std/syntax/parser")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-	test.it("requires imports, aliases and explicit registration of shipped rules", function()
+return spec(function(it, expect)
+	it("requires imports, aliases and explicit registration of shipped rules", function()
 		local pins = { view = "v1" }
 		local used: { [string]: boolean } = {}
 		local config = Policy.aliases('return { luau = { aliases = { view = "./.lpm/view@v1" } } }')
@@ -23,15 +20,13 @@ return function(suite: Verify.Harness)
 		expect(#Policy.audit(pins, config, used, {}, rules)):toBe(1)
 		expect(#Policy.audit(pins, config, used, paths, rules)):toBe(0)
 	end)
-	test.it("never trades a reduction for a new file or category", function()
+	it("never trades a reduction for a new file or category", function()
 		local added, removed = Policy.compare({ ["a:view"] = 2, ["b:view"] = 1 }, { ["a:view"] = 1, ["a:input"] = 3 })
 		expect(#added):toBe(2)
 		expect(removed[1]):toBe("a:input")
 	end)
-	test.it(
-		"rejects Lute-only @alias requires in Rojo-mapped runtime sources while allowing @self and @game",
-		function()
-			local project = [[{
+	it("rejects Lute-only @alias requires in Rojo-mapped runtime sources while allowing @self and @game", function()
+		local project = [[{
 			"tree": {
 				"$className": "DataModel",
 				"ReplicatedStorage": {
@@ -45,29 +40,28 @@ return function(suite: Verify.Harness)
 				}
 			}
 		}]]
-			local roots = Policy.rojoRuntimePaths(project)
-			expect(roots):toEqual({ "src/client", "src/shared" })
-			local sources: { [string]: string } = {
-				["src/client/init.client.luau"] = 'local C = require("@compose/src/core")\nlocal S = require("@self/hud")\nreturn C, S\n',
-				["src/shared/util.luau"] = 'local P = require("@game/ReplicatedStorage/Packages/Play")\nreturn P\n',
-				["src/shared/util.verify.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
-				["tools/check.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
-			}
-			local files = {
-				"src/client/init.client.luau",
-				"src/shared/util.luau",
-				"src/shared/util.verify.luau",
-				"tools/check.luau",
-			}
-			local failures = Policy.runtimeAliasAudit(files, function(path: string): string
-				return sources[path]
-			end, roots)
-			expect(#failures):toBe(1)
-			expect(failures[1]):toContain("src/client/init.client.luau")
-			expect(failures[1]):toContain("@compose")
-		end
-	)
-	test.it("splits Rojo runtime files from host files and fetches pinned definitions once", function()
+		local roots = Policy.rojoRuntimePaths(project)
+		expect(roots):toEqual({ "src/client", "src/shared" })
+		local sources: { [string]: string } = {
+			["src/client/init.client.luau"] = 'local C = require("@compose/src/core")\nlocal S = require("@self/hud")\nreturn C, S\n',
+			["src/shared/util.luau"] = 'local P = require("@game/ReplicatedStorage/Packages/Play")\nreturn P\n',
+			["src/shared/util.verify.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
+			["tools/check.luau"] = 'local V = require("@verify/src/core")\nreturn V\n',
+		}
+		local files = {
+			"src/client/init.client.luau",
+			"src/shared/util.luau",
+			"src/shared/util.verify.luau",
+			"tools/check.luau",
+		}
+		local failures = Policy.runtimeAliasAudit(files, function(path: string): string
+			return sources[path]
+		end, roots)
+		expect(#failures):toBe(1)
+		expect(failures[1]):toContain("src/client/init.client.luau")
+		expect(failures[1]):toContain("@compose")
+	end)
+	it("splits Rojo runtime files from host files and fetches pinned definitions once", function()
 		local runtime, other = Policy.runtimeFiles({
 			"src/shared/util.luau",
 			"src/shared/util.verify.luau",
@@ -142,7 +136,7 @@ return function(suite: Verify.Harness)
 		expect(badFallback):toBe("could not fetch https://example.test/types.d.luau to types.d.luau")
 		expect(fetched):toBe(4)
 	end)
-	test.it("reports a package the lock resolves at two revisions", function()
+	it("reports a package the lock resolves at two revisions", function()
 		local lock = [[
 return { packages = {
 	["compose@v0.8.12"] = { name = "compose" },
@@ -156,4 +150,4 @@ return { packages = {
 		})
 		expect(Policy.duplicates((lock:gsub('%["compose@v0%.8%.11"%][^\n]+\n', "")))):toEqual({})
 	end)
-end
+end)

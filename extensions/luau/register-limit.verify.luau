@@ -2,8 +2,7 @@
 
 local RegisterLimit = require("./register-limit")
 local SourceScan = require("./source-scan")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
 local TREE: { [string]: { string } } = {
 	src = { "parser" },
@@ -34,10 +33,7 @@ local function config(compile: (source: string) -> ()): RegisterLimit.Config
 	}
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("register limit", function()
 		it("lists every shipped module and no specification or other file", function()
 			expect(RegisterLimit.shipped(config(function() end), host)):toEqual({
@@ -89,4 +85,4 @@ return function(suite: Verify.Harness)
 			expect(reports[2]):toBe("register-limit: 3 module(s) compiled at optimization level 0, 1 refused")
 		end)
 	end)
-end
+end)

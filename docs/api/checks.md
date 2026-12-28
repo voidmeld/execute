@@ -164,6 +164,45 @@ The report holds `coverage` by row, `unmapped` rows, `gaps` and `findings`. Deci
 
 `CheckAgentic` runs [check-agentic](../../tools/check-agentic.luau) on a policy file; see [AGENTIC-STANDARD.md](../AGENTIC-STANDARD.md).
 
+## Bloat check
+
+`CheckBloat` runs [check-bloat](../../tools/check-bloat.luau) from the repository root on a policy file, `tools/bloat.policy` by default. It reads tracked and new files, skips ignored and binary ones, and exits nonzero on any finding.
+
+```sh
+lute run <execute>/tools/check-bloat.luau tools/bloat.policy
+```
+
+The policy is a Luau file that returns one table. It runs without globals or `require`. Set at least one section besides `exclude`:
+
+```lua
+return {
+	exclude = { "pkg.lock.luau", "vendor/" },
+	files = {
+		{ match = "**/*.verify.luau", lines = 500 },
+		{ match = "**/*.luau", lines = 400 },
+		{ match = "docs/", lines = 200 },
+	},
+	ratchets = { ["src/legacy.luau"] = 912 },
+	trees = { ["."] = 20000, docs = 1500 },
+	literals = { match = { "**/*.luau" }, minLines = 250, share = 0.45, exempt = { "generated/" } },
+	dates = { match = { "docs/" }, exempt = { "docs/history.md" } },
+}
+```
+
+A path rule is an exact path, a directory ending in `/`, or a glob where `*` stays inside one folder and `**` crosses folders.
+
+| Section | Refuses | Finding |
+| --- | --- | --- |
+| `files` | A file longer than the first rule that matches it | `file-ceiling` |
+| `ratchets` | Growth of a listed file, which replaces its `files` ceiling | `ratchet-growth` |
+| `ratchets` | A count left above the file's size, or an entry the file no longer needs | `ratchet-stale` |
+| `trees` | A directory total over its ceiling; `.` is the whole repository | `tree-ceiling`, `tree-empty` |
+| `literals` | A file of `minLines` or more where over `share` of nonblank lines are a bare `key = literal` or a lone brace | `literal-share` |
+| `dates` | An ISO calendar date outside fenced or inline code | `dated-entry` |
+
+To adopt it, set the ceilings you want and run the command. Record each reported file you cannot split yet under `ratchets` at its printed count. The run prints every tree total for choosing `trees`. A policy edit can still raise a number, so review those edits.
+Replace a dumped table with rows from a typed positional constructor or codec. Exempt only files that a generator writes.
+
 ## Row merge driver
 
 `tools/merge-rows.luau` (`RowMerge.merge(base, ours, theirs, threeWay) -> { text, conflicts }` in `tools/lib/row-merge.luau`) merges Markdown tables keyed by first cell (e.g. `ACCEPTANCE.md`).

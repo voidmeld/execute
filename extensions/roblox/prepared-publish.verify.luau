@@ -1,7 +1,7 @@
 --!strict
+local Double = require("../../tools/test-double")
 local json = require("@std/json")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local Files = require("../../tools/lib/ops-files")
 local Prepared = require("./prepared-publish")
 
@@ -66,12 +66,8 @@ local function fixture(): (State, Prepared.Host)
 		write = function(path, bytes)
 			files[path] = bytes
 		end,
-		modified = function()
-			return 1767225600
-		end,
-		key = function()
-			return "spec-key"
-		end,
+		modified = Double.returns(1767225600),
+		key = Double.returns("spec-key"),
 		readPlace = function()
 			assert(state.online, "offline")
 			return { path = "universes/10/places/20", root = true, updateTime = state.updateTime }
@@ -100,9 +96,7 @@ local function input(state: State, commit: string, artifact: string): Prepared.I
 	return prepared
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("prepared publish", function()
 		it("retains the artifact and intent, publishes once and returns the banked version", function()
 			local state, host = fixture()
@@ -228,4 +222,4 @@ return function(suite: Verify.Harness)
 			expect(calls):toBe(1)
 		end)
 	end)
-end
+end)

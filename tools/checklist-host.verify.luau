@@ -1,15 +1,12 @@
 --!strict
 
-local Bdd = require("@verify/src/bdd")
 local Host = require("./lib/checklist-host")
 local Temporary = require("@verify/src/checks").temporaryDirectory
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
+return spec(function(it, expect)
 	local lute = tostring(process.execPath())
 	local tools = tostring(process.cwd()) .. "/tools/"
 	local header = "| ID | Requirement | Measure | Scenario | Status |\n| --- | --- | --- | --- | --- |\n"
@@ -31,7 +28,7 @@ return function(suite: Verify.Harness)
 		end)
 	end
 
-	test.it("checks an index and its optional pillar directory against a split ledger from any root", function()
+	it("checks an index and its optional pillar directory against a split ledger from any root", function()
 		fixture(function(root, write, run)
 			write("ACCEPTANCE.md", "# Ledger\n\n- [Move](acceptance/move.md)\n- [Fight](acceptance/fight.md)\n")
 			write("acceptance/move.md", header .. "| P-01 | Walk | 3 steps | walk | fail |\n")
@@ -80,7 +77,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("matches an adopter's own headers and identifiers from flags", function()
+	it("matches an adopter's own headers and identifiers from flags", function()
 		fixture(function(_, write, run)
 			write("docs/checklist.md", "| ID | Need | Status |\n| --- | --- | --- |\n| C1-CO-01 | Classes | pass |\n")
 			write(
@@ -111,7 +108,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("burns down a split ledger per file and names a broken link with the rerun command", function()
+	it("burns down a split ledger per file and names a broken link with the rerun command", function()
 		fixture(function(_, write, run)
 			local command = tools .. "checklist-burndown.luau"
 			local rerun = ("Fix the ledger, then rerun: lute run %s --check ACCEPTANCE.md\n"):format(command)
@@ -145,7 +142,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 
-	test.it("pins a ledger to the working tree's registered checks and only lowers the baseline", function()
+	it("pins a ledger to the working tree's registered checks and only lowers the baseline", function()
 		fixture(function(root, write)
 			assert(process.run({ "git", "init", "-q", root }).ok)
 			write(
@@ -185,4 +182,4 @@ return function(suite: Verify.Harness)
 			expect(Host.pins(root, policy, false, "again")):toBe(1)
 		end)
 	end)
-end
+end)

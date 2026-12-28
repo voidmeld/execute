@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("./release-fields")
 local Command = require("./command-result")
 
 export type Entry = { name: string, directory: boolean, modified: number }
@@ -37,9 +38,7 @@ local SCRATCH = "checkout"
 local STAGING = "preparing"
 local Twin = {}
 
-function Twin.isCommit(name: string): boolean
-	return (#name == 40 or #name == 64) and name:match("^[0-9a-f]+$") ~= nil
-end
+Twin.isCommit = Fields.commit
 
 local function run(host: Host, command: { string }, cwd: string)
 	local result = host.run(command, cwd)

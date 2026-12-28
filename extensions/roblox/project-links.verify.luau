@@ -1,9 +1,8 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
 local Impacted = require("../luau/impacted-groups")
 local ProjectLinks = require("./project-links")
 local ScanRoots = require("../luau/scan-roots")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 
 local LOBBY = [[{
 	"name": "lobby",
@@ -43,12 +42,9 @@ local function read(path: string): string?
 	return files[path]
 end
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-
-	test.describe("Rojo projects as impact inputs", function()
-		test.it("lists what a project mounts, without its ignored paths", function()
+return spec(function(it, expect, describe)
+	describe("Rojo projects as impact inputs", function()
+		it("lists what a project mounts, without its ignored paths", function()
 			local mounted = ProjectLinks.mounts("lobby.project.json", LOBBY, paths)
 			table.sort(mounted)
 			expect(mounted):toEqual({
@@ -60,7 +56,7 @@ return function(suite: Verify.Harness)
 			})
 		end)
 
-		test.it("selects a check by the project that it names and the code that project reaches", function()
+		it("selects a check by the project that it names and the code that project reaches", function()
 			local groups: { Impacted.Group } = {
 				{ name = "lobby", entries = { "lobby.verify.luau" } },
 				{ name = "arena", entries = { "arena.verify.luau" } },
@@ -87,7 +83,7 @@ return function(suite: Verify.Harness)
 			expect(selected("missing.project.json")):toEqual({ "lobby" })
 		end)
 
-		test.it("finds a project named from the file's own folder, and works beside scanned directories", function()
+		it("finds a project named from the file's own folder, and works beside scanned directories", function()
 			local function strict(path: string): string?
 				assert(path:match("%.%w+$"), "is a directory: " .. path)
 				return files[path] or if path == "scan.luau" then 'local SCAN_ROOTS = { "docs" }' else nil
@@ -104,7 +100,7 @@ return function(suite: Verify.Harness)
 			expect((Impacted.select({ "docs/a.md" }, groups, source))):toEqual({ "scan" })
 		end)
 
-		test.it("refuses a project that it cannot read", function()
+		it("refuses a project that it cannot read", function()
 			local refused: { [string]: string } = {
 				["[]"] = "is not a project",
 				["{}"] = "has no tree",
@@ -118,4 +114,4 @@ return function(suite: Verify.Harness)
 			end
 		end)
 	end)
-end
+end)

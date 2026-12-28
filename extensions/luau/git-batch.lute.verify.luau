@@ -2,16 +2,13 @@
 
 local fs = require("@std/fs")
 local process = require("@std/process")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("../../tools/spec")
 local TemporaryDirectory = require("@verify/src/checks").temporaryDirectory
 local GitBatch = require("./git-batch")
 local CommandResult = require("../../tools/lib/command-result")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local expect = test.expect
-	test.it("matches Git filters and unusual file names and fails atomically on missing files", function()
+return spec(function(it, expect)
+	it("matches Git filters and unusual file names and fails atomically on missing files", function()
 		TemporaryDirectory.run(TemporaryDirectory.root(), "execute-hash", function(root)
 			local init = process.run({ "git", "init", "-q", root })
 			assert(CommandResult.passed(init), init.stderr)
@@ -42,7 +39,7 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end)
-	test.it("reads the exact remote branch without fetching its objects", function()
+	it("reads the exact remote branch without fetching its objects", function()
 		TemporaryDirectory.run(TemporaryDirectory.root(), "execute-remote-ref", function(root)
 			local function run(argv: { string }): string
 				local result = process.run(argv)
@@ -85,4 +82,4 @@ return function(suite: Verify.Harness)
 			return true
 		end)
 	end)
-end
+end)

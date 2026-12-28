@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("../../tools/lib/release-fields")
 
 local json = require("@std/json")
 local Candidate = require("../../tools/lib/release-candidate")
@@ -45,18 +46,6 @@ type Target = { name: string, universeId: string, placeId: string, root: boolean
 type Claim = { settled: number, version: number, place: string?, id: string? }
 type Manifest = { commit: string, places: { Target } }
 
-local function row(value: unknown): Row
-	local result: Row = {}
-	if type(value) == "table" then
-		for key, entry in value do
-			if type(key) == "string" then
-				result[key] = entry
-			end
-		end
-	end
-	return result
-end
-
 local function encode(value: unknown): json.Value
 	if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
 		return value
@@ -81,10 +70,6 @@ end
 
 local function plain(value: string): boolean
 	return value:match("^[%w_%-]+$") ~= nil
-end
-
-local function decimal(value: string): boolean
-	return value:match("^[1-9]%d*$") ~= nil
 end
 
 function Transaction.identify(_: string, file: string): (string?, string?)
@@ -120,7 +105,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			return nil
 		end
 		local ok, value = pcall(json.deserialize, bytes)
-		local found = if ok then row(value) else {}
+		local found = if ok then Fields.row(value) else {}
 		assert(next(found) ~= nil, "invalid transaction record: " .. path)
 		return found
 	end
@@ -156,7 +141,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		local places: { Target } = {}
 		if type(found.places) == "table" then
 			for _, value in found.places do
-				local entry = row(value)
+				local entry = Fields.row(value)
 				local name, universeId, placeId = text(entry.name), text(entry.universeId), text(entry.placeId)
 				local sha256 = text(entry.sha256)
 				if name and universeId and placeId and sha256 and type(entry.root) == "boolean" then
@@ -279,7 +264,7 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		for _, place in plan.places do
 			if not plain(place.name) or seen[place.name] then
 				return "transaction_place_name_invalid:" .. place.name
-			elseif not decimal(place.universeId) or not decimal(place.placeId) then
+			elseif not Fields.decimal(place.universeId) or not Fields.decimal(place.placeId) then
 				return "transaction_place_id_invalid:" .. place.name
 			elseif seen["@" .. place.placeId] then
 				return "transaction_place_duplicate:" .. place.name

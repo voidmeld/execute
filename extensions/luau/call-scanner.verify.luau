@@ -1,13 +1,9 @@
 --!strict
 
 local CallScanner = require("./call-scanner")
-local Verify = require("@verify/src/core")
-local Bdd = require("@verify/src/bdd")
+local spec = require("../../tools/spec")
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
-
+return spec(function(it, expect, describe)
 	describe("call scanner", function()
 		it("skips quoted text, long brackets and comments", function()
 			expect(CallScanner.skipQuoted('"a\\"b" tail', 1)):toBe(7)
@@ -86,4 +82,4 @@ return function(suite: Verify.Harness)
 			expect(CallScanner.lineOf("a\nb\nc", 5)):toBe(3)
 		end)
 	end)
-end
+end)

@@ -1,4 +1,5 @@
 --!strict
+local Fields = require("../../tools/lib/release-fields")
 local Command = require("../../tools/lib/command-result")
 
 export type Row = { name: string, universeId: string, placeId: string, project: string, output: string? }
@@ -16,10 +17,6 @@ export type Publication = { target: Target, status: string, reason: string, vers
 
 local PublishTargets = {}
 
-local function decimal(value: string): boolean
-	return value:match("^[1-9]%d*$") ~= nil
-end
-
 function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 	if #rows == 0 then
 		return nil, "publish_targets_empty"
@@ -34,9 +31,9 @@ function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 			return nil, ("publish_target_name_invalid:%d"):format(index)
 		elseif names[name] then
 			return nil, "publish_target_name_duplicate:" .. name
-		elseif not decimal(row.universeId) then
+		elseif not Fields.decimal(row.universeId) then
 			return nil, "publish_target_universe_invalid:" .. name
-		elseif not decimal(row.placeId) then
+		elseif not Fields.decimal(row.placeId) then
 			return nil, "publish_target_place_invalid:" .. name
 		end
 		local place = row.universeId .. "/" .. row.placeId

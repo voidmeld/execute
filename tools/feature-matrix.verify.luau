@@ -1,6 +1,5 @@
 --!strict
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Matrix = require("./lib/feature-matrix")
 
 local GRADES = { "broken", "rough", "good" }
@@ -30,9 +29,7 @@ local MATRIX: Matrix.Matrix = {
 }
 local HEADER = "| Feature | Rows | Check | Grade |\n| --- | --- | --- | --- |\n"
 
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe)
 	describe("feature matrix", function()
 		it("maps features to acceptance rows and names what is unmapped", function()
 			local text = "# Map\n\n"
@@ -73,4 +70,4 @@ return function(suite: Verify.Harness)
 			expect((Matrix.lowest("", GRADES))):toBe(nil)
 		end)
 	end)
-end
+end)
