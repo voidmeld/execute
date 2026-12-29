@@ -7,13 +7,7 @@ local Load = require("./host-load")
 local Command = require("./command-result")
 local Pass = require("../../extensions/luau/pass-records")
 local Runner = {}
-
-export type Cache = {
-	records: Pass.Records,
-	git: (cwd: string) -> Pass.Git,
-	runtime: string,
-	fresh: boolean?,
-}
+export type Cache = { records: Pass.Records, git: (cwd: string) -> Pass.Git, runtime: string, fresh: boolean? }
 export type Result = {
 	exitcode: number,
 	stdout: string,
@@ -31,7 +25,6 @@ export type Options = {
 	alone: Alone?,
 	retry: ((Result) -> (() -> Result)?)?,
 }
-
 function Runner.host(
 	root: string,
 	runtime: string,
@@ -87,7 +80,6 @@ function Runner.host(
 		end,
 	}
 end
-
 local function key(name: string): string
 	assert(name ~= "", "supply a check identity")
 	if name:match("^[%w][%w_%.%-]*$") and not name:match("^encoded%-") and #name <= 180 then
@@ -95,7 +87,6 @@ local function key(name: string): string
 	end
 	return "encoded-" .. Files.sha256(name)
 end
-
 function Runner.plan(cache: Cache?, cwd: string, names: { string })
 	local git = if cache then cache.git(cwd) else nil
 	local tree = if cache and git then Pass.key(git, cache.fresh == true) else nil
@@ -118,7 +109,6 @@ function Runner.plan(cache: Cache?, cwd: string, names: { string })
 	end
 	return { tree = tree, pending = pending, hits = hits, passed = passed }
 end
-
 function Runner.detail(result: Result): string
 	local out = if result.stderr == ""
 		then result.stdout
@@ -127,7 +117,6 @@ function Runner.detail(result: Result): string
 	local interruption = Command.interruption(result)
 	return if interruption then interruption .. "\n" .. out else out
 end
-
 function Runner.retryable(result: Result): boolean
 	local detail = Runner.detail(result)
 	if #Failure.names(detail).cases > 0 then
@@ -176,7 +165,6 @@ function Runner.retryable(result: Result): boolean
 	end
 	return timeout or limit
 end
-
 function Runner.run(options: Options): Result
 	local function attempt(work: () -> Result): (Result, boolean)
 		local function sample(phase: string): boolean
@@ -208,7 +196,6 @@ function Runner.run(options: Options): Result
 	end
 	return result
 end
-
 function Runner.check(
 	options: Options,
 	cache: Cache?,
@@ -230,5 +217,4 @@ function Runner.check(
 	end
 	return result, false
 end
-
 return Runner

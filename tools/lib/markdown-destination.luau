@@ -3,7 +3,6 @@ local fs = require("@std/fs")
 local function dirname(path: string): string
 	return string.match(path, "^(.*)/[^/]*$") or ""
 end
-
 local function normalize(path: string): string
 	local parts: { string } = {}
 	for part in string.gmatch(path, "[^/]+") do
@@ -18,7 +17,6 @@ local function normalize(path: string): string
 	end
 	return table.concat(parts, "/")
 end
-
 local function decodeFragment(fragment: string): string
 	return (
 		string.gsub(fragment, "%%(%x%x)", function(hex: string): string
@@ -26,53 +24,15 @@ local function decodeFragment(fragment: string): string
 		end)
 	)
 end
-
-local function slug(text: string): string
-	text = string.lower(text)
-	text = string.gsub(text, "<[^>]*>", "")
-	text = string.gsub(text, "[`*_~]", "")
-	text = string.gsub(text, "[^%w%s%-_]", "")
-	return (string.gsub(text, "%s", "-"))
-end
-
-local function explicit(line: string, found: { [string]: boolean })
-	local prose = line:gsub("`[^`]*`", ""):gsub("<!%-%-.-%-%->", "")
-	for attributes in prose:gmatch("<[aA](%s[^>]*)>") do
-		for name, quote, value in attributes:gmatch("%s(%a+)%s*=%s*([\"'])(.-)%2") do
-			local attribute = name:lower()
-			if quote and value and value ~= "" and (attribute == "id" or attribute == "name") then
-				found[value:lower()] = true
-			end
-		end
-	end
-end
-
+local parse = require("./markdown-anchors")
 local function anchors(path: string, cache: { [string]: { [string]: boolean } }): { [string]: boolean }
 	if cache[path] ~= nil then
 		return cache[path]
 	end
-	local found: { [string]: boolean } = {}
-	local used: { [string]: number } = {}
-	local fenced = false
-	for line in string.gmatch(fs.readFileToString(path) .. "\n", "([^\r\n]*)\r?\n") do
-		if string.match(line, "^%s*```") or string.match(line, "^%s*~~~") then
-			fenced = not fenced
-		elseif not fenced then
-			explicit(line, found)
-			local heading = string.match(line, "^%s*#+%s+(.+)%s*$")
-			if heading ~= nil then
-				heading = string.gsub(heading, "%s+#+%s*$", "")
-				local base = slug(heading)
-				local count = used[base] or 0
-				used[base] = count + 1
-				found[if count == 0 then base else base .. "-" .. tostring(count)] = true
-			end
-		end
-	end
+	local found = parse(fs.readFileToString(path))
 	cache[path] = found
 	return found
 end
-
 local function checkDestination(
 	source: string,
 	raw: string,
@@ -111,5 +71,4 @@ local function checkDestination(
 	end
 	return destination
 end
-
 return { check = checkDestination, dirname = dirname }

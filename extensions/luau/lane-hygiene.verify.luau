@@ -1,9 +1,7 @@
 --!strict
-
 local spec = require("../../tools/spec")
 local Hygiene = require("./lane-hygiene")
 local WorkerSetup = require("./worker-setup")
-
 local function fixture()
 	local config: Hygiene.Config = { repo = "/primary", lanesRoot = "/alias", trunk = "release/current" }
 	local paths: { [string]: string } = {}
@@ -127,7 +125,6 @@ local function fixture()
 		host = host,
 	}
 end
-
 return spec(function(it, expect, describe)
 	describe("lane hygiene", function()
 		it("matches detached lane paths through directory aliases and still reports idle branch work", function()
@@ -147,7 +144,6 @@ return spec(function(it, expect, describe)
 			expect(f.refs["topic/data"]):toBe("bb")
 			expect(f.paths["/lanes/data"]):toBe("")
 		end)
-
 		it("prunes and removes only idle, clean, landed lane pairs", function()
 			local f = fixture()
 			f.add("contained", "bb", "/alias/contained")
@@ -167,7 +163,6 @@ return spec(function(it, expect, describe)
 			expect(f.refs.reserved):toBe("aa")
 			expect(f.refs[f.config.trunk]):toBe("aa")
 		end)
-
 		it("leaves extra managed roots and their stale registrations to their owner", function()
 			local f = fixture()
 			f.config.extraManagedRoots = { "/primary/releases", "/alias/builds" }
@@ -191,7 +186,6 @@ return spec(function(it, expect, describe)
 			expect(f.refs.owned):toBe("bb")
 			expect(f.paths[release]):toBe("")
 		end)
-
 		it("repeats dirty, divergent, detached and unattached findings every tick", function()
 			local f = fixture()
 			f.add("topic", "bb", "/alias/topic")
@@ -216,7 +210,6 @@ return spec(function(it, expect, describe)
 			expect(f.run()):toBe(expected)
 			expect(#f.writes):toBe(2)
 		end)
-
 		it("previews without mutation and keeps parents of registered nested worktrees", function()
 			local f = fixture()
 			f.config.dryRun = true
@@ -229,7 +222,6 @@ return spec(function(it, expect, describe)
 			expect(#f.writes):toBe(0)
 			expect(f.paths["/alias/landed"]):toBe("landed")
 		end)
-
 		it("rechecks ownership and retains the branch if worktree removal fails", function()
 			local f = fixture()
 			f.add("started", "aa", "/lanes/started")

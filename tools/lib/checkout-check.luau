@@ -48,7 +48,6 @@ function Check.decode(bytes: string?): Record?
 		log = log,
 	}
 end
-
 function Check.encode(record: Record): string
 	local fields = {
 		record.state,
@@ -63,7 +62,6 @@ function Check.encode(record: Record): string
 	}
 	return table.concat(fields, "\n") .. END
 end
-
 export type Candidate = { read source: string, read tree: string, read root: string? }
 export type Reader = {
 	read: (string) -> string?,
@@ -72,7 +70,6 @@ export type Reader = {
 	checkout: (string) -> string?,
 	passLine: string,
 }
-
 function Check.bound(bytes: string?, candidate: Candidate): Record?
 	local record = Check.decode(bytes)
 	return if record
@@ -82,11 +79,9 @@ function Check.bound(bytes: string?, candidate: Candidate): Record?
 		then record
 		else nil
 end
-
 function Check.failed(record: Record, passLine: string): boolean
 	return record.state == "done" and (record.exitcode ~= 0 or record.last ~= passLine)
 end
-
 function Check.join(reader: Reader, path: string, candidate: Candidate): Record?
 	if candidate.root == nil then
 		return nil
@@ -116,7 +111,6 @@ function Check.join(reader: Reader, path: string, candidate: Candidate): Record?
 		then record
 		else nil
 end
-
 export type Run = { close: () -> (), settle: () -> (), failure: () -> string? }
 export type Worker = {
 	cache: Runner.Cache?,
@@ -137,7 +131,6 @@ export type Worker = {
 	run: (string) -> (number, string, string),
 	passLine: string,
 }
-
 function Check.start(worker: Worker): Run
 	local closed, running = false, false
 	local finished: Record? = nil
@@ -166,11 +159,7 @@ function Check.start(worker: Worker): Run
 				record.exitcode, record.last, record.log = code, last, log
 				local passed = code == 0 and last == worker.passLine
 				local detail = if not passed and worker.diagnostics then worker.diagnostics(log) else last
-				return {
-					exitcode = if passed then 0 elseif code == 0 then 1 else code,
-					stdout = detail,
-					stderr = "",
-				}
+				return { exitcode = if passed then 0 elseif code == 0 then 1 else code, stdout = detail, stderr = "" }
 			end
 			local options: Runner.Options = {
 				label = worker.label,
@@ -241,5 +230,4 @@ function Check.start(worker: Worker): Run
 		end,
 	}
 end
-
 return Check

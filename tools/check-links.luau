@@ -1,14 +1,11 @@
 --!strict
-
 local Command = require("./lib/command-result")
 local fs = require("@std/fs")
 local Destination = require("./lib/markdown-destination")
 local process = require("@std/process")
-
 local function fail(message: string): never
 	error("execute links: " .. message, 0)
 end
-
 local function run(arguments: { string }): string
 	local result = process.run(arguments)
 	if not Command.passed(result) then
@@ -16,7 +13,6 @@ local function run(arguments: { string }): string
 	end
 	return result.stdout
 end
-
 local function trackedFiles(): { string }
 	local files: { string } = {}
 	for path in string.gmatch(run({ "git", "ls-files", "--cached", "--others", "--exclude-standard" }), "[^\r\n]+") do
@@ -27,16 +23,12 @@ local function trackedFiles(): { string }
 	table.sort(files)
 	return files
 end
-
 local packed: { [string]: boolean }? = nil
-
 local function available(path: string): boolean
 	return packed == nil or packed[path] == true
 end
-
 local anchorCache: { [string]: { [string]: boolean } } = {}
 local textCache: { [string]: string } = {}
-
 local function readMarkdown(path: string): string
 	local cached = textCache[path]
 	if cached == nil then
@@ -45,7 +37,6 @@ local function readMarkdown(path: string): string
 	end
 	return cached
 end
-
 local function checkLinks(files: { string })
 	for _, path in files do
 		if string.match(path, "%.md$") then
@@ -69,7 +60,6 @@ local function checkLinks(files: { string })
 	end
 	print("links: Markdown relative links and anchors resolve")
 end
-
 local function checkPacked()
 	local entries: { [string]: boolean } = {}
 	local files: { string } = {}
@@ -89,7 +79,6 @@ local function checkPacked()
 	checkLinks(files)
 	packed = nil
 end
-
 local mode = process.args[2]
 if mode == "--packed" then
 	checkPacked()

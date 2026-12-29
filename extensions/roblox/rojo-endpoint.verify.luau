@@ -1,12 +1,9 @@
 --!strict
-
 local json = require("@std/json")
 local RojoEndpoint = require("./rojo-endpoint")
 local spec = require("../../tools/spec")
-
 local PROJECT = '{"name":"example-scenarios","servePort":34874,"servePlaceIds":[132560041350108]}'
 local NOW = 1780000000
-
 local function store(files: { [string]: string })
 	local written: { [string]: string } = {}
 	local io: RojoEndpoint.Io = {
@@ -22,7 +19,6 @@ local function store(files: { [string]: string })
 	}
 	return io, written
 end
-
 return spec(function(it, expect, describe)
 	describe("Rojo endpoint", function()
 		it("opens a cloud place through the macOS Studio URL handler", function()
@@ -33,7 +29,6 @@ return spec(function(it, expect, describe)
 				"roblox-studio:1+task:EditPlace+placeId:132560041350108+universeId:9876543210",
 			})
 		end)
-
 		it("rejects invalid IDs and extra protocol fields in either position", function()
 			for _, id in { "", "0", "01", "-1", "1.2", " 3", "1+task:EditFile", "4%20", "5\n" } do
 				local place, placeError = RojoEndpoint.macEditPlace(id, "2")
@@ -44,7 +39,6 @@ return spec(function(it, expect, describe)
 				expect(universeError):toBe("universe_id_invalid")
 			end
 		end)
-
 		it("reads the open place from a Studio command line in either launch form", function()
 			local mac = "/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio"
 			local link = "roblox-studio:1+task:EditPlace+placeId:12+universeId:34"
@@ -69,7 +63,6 @@ return spec(function(it, expect, describe)
 			local argv = assert(RojoEndpoint.macEditPlace("12", "34"))
 			expect((RojoEndpoint.studioPlace(`{mac} -protocolString {argv[2]}`))):toBe("12")
 		end)
-
 		it("records the served port for every listed place and skips the first-sync prompt", function()
 			local io, written = store({
 				["project.json"] = PROJECT,
@@ -94,7 +87,6 @@ return spec(function(it, expect, describe)
 			expect(settings.Rojo_autoReconnect):toBe(true)
 			expect(settings.Rojo_playSounds):toBe(true)
 		end)
-
 		it("keeps a stricter confirmation choice and starts from empty settings", function()
 			local strict = RojoEndpoint.pin({ Rojo_confirmationBehavior = "Never" }, {
 				name = "example",
@@ -106,7 +98,6 @@ return spec(function(it, expect, describe)
 			expect((RojoEndpoint.pinFile("settings.json", "project.json", io))):toBe(true)
 			expect(written["settings.json"] ~= nil):toBe(true)
 		end)
-
 		it("refuses projects without a serve port or listed places and leaves settings untouched", function()
 			local cases: { [string]: string } = {
 				['{"servePort":34872,"servePlaceIds":[1]}'] = "project_name_missing",

@@ -2,7 +2,6 @@
 local Fields = require("./release-fields")
 local json = require("@std/json")
 local ReleaseJournal = require("./release-journal")
-
 export type Gate = { name: string, required: boolean }
 export type Destination = { name: string, universeId: string?, placeId: string?, channel: string? }
 export type Plan = {
@@ -15,17 +14,13 @@ export type Plan = {
 }
 export type GateResult = { passed: boolean, detail: string }
 export type Results = { [string]: GateResult }
-
 local ReleasePlan = {}
-
 local function blank(value: string): boolean
 	return value:match("%S") == nil
 end
-
 local function decimal(value: string?): boolean
 	return value == nil or Fields.decimal(value)
 end
-
 function ReleasePlan.create(plan: Plan): (Plan?, string?)
 	if #plan.commit ~= 40 or plan.commit:match("^[0-9a-f]+$") == nil then
 		return nil, "release_plan_commit_invalid"
@@ -78,11 +73,9 @@ function ReleasePlan.create(plan: Plan): (Plan?, string?)
 	},
 		nil
 end
-
 local function field(name: string, value: string?): string
 	return if value == nil then "" else ("," .. json.serialize(name) .. ":" .. json.serialize(value))
 end
-
 function ReleasePlan.encode(plan: Plan): string
 	local ships: { string } = {}
 	for _, item in plan.ships do
@@ -119,7 +112,6 @@ function ReleasePlan.encode(plan: Plan): string
 		"",
 	}, "\n")
 end
-
 local function only(object: json.Object, allowed: { [string]: boolean }): boolean
 	for key in object do
 		if type(key) == "string" and not allowed[key] then
@@ -128,15 +120,12 @@ local function only(object: json.Object, allowed: { [string]: boolean }): boolea
 	end
 	return true
 end
-
 local function text(value: json.Value): string?
 	return if type(value) == "string" then value else nil
 end
-
 local PLAN_FIELDS = { commit = true, createdAt = true, summary = true, ships = true, gates = true, destinations = true }
 local GATE_FIELDS = { name = true, required = true }
 local DESTINATION_FIELDS = { name = true, universeId = true, placeId = true, channel = true }
-
 function ReleasePlan.decode(bytes: string): (Plan?, string?)
 	local ok, decoded = pcall(json.deserialize, bytes)
 	local document = if ok then json.asObject(decoded) else nil
@@ -200,11 +189,9 @@ function ReleasePlan.decode(bytes: string): (Plan?, string?)
 		createdAt = createdAt,
 	})
 end
-
 function ReleasePlan.write(store: ReleaseJournal.Store, path: string, plan: Plan): string?
 	return ReleaseJournal.writeOnceDocument(store, path, ReleasePlan.encode(plan))
 end
-
 function ReleasePlan.gate(
 	plan: Plan,
 	results: Results?,
@@ -221,7 +208,6 @@ function ReleasePlan.gate(
 	end
 	return next, "release_plan_gate_unplanned:" .. name
 end
-
 function ReleasePlan.problem(plan: Plan, results: Results?, destination: string?): string?
 	if destination ~= nil then
 		local planned = false
@@ -242,7 +228,6 @@ function ReleasePlan.problem(plan: Plan, results: Results?, destination: string?
 	end
 	return nil
 end
-
 function ReleasePlan.lines(plan: Plan, results: Results?): { string }
 	local lines: { string } = {
 		("release plan %s created %.0f"):format(plan.commit:sub(1, 12), plan.createdAt),
@@ -278,5 +263,4 @@ function ReleasePlan.lines(plan: Plan, results: Results?): { string }
 	end
 	return lines
 end
-
 return table.freeze(ReleasePlan)

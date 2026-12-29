@@ -1,6 +1,5 @@
 --!strict
 local Brief = require("./operator-brief")
-
 export type Entry = { who: string, evidence: string }
 export type Seat = { as: string, move: string }
 export type Gate = { name: string, pattern: string, move: string }
@@ -25,11 +24,8 @@ export type Budget = {
 	over: string,
 }
 type Reading = { at: number, used: number, left: number }
-
 export type Size = { what: string, lines: number, target: number, running: boolean, move: string }
-
 local Process = {}
-
 function Process.entry(bytes: string?, release: string): Entry?
 	local found: Entry? = nil
 	for line in (bytes or ""):gmatch("[^\n]+") do
@@ -41,7 +37,6 @@ function Process.entry(bytes: string?, release: string): Entry?
 	end
 	return found
 end
-
 function Process.recordEntry(bytes: string?, release: string, entry: Entry, size: number?): string
 	assert(release:match("^%S+$"), "expected a release without spaces")
 	assert(entry.who:match("^[^\t\n]+$"), "expected who entered, on one line without tabs")
@@ -49,14 +44,12 @@ function Process.recordEntry(bytes: string?, release: string, entry: Entry, size
 	assert(size ~= nil and size > 0, "no evidence at " .. entry.evidence)
 	return (bytes or "") .. ("%s\t%s\t%s\n"):format(release, entry.who, entry.evidence)
 end
-
 function Process.entered(entry: Entry?, release: string, seat: Seat): { Brief.Item }
 	if entry then
 		return { { text = ("entered as %s: %s, %s"):format(seat.as, entry.who, entry.evidence) } }
 	end
 	return { { text = ("nobody has entered %s as %s"):format(release, seat.as), move = seat.move, broken = true } }
 end
-
 function Process.gate(files: string, gate: Gate): { Brief.Item }
 	for file in files:gmatch("[^\n]+") do
 		if file:match(gate.pattern) then
@@ -65,7 +58,6 @@ function Process.gate(files: string, gate: Gate): { Brief.Item }
 	end
 	return { { text = ("no %s runs before a release"):format(gate.name), move = gate.move, broken = true } }
 end
-
 function Process.lastRun(scoreboard: string): (string?, string?)
 	local label: string?, build: string? = nil, nil
 	for line in scoreboard:gmatch("[^\n]+") do
@@ -76,7 +68,6 @@ function Process.lastRun(scoreboard: string): (string?, string?)
 	end
 	return label, build
 end
-
 function Process.judge(judge: Judge): { Brief.Item }
 	assert(judge.every >= 1 and judge.every % 1 == 0, "expected a positive whole number of releases between judge runs")
 	local seen: { [string]: boolean } = {}
@@ -98,7 +89,6 @@ function Process.judge(judge: Judge): { Brief.Item }
 	end
 	return { { text = "judge due: " .. text, move = judge.move } }
 end
-
 function Process.simplify(size: Size): { Brief.Item }
 	local items: { Brief.Item } = { { text = ("%s: %d lines, target %d"):format(size.what, size.lines, size.target) } }
 	if size.lines > size.target and not size.running then
@@ -106,7 +96,6 @@ function Process.simplify(size: Size): { Brief.Item }
 	end
 	return items
 end
-
 local function readings(ledger: string, budget: Budget): { Reading }
 	local rows: { Reading } = {}
 	for line in ledger:gmatch("[^\n]+") do
@@ -136,11 +125,9 @@ local function readings(ledger: string, budget: Budget): { Reading }
 	end)
 	return rows
 end
-
 local function rate(value: number, hours: number): number
 	return math.round(value / math.max(hours, 1) * 100) / 100
 end
-
 function Process.budget(ledger: string, now: number, budget: Budget): { Brief.Item }
 	local rows = readings(ledger, budget)
 	local last = rows[#rows]
@@ -169,11 +156,9 @@ function Process.budget(ledger: string, now: number, budget: Budget): { Brief.It
 	end
 	return { { text = "over budget: " .. text, move = budget.over, broken = true } }
 end
-
 export type Unlanded = { lane: string, finishedAt: number }
 export type Layer = { name: string, rank: number, finding: string }
 export type Release = { day: string, reason: string? }
-
 function Process.finishFirst(
 	unread: { string },
 	unlanded: { Unlanded },
@@ -206,12 +191,10 @@ function Process.finishFirst(
 	end
 	return items
 end
-
 function Process.requireFinished(blockers: { Brief.Item })
 	local first = blockers[1]
 	assert(not first, if first then "cannot start new work: " .. first.text else "")
 end
-
 local function share(count: number, total: number, target: number, label: string, move: string): Brief.Item
 	assert(target >= 0 and target <= 1, "expected a share between zero and one")
 	local short = total > 0 and count / total < target
@@ -221,7 +204,6 @@ local function share(count: number, total: number, target: number, label: string
 		move = if short then move else nil,
 	}
 end
-
 function Process.mission(rows: { { Layer } }, runningLayers: { string }, target: number, move: string): { Brief.Item }
 	local lowest: Layer? = nil
 	for _, layer in rows[#rows] or {} do
@@ -243,7 +225,6 @@ function Process.mission(rows: { { Layer } }, runningLayers: { string }, target:
 		share(count, #runningLayers, target, "running lanes name " .. lowest.name, move),
 	}
 end
-
 function Process.releaseShare(
 	releases: { Release },
 	day: string,
@@ -262,9 +243,7 @@ function Process.releaseShare(
 	end
 	return { share(count, total, target, "releases were user-visible on " .. day, move) }
 end
-
 export type Blocker = { id: string, summary: string, since: number, ownerAction: string? }
-
 function Process.ownerWaits(checklist: string): { Brief.Item }
 	local items: { Brief.Item } = {}
 	for line in checklist:gmatch("[^\r\n]+") do
@@ -278,14 +257,12 @@ function Process.ownerWaits(checklist: string): { Brief.Item }
 	end
 	return items
 end
-
 local function formatAge(seconds: number): string
 	if seconds < 3600 then
 		return ("%dm"):format(math.floor(seconds / 60))
 	end
 	return ("%.1fh"):format(seconds / 3600)
 end
-
 function Process.escalate(blockers: { Blocker }, now: number, afterSeconds: number, move: string): { Brief.Item }
 	assert(afterSeconds >= 0, "expected a nonnegative escalation age")
 	local items: { Brief.Item } = {}
@@ -303,5 +280,4 @@ function Process.escalate(blockers: { Blocker }, now: number, afterSeconds: numb
 	end
 	return items
 end
-
 return Process

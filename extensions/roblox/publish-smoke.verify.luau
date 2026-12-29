@@ -3,12 +3,10 @@ local spec = require("../../tools/spec")
 local ReleaseOutcome = require("../../tools/lib/release-outcome")
 local PublishSmoke = require("./publish-smoke")
 local PublishTargets = require("./publish-targets")
-
 local STAGING: PublishTargets.Target =
 	{ name = "staging", universeId = "10", placeId = "11", project = "default.project.json", output = "a.rbxl" }
 local PRODUCTION: PublishTargets.Target =
 	{ name = "production", universeId = "20", placeId = "21", project = "default.project.json", output = "b.rbxl" }
-
 local function host(step: number, slowAfter: number?, timeoutSeconds: number?): PublishSmoke.Host
 	local now = 100
 	return {
@@ -20,13 +18,11 @@ local function host(step: number, slowAfter: number?, timeoutSeconds: number?): 
 		timeoutSeconds = timeoutSeconds,
 	}
 end
-
 local function reading(ok: boolean, value: number?, detail: string?): PublishSmoke.Probe
 	return function(): PublishSmoke.Reading
 		return { ok = ok, value = value, detail = detail }
 	end
 end
-
 return spec(function(it, expect, describe)
 	describe("post-publish smoke", function()
 		it("classifies the probe's measurement and times the probe with the injected clock", function()
@@ -58,7 +54,6 @@ return spec(function(it, expect, describe)
 			expect(elapsed.result):toBe("slow")
 			expect(elapsed.value):toBe(40)
 		end)
-
 		it("refuses a probe that fails or throws and leaves an unusable reading unproven", function()
 			local refused = PublishSmoke.run(STAGING, "7", reading(false, 3, "join rejected"), host(1, 30))
 			expect(refused.result):toBe("refused")
@@ -84,7 +79,6 @@ return spec(function(it, expect, describe)
 			expect(pcall(PublishSmoke.run, STAGING, "7 8", reading(true, 1), host(1))):toBe(false)
 			expect(pcall(PublishSmoke.release, "stag@ing", "7")):toBe(false)
 		end)
-
 		it("leaves a stuck probe unproven when its limit passes and goes on to the next target", function()
 			local limited = host(1, 30, 0.2)
 			local outcomes = PublishSmoke.all(
@@ -103,7 +97,6 @@ return spec(function(it, expect, describe)
 			expect(outcomes[2].result):toBe("refused")
 			expect(outcomes[2].detail):toBe("publish_smoke_probe_threw:join rejected")
 		end)
-
 		it("probes each target at its own version", function()
 			local outcomes = PublishSmoke.all(
 				{ STAGING, PRODUCTION },
@@ -122,7 +115,6 @@ return spec(function(it, expect, describe)
 				false
 			)
 		end)
-
 		it("records one release per target and version and reads each target's own history", function()
 			local bytes: string? = nil
 			bytes = ReleaseOutcome.record(bytes, PublishSmoke.release("staging", "7"), { result = "unproven" })

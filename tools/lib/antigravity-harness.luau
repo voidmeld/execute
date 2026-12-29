@@ -2,7 +2,6 @@
 local LaneHarness = require("./lane-harness")
 local json = require("@std/json")
 local Quota = require("./lane-quota")
-
 export type Post = (url: string, headers: { [string]: string }, body: string) -> (number, string)
 export type Deps = {
 	readFile: (path: string) -> string?,
@@ -32,17 +31,12 @@ export type HarnessOptions = {
 	models: Models?,
 	extra: ((tree: string) -> { string })?,
 }
-
 local Antigravity = {}
 
-Antigravity.MODELS = table.freeze({
-	heavy = "gemini-4-neon-xhigh",
-	medium = "gemini-4-hydrogen-tiered-high",
-	light = "gemini-4-carbon",
-})
+Antigravity.MODELS =
+	table.freeze({ heavy = "gemini-4-neon-xhigh", medium = "gemini-4-hydrogen-tiered-high", light = "gemini-4-carbon" })
 local TIERS: { [string]: string } = { flash_lite = "flashLite", flash = "flash", pro = "pro" }
 Antigravity.EXHAUSTED = "antigravity quota exhausted"
-
 local SERVER = "exa.language_server_pb.LanguageServerService/"
 local CONVERSATIONS = "product.v1.ConversationService/"
 local EMPTY: json.Object = json.object({})
@@ -60,34 +54,12 @@ local ENDED: { [string]: boolean } = {
 	CORTEX_STEP_STATUS_HALTED = true,
 	CORTEX_STEP_STATUS_INTERRUPTED = true,
 }
-local FINAL: { [string]: boolean } = {
-	CORTEX_STEP_STATUS_DONE = true,
-	CORTEX_STEP_STATUS_ERROR = true,
-	CORTEX_STEP_STATUS_CANCELED = true,
-	CORTEX_STEP_STATUS_HALTED = true,
-	CORTEX_STEP_STATUS_INTERRUPTED = true,
-	CORTEX_STEP_STATUS_CLEARED = true,
-}
-
+local FINAL = table.clone(ENDED)
+FINAL.CORTEX_STEP_STATUS_DONE = true
+FINAL.CORTEX_STEP_STATUS_CLEARED = true
 local function mask(text: string, token: string): string
-	if token == "" then
-		return text
-	end
-	local parts = {}
-	local cursor = 1
-	while true do
-		local first, last = string.find(text, token, cursor, true)
-		if not first or not last then
-			break
-		end
-		table.insert(parts, string.sub(text, cursor, first - 1))
-		table.insert(parts, "<redacted>")
-		cursor = last + 1
-	end
-	table.insert(parts, string.sub(text, cursor))
-	return table.concat(parts)
+	return if token == "" then text else table.concat(text:split(token), "<redacted>")
 end
-
 function Antigravity.fileUri(path: string): string
 	assert(string.sub(path, 1, 1) == "/", "expected an absolute workspace path: " .. path)
 	local trimmed = if #path > 1 then string.gsub(path, "/+$", "") else path
@@ -96,7 +68,6 @@ function Antigravity.fileUri(path: string): string
 	end)
 	return "file://" .. encoded
 end
-
 function Antigravity.call(connection: Connection, method: string, body: json.Object): (json.Object?, string?)
 	local product = string.sub(method, 1, #CONVERSATIONS) == CONVERSATIONS
 	local headers = {
@@ -120,7 +91,6 @@ function Antigravity.call(connection: Connection, method: string, body: json.Obj
 	end
 	return object, nil
 end
-
 local function hubFiles(daemon: string, deps: Deps): { string }
 	local names = {}
 	for _, name in deps.listDirectory(daemon) do
@@ -131,7 +101,6 @@ local function hubFiles(daemon: string, deps: Deps): { string }
 	table.sort(names)
 	return names
 end
-
 function Antigravity.connect(home: string, deps: Deps): (Connection?, string?)
 	local daemon = home .. "/.gemini/antigravity/daemon"
 	local reasons = {}
@@ -159,7 +128,6 @@ function Antigravity.connect(home: string, deps: Deps): (Connection?, string?)
 	end
 	return nil, "Antigravity is not running; start the app and sign in (" .. table.concat(reasons, "; ") .. ")"
 end
-
 local function strings(value: json.Value): { string }
 	local list = {}
 	for _, item in json.asArray(value) or {} do
@@ -169,7 +137,6 @@ local function strings(value: json.Value): { string }
 	end
 	return list
 end
-
 function Antigravity.resolveModel(catalog: json.Object, name: string): (string?, string?)
 	if string.match(name, "^MODEL_[%w_]+$") then
 		return name, nil
@@ -201,7 +168,6 @@ function Antigravity.resolveModel(catalog: json.Object, name: string): (string?,
 	table.sort(offered)
 	return nil, `model {name} is not offered; use flash_lite, flash, pro or one of: {table.concat(offered, ", ")}`
 end
-
 function Antigravity.step(value: json.Value): Step
 	local object = json.asObject(value) or EMPTY
 	local planner = json.asObject(object.plannerResponse)
@@ -223,7 +189,6 @@ function Antigravity.step(value: json.Value): Step
 		calls = calls,
 	}
 end
-
 local function lastResponse(steps: { Step }): string?
 	for index = #steps, 1, -1 do
 		local response = steps[index].response
@@ -233,7 +198,6 @@ local function lastResponse(steps: { Step }): string?
 	end
 	return nil
 end
-
 function Antigravity.verdict(steps: { Step }, runState: string, helpers: number): (Outcome?, string)
 	local start = 0
 	for index, step in steps do
@@ -264,7 +228,6 @@ function Antigravity.verdict(steps: { Step }, runState: string, helpers: number)
 	end
 	return "failed", `the conversation went idle after a {last.kind} step without a final message`
 end
-
 function Antigravity.start(connection: Connection, request: Request): (string?, string?)
 	local model, unavailable = Antigravity.resolveModel(connection.catalog, request.model)
 	if not model then
@@ -315,13 +278,11 @@ function Antigravity.start(connection: Connection, request: Request): (string?, 
 	end
 	return id, nil
 end
-
 function Antigravity.cancel(connection: Connection, conversation: string): string?
 	local _, problem =
 		Antigravity.call(connection, SERVER .. "CancelCascadeInvocation", json.object({ cascadeId = conversation }))
 	return problem
 end
-
 local function summary(outcome: Outcome, conversation: string, detail: string, last: string?): string
 	local lines = {
 		`Verdict: {if outcome == "blocked" then "blocked" else "finding"}`,
@@ -338,7 +299,6 @@ local function summary(outcome: Outcome, conversation: string, detail: string, l
 	end
 	return table.concat(lines, "\n") .. "\n"
 end
-
 local function settled(steps: { Step }): number
 	for index, step in steps do
 		if not FINAL[step.status] then
@@ -347,7 +307,6 @@ local function settled(steps: { Step }): number
 	end
 	return #steps
 end
-
 local function poll(connection: Connection, conversation: string, steps: { Step }): (string?, string?)
 	local offset = settled(steps)
 	local page, problem = Antigravity.call(
@@ -372,9 +331,7 @@ local function poll(connection: Connection, conversation: string, steps: { Step 
 	local run = (json.asObject(state.state) or EMPTY).runState
 	return if type(run) == "string" then run else "RUN_STATE_UNSPECIFIED", nil
 end
-
 type Helpers = { running: number, total: number }
-
 local function busy(connection: Connection, conversation: string, depth: number): (Helpers?, string?)
 	local helpers: Helpers = { running = 0, total = 0 }
 	local token: string? = nil
@@ -413,7 +370,6 @@ local function busy(connection: Connection, conversation: string, depth: number)
 	until not token
 	return helpers, nil
 end
-
 function Antigravity.wait(connection: Connection, conversation: string, request: Request, deps: Deps): Result
 	local deadline = if request.timeout then deps.now() + request.timeout else nil
 	local steps: { Step } = {}
@@ -472,7 +428,6 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 		end
 	end
 end
-
 function Antigravity.parseArgs(args: { string }): (Request?, string?, string?)
 	local workdir, report, model = args[1], args[2], args[3]
 	if not workdir or not report or not model then
@@ -519,7 +474,6 @@ function Antigravity.parseArgs(args: { string }): (Request?, string?, string?)
 	end
 	return request, report, nil
 end
-
 function Antigravity.harness(options: HarnessOptions): Harness
 	local models = options.models or Antigravity.MODELS
 	return {
@@ -537,5 +491,4 @@ function Antigravity.harness(options: HarnessOptions): Harness
 		exhaustedUntil = Quota({ Antigravity.EXHAUSTED }, {}, 3600),
 	}
 end
-
 return table.freeze(Antigravity)

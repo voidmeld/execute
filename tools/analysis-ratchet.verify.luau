@@ -1,7 +1,6 @@
 --!strict
 local spec = require("./spec")
 local Ratchet = require("./lib/analysis-ratchet")
-
 local OUTPUT = table.concat({
 	"[INFO] Loading configuration",
 	"/work/src/a.luau(1,2): TypeError: first",
@@ -11,7 +10,6 @@ local OUTPUT = table.concat({
 	"src\\b.luau(4,4): SyntaxError: third",
 	"src/b.luau(5,4): LocalUnused: not an error",
 }, "\n")
-
 return spec(function(it, expect, describe)
 	describe("analysis ratchet", function()
 		it("counts distinct errors by relative file and honours the scope", function()
@@ -23,7 +21,6 @@ return spec(function(it, expect, describe)
 			expect(selected):toEqual({ ["src/b.luau"] = 1 })
 			expect(Ratchet.total(Ratchet.errors("TypeError: no location"))):toBe(1)
 		end)
-
 		it("ranks only growth, so an improvement elsewhere cannot hide a new error", function()
 			local before = { ["a.luau"] = 5, ["b.luau"] = 1 }
 			local after = { ["a.luau"] = 1, ["b.luau"] = 2, ["c.luau"] = 3 }
@@ -33,15 +30,11 @@ return spec(function(it, expect, describe)
 			})
 			expect(Ratchet.growth(before, before)):toEqual({})
 		end)
-
 		it("prints only diagnostics absent from a baseline in another root", function()
 			local baseline = "/base/a.luau(1,1): TypeError: old"
 			local output = "/work/a.luau(1,1): TypeError: old\n/work/a.luau(2,1): TypeError: new\n[INFO] done"
-			expect(Ratchet.fresh(output, "/work", baseline, "/base")):toEqual({
-				"/work/a.luau(2,1): TypeError: new",
-			})
+			expect(Ratchet.fresh(output, "/work", baseline, "/base")):toEqual({ "/work/a.luau(2,1): TypeError: new" })
 		end)
-
 		it("retries a crashed analyzer and never trusts an unexplained failure", function()
 			local codes = { 139, 0 }
 			local logs: { string } = {}
@@ -64,7 +57,6 @@ return spec(function(it, expect, describe)
 			expect(finish({ exitcode = 0, stdout = "[ERROR] no definitions", stderr = "" })):toBe(false)
 			expect(finish({ exitcode = 0, stdout = "", stderr = "", timedOut = true })):toBe(false)
 		end)
-
 		it("holds the repository ceiling and refuses to raise it", function()
 			expect((Ratchet.ceiling(4, "4\n", "5"))):toBe(true)
 			expect((Ratchet.ceiling(5, "4\n"))):toBe(false)
@@ -75,7 +67,6 @@ return spec(function(it, expect, describe)
 			local _, previous = Ratchet.ceiling(0, "1", "")
 			expect(previous):toBe("analysis_ceiling_previous_invalid")
 		end)
-
 		it("skips unnecessary baselines and reuses or recovers a locked baseline worktree", function()
 			local n = Ratchet.needsBaseline
 			expect({ n({}, 0), n({}, 10), n({ ["a.luau"] = 2 }, 0), n({ ["a.luau"] = 2 }, 5), (pcall(n, {}, -1)) }):toEqual({

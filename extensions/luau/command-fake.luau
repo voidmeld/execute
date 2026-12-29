@@ -1,32 +1,22 @@
 --!strict
-
 local CommandResult = require("../../tools/lib/command-result")
-
 local CommandFake = {}
-
 type Result = { stdout: string, stderr: string, ok: boolean, exitcode: number, signal: string?, timedOut: boolean? }
-
 export type Call = {
 	argv: { string },
 	cwd: string?,
 	input: string?,
 }
-
-export type Step = Call & {
-	result: Result,
-}
-
+export type Step = Call & { result: Result }
 export type Fake = {
 	calls: { Call },
 	run: ({ string }, { read cwd: string? }?) -> Result,
 	batch: ({ string }, string) -> (string?, string?),
 	assertDone: () -> (),
 }
-
 function CommandFake.result(stdout: string, failure: string?): Result
 	return { stdout = stdout, stderr = failure or "", ok = failure == nil, exitcode = if failure then 1 else 0 }
 end
-
 function CommandFake.new(steps: { Step }): Fake
 	local calls: { Call } = {}
 	local cursor = 1
@@ -60,5 +50,4 @@ function CommandFake.new(steps: { Step }): Fake
 		end,
 	}
 end
-
 return table.freeze(CommandFake)

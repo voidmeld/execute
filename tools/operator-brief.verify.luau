@@ -4,7 +4,6 @@ local Brief = require("./lib/operator-brief")
 local Reports = require("./lib/lane-reports")
 local spec = require("./spec")
 local fs = require("@std/fs")
-
 local COMMITS: { [string]: { string } } = {
 	alpha = { "a2", "a1" },
 	beta = { "b1", "a2", "a1" },
@@ -13,7 +12,6 @@ local COMMITS: { [string]: { string } } = {
 	delta = { "d1" },
 	omega = { "w2", "w1" },
 }
-
 local function text(items: { Brief.Item }): string
 	local lines: { string } = {}
 	for _, item in items do
@@ -24,7 +22,6 @@ local function text(items: { Brief.Item }): string
 	end
 	return table.concat(lines, "\n")
 end
-
 local function fixture(dir: string)
 	local config: Brief.Lanes = {
 		repo = dir,
@@ -91,7 +88,6 @@ local function fixture(dir: string)
 	end
 	return { config = config, host = host, put = put, times = times }
 end
-
 return spec(function(it, expect, describe, inDirectory)
 	describe("operator brief", function()
 		it("lists all reports until their current contents have been acknowledged", function()
@@ -146,7 +142,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(brief):toContain("  two\n  and 1 more")
 			expect(Brief.compose({}, "pick the worst", 2)):toBe("Next\n  pick the worst\nBroken\n  none")
 		end)
-
 		it("collapses repeated rows of one kind into one line naming their lanes", function()
 			local items: { Brief.Item } = {}
 			for _, lane in { "a", "b", "c" } do
@@ -179,7 +174,6 @@ return spec(function(it, expect, describe, inDirectory)
 			)
 			expect(#brief:split("\n")):toBeLessThan(12)
 		end)
-
 		it("accepts a report only when its first eight lines hold the summary block", function()
 			local block = "Verdict: finding\nCommits: none\nChecks: spec 0\nFrames: none\nUnproven: x\nNext: y\n"
 			expect(Reports.summaryProblem(block .. "\nDetail.\n")):toBeNil()
@@ -191,7 +185,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Reports.summaryProblem(block:gsub("Next: y\n", "") .. "\n\n\n\nNext: late\n")):toContain("one Next:")
 			expect(Reports.summaryProblem(block .. "Next: again\n")):toContain("one Next:")
 		end)
-
 		inDirectory(
 			"finds the branch another is stacked on, a moved parent and commits that already landed",
 			"operator-branches",
@@ -211,7 +204,6 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(byLane.omega.landed):toBe(1)
 			end
 		)
-
 		inDirectory("separates working, quiet, capped, reported and unowned lanes", "operator-lanes", function(dir)
 			local f = fixture(dir)
 			for _, lane in { "alpha", "beta", "gamma", "capped", "lost" } do
@@ -237,7 +229,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(shown):toContain("! same: all 1 commits are on origin/main -> discard same")
 			expect(shown):toContain("omega: 2 ahead, 4 behind, held brief")
 		end)
-
 		inDirectory(
 			"shows pending, running, dead and failed landings of branches that still exist",
 			"operator-landings",

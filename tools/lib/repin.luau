@@ -1,14 +1,11 @@
 --!strict
-
 export type Pins = { [string]: { source: string, rev: string } }
 export type Change = { read name: string, read from: string, read to: string, read commit: string? }
 export type Recorded = { read source: string, read rev: string, read commit: string, read follows: string? }
 export type Audit = { rev: string, commit: string, behind: boolean, moved: boolean }
-
 local function escape(text: string): string
 	return (text:gsub("%p", "%%%0"))
 end
-
 local function version(tag: string): { number }?
 	local major, minor, patch = tag:match("^v(%d+)%.(%d+)%.(%d+)$")
 	if not major then
@@ -16,7 +13,6 @@ local function version(tag: string): { number }?
 	end
 	return { tonumber(major) or 0, tonumber(minor) or 0, tonumber(patch) or 0 }
 end
-
 local function newer(left: { number }, right: { number }): boolean
 	for index = 1, 3 do
 		if left[index] ~= right[index] then
@@ -25,7 +21,6 @@ local function newer(left: { number }, right: { number }): boolean
 	end
 	return false
 end
-
 local function latest(listing: string): string?
 	local best: string? = nil
 	local bestVersion: { number }? = nil
@@ -37,7 +32,6 @@ local function latest(listing: string): string?
 	end
 	return best
 end
-
 local function entries(text: string, visit: (name: string, start: number, body: string) -> ())
 	local position = 1
 	while true do
@@ -59,7 +53,6 @@ local function entries(text: string, visit: (name: string, start: number, body: 
 		end
 	end
 end
-
 local function pins(manifest: string): Pins
 	local found: Pins = {}
 	entries(manifest, function(name, _, body)
@@ -70,20 +63,16 @@ local function pins(manifest: string): Pins
 	end)
 	return found
 end
-
 local function declares(manifest: string): Pins
 	local block = manifest:match("[^%w_]dependencies%s*=%s*(%b{})")
 	return if block then pins(block) else {}
 end
-
 local function repository(source: string): string
 	return (source:gsub("/+$", ""):gsub("%.git$", ""))
 end
-
 local function commit(rev: string): boolean
 	return #rev == 40 and rev:match("^%x+$") ~= nil
 end
-
 local function record(body: string, change: Change): (string, number)
 	local prefix, recorded = body:match('([%s{,]commit%s*=%s*")([^"]*)"')
 	if not prefix or not recorded then
@@ -98,7 +87,6 @@ local function record(body: string, change: Change): (string, number)
 	end
 	return body:gsub(escape(prefix .. recorded), (prefix .. target):gsub("%%", "%%%%"), 1)
 end
-
 local function rewrite(text: string, change: Change, source: string?): (string, number)
 	local count = 0
 	local pieces: { string } = {}
@@ -155,11 +143,9 @@ local function rewrite(text: string, change: Change, source: string?): (string, 
 	end
 	return result, count
 end
-
 local function valid(rev: string): boolean
 	return rev:match("^v%d+%.%d+%.%d+$") ~= nil or (#rev == 40 and rev:match("^%x+$") ~= nil)
 end
-
 local function plan(manifest: string, requested: { [string]: string }): ({ Change }?, string?)
 	local current = pins(manifest)
 	local changes: { Change } = {}
@@ -180,7 +166,6 @@ local function plan(manifest: string, requested: { [string]: string }): ({ Chang
 	end)
 	return changes, nil
 end
-
 local function tagCommit(listing: string, tag: string): string?
 	local direct: string? = nil
 	for sha, ref in listing:gmatch("(%x+)%s+refs/tags/(%S+)") do
@@ -192,7 +177,6 @@ local function tagCommit(listing: string, tag: string): string?
 	end
 	return direct
 end
-
 local function audit(pin: Recorded, listing: string, newest: boolean): (Audit?, string?)
 	local wanted = pin.rev
 	if newest and pin.follows == nil then
@@ -205,7 +189,6 @@ local function audit(pin: Recorded, listing: string, newest: boolean): (Audit?, 
 	end
 	return { rev = wanted, commit = target, behind = wanted ~= pin.rev, moved = current ~= pin.commit }, nil
 end
-
 local function latestFor(
 	current: Pins,
 	listings: { [string]: string },
@@ -220,7 +203,6 @@ local function latestFor(
 	end
 	return requested
 end
-
 local function follow(
 	current: Pins,
 	requested: { [string]: string },
@@ -273,7 +255,6 @@ local function follow(
 	end
 	return resolved, nil
 end
-
 local function exists(source: string, rev: string, fetch: (source: string, rev: string) -> string?): (string?, string?)
 	if not valid(rev) then
 		return nil, rev .. " is not a release tag or a full commit"
@@ -284,7 +265,6 @@ local function exists(source: string, rev: string, fetch: (source: string, rev: 
 	end
 	return manifest, nil
 end
-
 return table.freeze({
 	audit = audit,
 	declares = declares,

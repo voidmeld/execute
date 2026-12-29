@@ -4,21 +4,17 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local system = require("@std/system")
 local task = require("@std/task")
-
 local Lock = {}
-
 export type Identity = (number) -> string?
 function Lock.owner(pid: number, identity: Identity?): string?
 	local start = if identity then identity(pid) else Files.processState(pid, true)
 	return if start then tostring(pid) .. "." .. start:gsub("%W", "_") else nil
 end
-
 function Lock.alive(marker: string, identity: Identity?): boolean
 	local owner, pid = marker:match("^((%d+)%.[%w_]+)")
 	assert(owner and pid, "invalid lock owner: " .. marker)
 	return Lock.owner(assert(tonumber(pid)), identity) == owner
 end
-
 function Lock.entries(path: string): { fs.DirectoryEntry }
 	local listed, entries = pcall(fs.listDirectory, path)
 	if not listed then
@@ -27,7 +23,6 @@ function Lock.entries(path: string): { fs.DirectoryEntry }
 	end
 	return entries
 end
-
 function Lock.occupied(path: string, identity: Identity?): boolean
 	local occupied = false
 	for _, entry in Lock.entries(path) do
@@ -42,7 +37,6 @@ function Lock.occupied(path: string, identity: Identity?): boolean
 	end
 	return occupied
 end
-
 function Lock.tryTake(staging: string, path: string, identity: Identity?): boolean
 	if system.win32 and fs.exists(path) then
 		if not Lock.occupied(path, identity) then
@@ -68,7 +62,6 @@ function Lock.tryTake(staging: string, path: string, identity: Identity?): boole
 	end
 	return taken
 end
-
 function Lock.with<T>(path: string, lane: string, work: () -> T): T
 	local directory = assert(path:match("^(.+)/[^/]+$"))
 	if not fs.exists(directory) then
@@ -102,5 +95,4 @@ function Lock.with<T>(path: string, lane: string, work: () -> T): T
 	end
 	return result
 end
-
 return Lock

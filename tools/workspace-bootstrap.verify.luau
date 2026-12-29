@@ -3,9 +3,7 @@ local Double = require("./test-double")
 local spec = require("./spec")
 local Bootstrap = require("./lib/workspace-bootstrap")
 local Setup = require("../extensions/luau/worker-setup")
-
 type Fixture = { commands: { string }, lines: { string }, paths: { [string]: boolean }, code: number }
-
 local function run(fixture: Fixture, options: Bootstrap.Options, after: { Setup.Step }?): number
 	return Bootstrap.run(options, {
 		repo = "/repo",
@@ -41,11 +39,9 @@ local function run(fixture: Fixture, options: Bootstrap.Options, after: { Setup.
 		end,
 	})
 end
-
 local function fixture(code: number?): Fixture
 	return { commands = {}, lines = {}, paths = {}, code = code or 0 }
 end
-
 return spec(function(it, expect, describe)
 	describe("workspace bootstrap", function()
 		it("parses one path and its options and refuses anything else", function()
@@ -58,7 +54,6 @@ return spec(function(it, expect, describe)
 				expect(problem ~= nil):toBe(true)
 			end
 		end)
-
 		it("creates a named worktree, prepares it there and returns its exit code", function()
 			local state = fixture(3)
 			expect(run(state, { path = "../trees/door", base = "main", check = false })):toBe(3)
@@ -66,7 +61,6 @@ return spec(function(it, expect, describe)
 			expect(table.find(state.commands, created) ~= nil):toBe(true)
 			expect(state.commands[#state.commands]):toBe("/repo/../trees/door$ setup --prepare")
 		end)
-
 		it("prepares the current checkout and fails when a later step fails", function()
 			local state = fixture()
 			expect(run(state, { base = "main", check = false })):toBe(0)
@@ -81,7 +75,6 @@ return spec(function(it, expect, describe)
 			expect(run(state, { base = "main", check = false }, { broken })):toBe(1)
 			expect(state.lines[#state.lines]):toBe("workspace is not ready: 1 failed steps")
 		end)
-
 		it("checks the current checkout without preparing it", function()
 			local state = fixture()
 			expect(run(state, { base = "main", check = true })):toBe(0)

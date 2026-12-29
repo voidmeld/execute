@@ -2,7 +2,6 @@
 local LaneHarness = require("./lane-harness")
 local Quota = require("./lane-quota")
 local Reports = require("./lane-reports")
-
 export type Models = LaneHarness.Models
 export type Efforts = LaneHarness.Efforts
 export type Harness = LaneHarness.Harness
@@ -15,7 +14,6 @@ export type Options = {
 	worktree: ((string) -> string)?,
 	retrySeconds: number?,
 }
-
 local CliHarnesses = {}
 
 CliHarnesses.LIMITS = table.freeze({
@@ -38,11 +36,9 @@ CliHarnesses.ANTIGRAVITY_LIMITS = table.freeze({
 	"resource exhausted",
 	"429",
 })
-
 local function worktreeOf(options: Options, tree: string): string
 	return if options.worktree then options.worktree(tree) else tree
 end
-
 function CliHarnesses.codex(options: Options): Harness
 	return {
 		engine = "codex",
@@ -66,7 +62,6 @@ function CliHarnesses.codex(options: Options): Harness
 		exhaustedUntil = Quota(CliHarnesses.LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}
 end
-
 local function finish(args: { string }, options: Options, tree: string, effort: string?): { string }
 	if effort then
 		table.insert(args, "--effort")
@@ -76,7 +71,6 @@ local function finish(args: { string }, options: Options, tree: string, effort: 
 	table.insert(args, worktreeOf(options, tree))
 	return args
 end
-
 function CliHarnesses.claude(options: Options): Harness
 	return {
 		engine = "claude-cli",
@@ -91,7 +85,6 @@ function CliHarnesses.claude(options: Options): Harness
 		exhaustedUntil = Quota(CliHarnesses.LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}
 end
-
 function CliHarnesses.antigravity(options: Options): Harness
 	return {
 		engine = options.engine or "antigravity-cli",
@@ -114,5 +107,4 @@ function CliHarnesses.antigravity(options: Options): Harness
 		exhaustedUntil = Quota(CliHarnesses.ANTIGRAVITY_LIMITS, CliHarnesses.IGNORED, options.retrySeconds or 3600),
 	}
 end
-
 return table.freeze(CliHarnesses)

@@ -2,7 +2,6 @@
 local json = require("@std/json")
 local spec = require("../../tools/spec")
 local Workbench = require("./workbench")
-
 local SOCKETS = table.concat({
 	"p50",
 	"crojo",
@@ -17,10 +16,8 @@ local SOCKETS = table.concat({
 	"n*:34873",
 	"TST=LISTEN",
 }, "\n")
-
 local MOVES: Workbench.Moves =
 	{ build = "build {name}", open = "open {name}", reconnect = "reconnect", restart = "restart {name}" }
-
 local function windows(): { Workbench.Window }
 	return Workbench.inspect({
 		{ name = "main", path = "main.project.json", port = 34872, pid = 60 },
@@ -29,7 +26,6 @@ local function windows(): { Workbench.Window }
 		{ name = "new", path = "new.project.json", locked = true },
 	}, { sockets = SOCKETS, memory = "   50 1024\n   60 4194304\n" })
 end
-
 return spec(function(it, expect, describe)
 	describe("Studio workbench", function()
 		it("reads the serve port and mounts one project from another path", function()
@@ -42,7 +38,6 @@ return spec(function(it, expect, describe)
 			expect(mounted.globIgnorePaths):toBe(nil)
 			expect(assert(json.asObject(mounted.tree))["$path"]):toBe("builds/a.project.json")
 		end)
-
 		it("binds a listener to Rojo and a connection to the exact Studio process", function()
 			local listening, connected, server = Workbench.sockets(SOCKETS, 34872, 60)
 			expect({ listening, connected }):toEqual({ true, true })
@@ -52,7 +47,6 @@ return spec(function(it, expect, describe)
 			expect((Workbench.sockets(SOCKETS, 34873, 61))):toBe(false)
 			expect(windows()[1].studioBytes):toBe(4 * 1024 ^ 3)
 		end)
-
 		it("prints one move for each unhealthy window and ignores an idle project", function()
 			local lines: { string } = {}
 			local limits: Workbench.Limits = { studioBytes = 2 * 1024 ^ 3, serverBytes = 1024 ^ 3 }
@@ -66,7 +60,6 @@ return spec(function(it, expect, describe)
 				"! new window is closed -> open new",
 			})
 		end)
-
 		it("opens servers before windows and stops at a silent server", function()
 			local events: { string } = {}
 			local ready = true
@@ -94,7 +87,6 @@ return spec(function(it, expect, describe)
 			local _, unknown = Workbench.select(windows(), { "missing" })
 			expect(unknown):toBe("workbench_unknown:missing")
 		end)
-
 		it("closes only an unlocked window that lost its live server", function()
 			local rows = windows()
 			rows[1].connected = false
@@ -105,7 +97,6 @@ return spec(function(it, expect, describe)
 			rows[1].locked = true
 			expect(Workbench.reconnect(rows, close)):toEqual({})
 		end)
-
 		it("restarts under an exclusive lock and always releases it", function()
 			local events: { string } = {}
 			local free, editing, failing = true, true, false

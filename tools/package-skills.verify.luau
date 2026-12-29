@@ -3,7 +3,6 @@ local fs = require("@std/fs")
 local Skills = require("./lib/package-skills")
 local spec = require("./spec")
 local process = require("@std/process")
-
 return spec(function(_, expect, describe, inDirectory)
 	describe("package skills", function()
 		inDirectory(

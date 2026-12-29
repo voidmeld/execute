@@ -1,9 +1,6 @@
 --!strict
-
 local Surface = require("@verify/src/checks/surface")
-
 export type Callable = { prefix: string, entry: string }
-
 local load: (string) -> unknown = require
 local tables: { { string } } = {
 	{ "AttributeAccess", "extensions/luau/attribute-access" },
@@ -98,7 +95,6 @@ local functions: { { string } } = {
 	{ "LaneWait", "tools/lib/lane-wait" },
 	{ "ReleaseVerdict", "tools/lib/release-verdict" },
 }
-
 local packages: { Surface.Package } = {}
 for _, row in tables do
 	local prefix, path = row[1], row[2]
@@ -114,5 +110,4 @@ local callables: { Callable } = {}
 for _, row in functions do
 	table.insert(callables, { prefix = row[1], entry = row[2] .. ".luau" })
 end
-
 return table.freeze({ packages = packages, callables = callables })

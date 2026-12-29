@@ -1,10 +1,8 @@
 --!strict
-
 local spec = require("./spec")
 local fs = require("@std/fs")
 local Luau = require("@std/luau")
 local process = require("@std/process")
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"generates and checks the complete notices for locked packages and place mounts",
@@ -37,7 +35,6 @@ return spec(function(_, expect, _, inDirectory)
 					)
 				)
 			end
-
 			write(
 				"pkg.lock.luau",
 				[[return {
@@ -56,7 +53,6 @@ return spec(function(_, expect, _, inDirectory)
 			write("loom/store/draw-pin/THIRD_PARTY_NOTICES.md", notice)
 			write("loom/store/draw-pin/src/THIRD_PARTY_NOTICES", "Vendor notice\n")
 			mount("ThirdPartyNotices", "ThirdPartyNotices.luau")
-
 			expect(run("--check", project).ok):toBe(false)
 			local generated = run()
 			assert(generated.ok, generated.stderr)

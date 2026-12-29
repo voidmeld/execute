@@ -11,9 +11,7 @@ local Slots = require("./lib/ops-slots")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
-
 local git = Host.git(process.run, true)
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"rejects at enqueue, repeats the batch screen and shares helper, landing and release passes by tree",
@@ -195,11 +193,7 @@ return spec(function(_, expect, _, inDirectory)
 		git(repo, "commit", "-qm", "advance trunk")
 		git(repo, "push", "-q", "origin", "HEAD:main")
 		local base = git(repo, "rev-parse", "HEAD")
-		local pool: Slots.Pool = {
-			directory = home .. "/slots",
-			limit = 2,
-			identity = Double.returns("fixture"),
-		}
+		local pool: Slots.Pool = { directory = home .. "/slots", limit = 2, identity = Double.returns("fixture") }
 		local checked: { [string]: number } = {}
 		local groups: { string } = {}
 		local decisions: { string } = {}
@@ -355,11 +349,7 @@ return spec(function(_, expect, _, inDirectory)
 			local policy = Host.landing(home, "lock", repo, home, tree)
 			policy.cache = cache
 			local precheckConfig: index<Landing.Policy, "precheck"> = {
-				pool = {
-					directory = home .. "/slots",
-					limit = 1,
-					identity = Double.returns("fixture"),
-				},
+				pool = { directory = home .. "/slots", limit = 1, identity = Double.returns("fixture") },
 				commands = function()
 					return { { "base-check" } }
 				end,
@@ -392,7 +382,6 @@ return spec(function(_, expect, _, inDirectory)
 			expect(seenBases):toEqual({ firstBase, firstBase })
 		end
 	)
-
 	inDirectory(
 		"runs consecutive parallel precheck commands concurrently across serial barriers",
 		"precheck-parallel",

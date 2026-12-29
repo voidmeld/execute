@@ -1,11 +1,9 @@
 --!strict
-
 local Stall = {}
 
 Stall.LSOF = "/usr/sbin/lsof"
 Stall.PS = "/bin/ps"
 Stall.CENSUS = { Stall.PS, "-Aww", "-o", "pid=,ppid=,uid=,etime=,%cpu=,comm=" }
-
 export type Record = { suffix: string, bytes: string }
 export type Worker = { id: string, pid: number?, startedAt: number, lastProgressAt: number?, detail: string? }
 export type WatchPolicy = { quietSeconds: number, maxSeconds: number? }
@@ -22,9 +20,7 @@ export type Process = {
 }
 export type OrphanPolicy = { names: { string }, uid: number, minAgeSeconds: number }
 export type OrphanResult = { reaped: { Process }, kept: { Process } }
-
 local BLOCKING_TYPES: { [string]: boolean } = { FIFO = true, PIPE = true }
-
 function Stall.channelRows(lsof: string): { string }
 	local rows: { string } = {}
 	for line in string.gmatch(lsof, "[^\n]+") do
@@ -35,7 +31,6 @@ function Stall.channelRows(lsof: string): { string }
 	end
 	return rows
 end
-
 function Stall.summary(lsof: string): string
 	local count = 0
 	for line in string.gmatch(lsof, "[^\n]+") do
@@ -51,7 +46,6 @@ function Stall.summary(lsof: string): string
 	end
 	return ("open_fds=%d channels=%d [%s]"):format(count, #channels, table.concat(names, ","))
 end
-
 function Stall.records(pid: number, run: (argv: { string }) -> string?): { Record }
 	local target = tostring(pid)
 	local lsof = run({ Stall.LSOF, "-nP", "-p", target }) or ""
@@ -61,7 +55,6 @@ function Stall.records(pid: number, run: (argv: { string }) -> string?): { Recor
 		{ suffix = ".state.txt", bytes = state .. Stall.summary(lsof) .. "\n" },
 	}
 end
-
 function Stall.detect(workers: { Worker }, now: number, policy: WatchPolicy, alive: ((number) -> boolean)?): { Finding }
 	assert(policy.quietSeconds >= 0, "expected a nonnegative quietSeconds")
 	assert(policy.maxSeconds == nil or policy.maxSeconds >= 0, "expected a nonnegative maxSeconds")
@@ -70,13 +63,10 @@ function Stall.detect(workers: { Worker }, now: number, policy: WatchPolicy, ali
 		local quiet = math.max(0, now - (worker.lastProgressAt or worker.startedAt))
 		local runtime = math.max(0, now - worker.startedAt)
 		if worker.pid ~= nil and alive ~= nil and not alive(worker.pid) then
-			table.insert(findings, {
-				id = worker.id,
-				pid = worker.pid,
-				reason = "dead",
-				stalledSeconds = quiet,
-				detail = worker.detail,
-			})
+			table.insert(
+				findings,
+				{ id = worker.id, pid = worker.pid, reason = "dead", stalledSeconds = quiet, detail = worker.detail }
+			)
 		elseif policy.maxSeconds ~= nil and runtime >= policy.maxSeconds then
 			table.insert(findings, {
 				id = worker.id,
@@ -103,7 +93,6 @@ function Stall.detect(workers: { Worker }, now: number, policy: WatchPolicy, ali
 	end)
 	return findings
 end
-
 function Stall.reap(
 	workers: { Worker },
 	now: number,
@@ -125,7 +114,6 @@ function Stall.reap(
 	end
 	return { reaped = findings, kept = kept }
 end
-
 function Stall.elapsed(value: string): number?
 	local days, clock = value:match("^(%d+)%-(.+)$")
 	local hours, minutes, seconds = (clock or value):match("^(%d+):(%d+):(%d+)$")
@@ -138,7 +126,6 @@ function Stall.elapsed(value: string): number?
 	end
 	return (tonumber(days) or 0) * 86400 + (tonumber(hours) or 0) * 3600 + m * 60 + s
 end
-
 function Stall.census(output: string): { Process }
 	local found: { Process } = {}
 	for line in output:gmatch("[^\r\n]+") do
@@ -161,7 +148,6 @@ function Stall.census(output: string): { Process }
 	end
 	return found
 end
-
 function Stall.orphans(processes: { Process }, policy: OrphanPolicy): { Process }
 	assert(#policy.names > 0, "name the helper daemons that may be orphaned")
 	assert(policy.minAgeSeconds >= 0, "expected a nonnegative minAgeSeconds")
@@ -184,7 +170,6 @@ function Stall.orphans(processes: { Process }, policy: OrphanPolicy): { Process 
 	end
 	return found
 end
-
 function Stall.reapOrphans(
 	policy: OrphanPolicy,
 	run: (argv: { string }) -> string?,
@@ -208,5 +193,4 @@ function Stall.reapOrphans(
 	end
 	return result
 end
-
 return Stall

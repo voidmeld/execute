@@ -1,5 +1,4 @@
 --!strict
-
 local Policy = require("./checks-policy")
 local Repository = require("@verify/src/checks/repository")
 local Clone = require("@verify/src/checks/clean-clone")
@@ -7,7 +6,6 @@ local Manifest = require("@verify/src/checks/manifest")
 local Provenance = require("@verify/src/checks/provenance")
 local Surface = require("@verify/src/checks/surface")
 local Surfaces = require("./public-surfaces")
-
 local config: {
 	boundary: Repository.Boundary,
 	provenance: Provenance.Config,
@@ -79,5 +77,4 @@ local config: {
 		},
 		specStyle = { untracked = true },
 	}
-
 return config

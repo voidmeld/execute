@@ -1,26 +1,20 @@
 --!strict
-
 local Files = require("../../tools/lib/ops-files")
 local Promotion = require("../../tools/lib/promotion")
-
 local GitBatch = {}
-
 export type Host = {
 	git: string,
 	batch: ({ string }, string) -> (string?, string?),
 	fallback: ((string) -> string?)?,
 	resolve: ((string) -> string)?,
 }
-
 export type Contents = { [string]: string }
-
 local function invalidPath(path: string): boolean
 	return path == ""
 		or path:find("\0", 1, true) ~= nil
 		or path:sub(1, 1) == "/"
 		or ("/" .. path .. "/"):find("/%.%.?/") ~= nil
 end
-
 function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string }): ({ string }?, string?)
 	if root == "" or root:find("\0", 1, true) then
 		return nil, "working_root_invalid"
@@ -60,7 +54,6 @@ function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string
 	end
 	return hashes, nil
 end
-
 function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents?, string?)
 	if (#commit ~= 40 and #commit ~= 64) or not commit:match("^%x+$") then
 		return nil, "candidate_commit_invalid"
@@ -114,7 +107,6 @@ function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents
 	end
 	return contents, nil
 end
-
 function GitBatch.digests(host: Host, commit: string, paths: { string }): (Contents?, string?)
 	local contents, problem = GitBatch.read(host, commit, paths)
 	if not contents then
@@ -125,7 +117,6 @@ function GitBatch.digests(host: Host, commit: string, paths: { string }): (Conte
 	end
 	return contents, nil
 end
-
 function GitBatch.problem(host: Host, commit: string, expected: Contents): string?
 	local paths: { string } = {}
 	for path in expected do
@@ -143,7 +134,6 @@ function GitBatch.problem(host: Host, commit: string, expected: Contents): strin
 	end
 	return nil
 end
-
 function GitBatch.verifyTree(
 	host: Host,
 	commit: string,
@@ -223,11 +213,9 @@ function GitBatch.verifyTree(
 	end
 	return nil
 end
-
 local function invalidArgument(value: string): boolean
 	return value == "" or value:sub(1, 1) == "-" or value:find("[%s%z]") ~= nil
 end
-
 function GitBatch.remoteRef(host: Host, remote: string, ref: string): (string?, string?)
 	if invalidArgument(remote) then
 		return nil, "remote_name_invalid"
@@ -258,5 +246,4 @@ function GitBatch.remoteRef(host: Host, remote: string, ref: string): (string?, 
 	end
 	return found, nil
 end
-
 return table.freeze(GitBatch)

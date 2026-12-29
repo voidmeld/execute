@@ -2,13 +2,10 @@
 export type Result = "unproven" | "pass" | "slow" | "refused"
 export type Probe = { result: Result, value: number? }
 type Row = { release: string, result: Result, value: number? }
-
 local Outcome = {}
-
 local function parse(result: string): Result?
 	return if result == "unproven" or result == "pass" or result == "slow" or result == "refused" then result else nil
 end
-
 local function decode(bytes: string): { Row }
 	local rows: { Row } = {}
 	for line in bytes:gmatch("[^\n]+") do
@@ -19,12 +16,10 @@ local function decode(bytes: string): { Row }
 	end
 	return rows
 end
-
 function Outcome.classify(value: number, slowAfter: number): Result
 	assert(value >= 0 and value < math.huge, "expected a finite measurement")
 	return if value > slowAfter then "slow" else "pass"
 end
-
 function Outcome.record(bytes: string?, release: string, probe: Probe): string
 	assert(release:match("^[^%s]+$"), "expected a release without spaces")
 	assert(
@@ -49,11 +44,9 @@ function Outcome.record(bytes: string?, release: string, probe: Probe): string
 	end
 	return table.concat(lines)
 end
-
 function Outcome.namesFix(reason: string): boolean
 	return reason:lower():find("%f[%w]fix: *%S") ~= nil
 end
-
 function Outcome.refusal(bytes: string?, limit: number?, reason: string): string?
 	if not limit or Outcome.namesFix(reason) then
 		return nil
@@ -75,5 +68,4 @@ function Outcome.refusal(bytes: string?, limit: number?, reason: string): string
 	end
 	return nil
 end
-
 return Outcome

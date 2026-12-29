@@ -1,23 +1,18 @@
 --!strict
-
 local Command = require("./lib/command-result")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local REV = string.rep("a", 40)
 local lute = tostring(process.execPath())
-
 local token = process.env.EXECUTE_INSTALL_TOKEN or ""
 if token == "" then
 	token = process.env.GITHUB_TOKEN or ""
 end
 local withheld = { EXECUTE_INSTALL_TOKEN = "", GITHUB_TOKEN = "", GH_TOKEN = "" }
-
 local function sh(cwd: string, ...: string): process.ProcessResult
 	return process.run({ ... }, { cwd = cwd, env = withheld })
 end
-
 local function must(cwd: string, ...: string): string
 	local result = sh(cwd, ...)
 	assert(
@@ -26,7 +21,6 @@ local function must(cwd: string, ...: string): string
 	)
 	return result.stdout
 end
-
 local function install(cwd: string)
 	local env = table.clone(withheld)
 	env.GITHUB_TOKEN = token
@@ -36,7 +30,6 @@ local function install(cwd: string)
 		"lute pkg install --vendor failed in " .. cwd .. "\n" .. result.stdout .. result.stderr
 	)
 end
-
 local function rejects(project: string, path: string, anchor: string, addition: string, message: string)
 	local full = project .. "/" .. path
 	local original = fs.readFileToString(full)
@@ -73,7 +66,6 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	)
 	must(project, "git", "init", "-q", "-b", "main")
 	must(project, "rokit", "install", "--no-trust-check")
-
 	local manifest = fs.readFileToString(project .. "/pkg.luau")
 	local pinned = ('sourceKind = "github",\n\t\t\t\tsource = "https://github.com/voidmeld/execute",\n\t\t\t\trev = "%s",'):format(
 		REV
@@ -85,14 +77,12 @@ Temporary.run(Temporary.root(), "ecosystem-scaffold", function(home)
 	install(project)
 	fs.writeStringToFile(project .. "/pkg.luau", manifest)
 	must(project, "cp", "-R", package, project .. "/.lpm/execute@" .. REV)
-
 	local lock = fs.readFileToString(project .. "/pkg.lock.luau")
 	local _, composes = lock:gsub('%["compose@[^"]+"%]%s*=', "")
 	assert(
 		composes == 1,
 		"the pins resolve " .. composes .. " Compose packages; set compose to the revision Facet declares"
 	)
-
 	must(project, lute, "run", ".lpm/execute@" .. REV .. "/tools/package-skills.luau")
 	must(project, "git", "add", "-A")
 	local passed = must(project, lute, "run", "tools/check.luau")

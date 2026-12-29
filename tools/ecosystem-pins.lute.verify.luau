@@ -1,9 +1,7 @@
 --!strict
-
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"reports a stale pin, a moved tag and an unreachable remote in the scheduled run's summary",
@@ -40,7 +38,6 @@ return spec(function(_, expect, _, inDirectory)
 			expect(summary):toBe("### Ecosystem pins need attention\n\n```\nto stdout\nto stderr\n```\n")
 		end
 	)
-
 	inDirectory("compares the pins without installed packages or SDK types", "ecosystem-pins-bare", function(root)
 		local listed = process.run({ "git", "ls-files", "-z", "--", "tools", "extensions", ".config.luau" })
 		for path in listed.stdout:gmatch("[^%z]+") do

@@ -1,18 +1,10 @@
 --!strict
-
 local json = require("@std/json")
-
 export type Project = { name: string, servePort: number, servePlaceIds: { number } }
-export type Io = {
-	read: (path: string) -> string?,
-	write: (path: string, contents: string) -> (),
-	now: () -> number,
-}
-
+export type Io = { read: (path: string) -> string?, write: (path: string, contents: string) -> (), now: () -> number }
 local RojoEndpoint = {}
 
 RojoEndpoint.CONFIRMATION = "Unlisted PlaceId"
-
 function RojoEndpoint.macEditPlace(placeId: string, universeId: string): ({ string }?, string?)
 	if not placeId:match("^[1-9]%d*$") then
 		return nil, "place_id_invalid"
@@ -25,7 +17,6 @@ function RojoEndpoint.macEditPlace(placeId: string, universeId: string): ({ stri
 		`roblox-studio:1+task:EditPlace+placeId:{placeId}+universeId:{universeId}`,
 	}, nil
 end
-
 function RojoEndpoint.studioPlace(command: string): (string?, string?)
 	local executable, arguments = command:match("^%s*(.-)%s+(%-.*)$")
 	local name = (executable or ""):match("[^/\\]+$")
@@ -47,14 +38,9 @@ function RojoEndpoint.studioPlace(command: string): (string?, string?)
 	end
 	return found.placeId or flag("placeId"), found.universeId or flag("universeId")
 end
-
 local function positiveInteger(value: unknown, limit: number): number?
-	if type(value) ~= "number" or value ~= math.floor(value) or value < 1 or value > limit then
-		return nil
-	end
-	return value
+	return if type(value) ~= "number" or value ~= math.floor(value) or value < 1 or value > limit then nil else value
 end
-
 function RojoEndpoint.project(value: json.Value): (Project?, string?)
 	local object = json.asObject(value)
 	if object == nil then
@@ -82,16 +68,12 @@ function RojoEndpoint.project(value: json.Value): (Project?, string?)
 	end
 	return { name = name, servePort = port, servePlaceIds = placeIds }, nil
 end
-
 function RojoEndpoint.pin(settings: json.Object, project: Project, now: number): json.Object
 	local pinned = table.clone(settings)
 	local prior = table.clone(json.asObject(settings.Rojo_priorEndpoints) or {})
 	for _, placeId in project.servePlaceIds do
-		prior[string.format("%d", placeId)] = {
-			port = tostring(project.servePort),
-			projectName = project.name,
-			timestamp = now,
-		}
+		prior[string.format("%d", placeId)] =
+			{ port = tostring(project.servePort), projectName = project.name, timestamp = now }
 	end
 	pinned.Rojo_priorEndpoints = prior
 	pinned.Rojo_autoReconnect = true
@@ -100,7 +82,6 @@ function RojoEndpoint.pin(settings: json.Object, project: Project, now: number):
 	end
 	return pinned
 end
-
 local function decodeObject(bytes: string?, missing: string, invalid: string): (json.Object?, string?)
 	if bytes == nil then
 		return nil, missing
@@ -112,7 +93,6 @@ local function decodeObject(bytes: string?, missing: string, invalid: string): (
 	end
 	return object, nil
 end
-
 function RojoEndpoint.pinFile(settingsPath: string, projectPath: string, io: Io): (boolean, string?)
 	local projectObject, projectError = decodeObject(io.read(projectPath), "project_unreadable", "project_invalid")
 	if projectObject == nil then
@@ -130,5 +110,4 @@ function RojoEndpoint.pinFile(settingsPath: string, projectPath: string, io: Io)
 	io.write(settingsPath, json.serialize(RojoEndpoint.pin(settings, project, io.now())))
 	return true, nil
 end
-
 return table.freeze(RojoEndpoint)

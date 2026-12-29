@@ -3,7 +3,6 @@ local Double = require("./test-double")
 local Runner = require("./lib/check-runner")
 local Check = require("./lib/checkout-check")
 local spec = require("./spec")
-
 return spec(function(it, expect, describe)
 	describe("checkout check results", function()
 		it("joins an owned check and detects a changed checkout after success", function()

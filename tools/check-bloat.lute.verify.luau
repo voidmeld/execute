@@ -3,11 +3,9 @@ local BloatCheck = require("./lib/bloat-check")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
-
 local function rows(count: number, line: string): string
 	return string.rep(line .. "\n", count)
 end
-
 local function audit(value: unknown, files: { [string]: string }): { string }
 	local paths: { string } = {}
 	for path in files do
@@ -22,7 +20,6 @@ local function audit(value: unknown, files: { [string]: string }): { string }
 	end
 	return found
 end
-
 return spec(function(it, expect, describe, inDirectory)
 	describe("bloat check", function()
 		it("matches exact paths, directories and globs without crossing a folder on one star", function()
@@ -45,7 +42,6 @@ return spec(function(it, expect, describe, inDirectory)
 				)
 			end
 		end)
-
 		it("holds each file to the first matching ceiling and counts an unterminated last line", function()
 			local policy = {
 				exclude = { "vendor/" },
@@ -59,15 +55,11 @@ return spec(function(it, expect, describe, inDirectory)
 				["empty.luau"] = "",
 				["image.luau"] = "\0" .. rows(90, "x"),
 			})):toEqual({})
-			expect(audit(policy, {
-				["a.luau"] = rows(3, "x()") .. "x()",
-				["b.verify.luau"] = rows(6, "x()"),
-			})):toEqual({
+			expect(audit(policy, { ["a.luau"] = rows(3, "x()") .. "x()", ["b.verify.luau"] = rows(6, "x()") })):toEqual({
 				"a.luau:1 file-ceiling 4 lines exceed 3",
 				"b.verify.luau:1 file-ceiling 6 lines exceed 5",
 			})
 		end)
-
 		it("lets a ratcheted file shrink only, and retires a ratchet that no longer applies", function()
 			local policy = { files = { { match = "**", lines = 3 } }, ratchets = { ["old.luau"] = 8 } }
 			local function at(lines: number): { string }
@@ -79,7 +71,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(at(3)):toEqual({ "old.luau:1 ratchet-stale 3 lines fit the ceiling of 3" })
 			expect(audit(policy, {})):toEqual({ "old.luau:1 ratchet-stale no checked file has this path" })
 		end)
-
 		it("caps each tree and the whole repository, and refuses a tree without files", function()
 			local files = { ["src/a.luau"] = rows(4, "x()"), ["src/deep/b.luau"] = rows(4, "x()"), ["srcs.md"] = "x\n" }
 			local trees = { ["src/"] = 8, ["src/deep"] = 4, ["."] = 9 }
@@ -90,7 +81,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"src:1 tree-ceiling 8 lines exceed 7",
 			})
 		end)
-
 		it("measures only bare literal fields and lone braces", function()
 			for _, line in
 				{ "\t{", "\t},", 'name = "a, \\"b\\"",', "['k'] = -1.5e-3,", "[2] = 0xFF;", "on = true,", "n = 1_000," }
@@ -105,7 +95,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(BloatCheck.literalShare("a = 1,\n\n\nf()\n")):toBe(0.5)
 			expect(BloatCheck.literalShare("")):toBe(0)
 		end)
-
 		it("refuses a large expanded table but not a small, compact or generated one", function()
 			local dump = "return {\n" .. string.rep('\t{\n\t\tname = "a",\n\t\tcost = 3,\n\t},\n', 10) .. "}\n"
 			local policy =
@@ -120,7 +109,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"data.luau:1 literal-share 98% of lines spell out table literals, over 45%",
 			})
 		end)
-
 		it("refuses dated entries in timeless documents outside code", function()
 			local policy = { dates = { match = { "docs/" }, exempt = { "docs/history.md" } } }
 			expect(audit(policy, {
@@ -132,7 +120,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"docs/log.md:3 dated-entry 2026-01-02",
 			})
 		end)
-
 		it("refuses a policy that is empty, misspelled or out of range", function()
 			local cases: { { problem: string, value: unknown } } = {
 				{ problem = "policy must be a table", value = nil },
@@ -152,7 +139,6 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(tostring(problem)):toContain(case.problem)
 			end
 		end)
-
 		inDirectory("runs a policy file over tracked and new files and explains each refusal", "bloat", function(root)
 			local tool = tostring(process.cwd()) .. "/tools/check-bloat.luau"
 			local function run(...: string): process.ProcessResult
@@ -201,7 +187,6 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(refused.stdout .. refused.stderr):toContain(case[2])
 			end
 		end)
-
 		it("matches uncached audit bit-for-bit across cache hits, edits, deletes and policy changes", function()
 			local base = {
 				exclude = { "vendor/" },

@@ -1,7 +1,6 @@
 --!strict
 local spec = require("./spec")
 local PhaseTiming = require("./lib/phase-timing")
-
 local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> ())
 	local now = 50
 	local logs: { string } = {}
@@ -17,7 +16,6 @@ local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> (
 		now += seconds
 	end
 end
-
 return spec(function(it, expect, describe)
 	describe("phase timing", function()
 		it("times a phase with the injected clock, logs it and returns the work's values", function()
@@ -43,7 +41,6 @@ return spec(function(it, expect, describe)
 			expect(#timer.rows()):toBe(1)
 			expect(math.abs(timer.rows()[1].seconds - 1.24) < 1e-9):toBe(true)
 		end)
-
 		it("records a failed phase and rethrows its error unchanged", function()
 			local timer, logs, advance = fixture()
 			local problem = { reason = "checks_failed" }
@@ -56,7 +53,6 @@ return spec(function(it, expect, describe)
 			expect(logs):toEqual({ "phase checks started", "phase checks failed in 3.0s" })
 			expect(timer.rows()):toEqual({ { name = "checks", seconds = 3, ok = false } })
 		end)
-
 		it("accepts phases measured elsewhere and reports the total and the first slowest", function()
 			local timer, logs = fixture()
 			expect(timer.slowest()):toBeNil()
@@ -82,7 +78,6 @@ return spec(function(it, expect, describe)
 			quiet.mark("build", 1, true)
 			expect(quiet.total()):toBe(1)
 		end)
-
 		it("summarizes each phase with aligned seconds, its share and the slowest and failed marks", function()
 			local timer = fixture()
 			timer.mark("build", 1.25, true)
@@ -99,12 +94,12 @@ return spec(function(it, expect, describe)
 			expect(PhaseTiming.seconds(0.06)):toBe("0.1s")
 			expect(PhaseTiming.share(1, 8)):toBe("13%")
 			expect(PhaseTiming.share(1, 0)):toBe("0%")
-			expect(PhaseTiming.format({ { name = "idle", seconds = 0, ok = true } })):toBe(table.concat({
-				"phase  seconds  share",
-				"idle      0.0s     0%  slowest",
-				"total     0.0s     0%",
-				"",
-			}, "\n"))
+			expect(PhaseTiming.format({ { name = "idle", seconds = 0, ok = true } })):toBe(
+				table.concat(
+					{ "phase  seconds  share", "idle      0.0s     0%  slowest", "total     0.0s     0%", "" },
+					"\n"
+				)
+			)
 		end)
 	end)
 end)

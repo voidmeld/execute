@@ -4,7 +4,6 @@ local LaneProcess = require("./lib/lane-process")
 local Peers = require("./lib/lane-peers")
 local spec = require("./spec")
 local process = require("@std/process")
-
 return spec(function(it, expect)
 	it("lists a process tree parent first and leaves unrelated and ended processes out", function()
 		local census = table.concat({
@@ -29,7 +28,6 @@ return spec(function(it, expect)
 		expect(LaneProcess.tree(census, 99)):toEqual({})
 		expect(#LaneProcess.tree("0 0 S 0:00.00 kernel\n5 0 S 0:00.00 child\n", 0)):toBe(2)
 	end)
-
 	it("kills a whole process tree and refuses a process ID that names every process", function()
 		local started = process.run({
 			"/bin/sh",
@@ -50,7 +48,6 @@ return spec(function(it, expect)
 		expect(pcall(LaneProcess.killTree, 1)):toBe(false)
 		expect(pcall(LaneProcess.killTree, 0)):toBe(false)
 	end)
-
 	it("exempts declarative policy.exempt trees alongside excludeTree while pausing sibling peers", function()
 		local policy: Peers.Policy = {
 			helpers = { "^helper " },

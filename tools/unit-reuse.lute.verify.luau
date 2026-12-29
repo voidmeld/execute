@@ -1,12 +1,10 @@
 --!strict
-
 local ConfigSource = require("../extensions/luau/config-source")
 local Runner = require("./lib/check-runner")
 local UnitReuse = require("../extensions/luau/unit-reuse")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory("reuses a unit across real commits until one of its inputs changes", "unit-reuse", function(root)
 		local cache = Runner.host(root .. "/.git/passes", "runtime", process.run)

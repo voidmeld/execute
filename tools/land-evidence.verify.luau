@@ -1,9 +1,7 @@
 --!strict
-
 local Evidence = require("./lib/land-evidence")
 local spec = require("./spec")
 local fs = require("@std/fs")
-
 local policy: Evidence.Policy = {
 	reports = "reports",
 	folder = "captures",
@@ -25,7 +23,6 @@ local summary = "Verdict: ready\nCommits: a\nChecks: spec 0\nFrames: attached\nU
 local reviews = "Focus: passed\nContrast: passed\n"
 local tooling = summary:gsub("attached", "none (tooling-only: lint configuration)")
 local wording = summary:gsub("attached", 'none (text-only: "Start here")')
-
 local function check(path: string, report: string, files: { string }, diff: string?): string?
 	return Evidence.problem(policy, report, { path }, function(paths)
 		assert(paths[1] == path)
@@ -34,7 +31,6 @@ local function check(path: string, report: string, files: { string }, diff: stri
 		return files
 	end, "captures/work")
 end
-
 return spec(function(it, expect, describe, inDirectory)
 	it("requires independent labeled frames and both interface results within eight lines", function()
 		local path = "designs/card.json"
@@ -49,7 +45,6 @@ return spec(function(it, expect, describe, inDirectory)
 		expect(check(path, summary .. "Focus: ok\n", full)):toContain("Contrast:")
 		expect(check(path, summary .. reviews, full)):toBeNil()
 	end)
-
 	it("checks motion paths and changed lines including deletions without scanning diff headers", function()
 		for _, path in { "sequences/one.json", "app/Camera.lua", "app/zoom-in.xml" } do
 			expect(check(path, summary, basic)):toContain("motion clip")
@@ -65,7 +60,6 @@ return spec(function(it, expect, describe, inDirectory)
 		expect(check("app/Camera.spec.lua", summary, {})):toBeNil()
 		expect(check("tools/Camera.lua", summary, {})):toBeNil()
 	end)
-
 	it("limits exceptions to explained claims and preserves frames for clip exceptions", function()
 		local clip = "Clips: none (no motion value changed: name only)"
 		local path = "app/Camera.lua"
@@ -77,7 +71,6 @@ return spec(function(it, expect, describe, inDirectory)
 		expect(check(path, tooling, {})):toBeNil()
 		expect(check(path, wording:gsub('"Start here"', "words"), {})):toContain("tablet frame")
 	end)
-
 	inDirectory(
 		"counts nested captures through the filesystem module or a narrow disk",
 		"nested-evidence",
@@ -131,7 +124,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(refusal(hidden)):toContain("missing phone frame and motion clip")
 		end
 	)
-
 	it("only relaxes interface rules for opted-in nonvisual data fields", function()
 		local header = "@@ -1 +1 @@\n"
 		local fields = header .. "+itemId: string?,\n+itemId = state.itemId,"
@@ -146,7 +138,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(check(path, tooling, basic, header .. line)):toContain(path)
 		end
 	end)
-
 	it("requires interface evidence for data fields in an excluded subtree", function()
 		local fields = "@@ -1 +1 @@\n+objectiveId = row.objectiveId,"
 		local strict = table.clone(policy)
@@ -166,7 +157,6 @@ return spec(function(it, expect, describe, inDirectory)
 		expect(land("ui/designs/Panel.luau")):toContain("interface change in ui/designs/Panel.luau")
 		expect(land("ui/designs/Panel.luau")):toContain("tv frame")
 	end)
-
 	describe("path and waiver policy", function()
 		local function rules(change: (Evidence.Policy) -> ()): Evidence.Policy
 			local own = table.clone(policy)
@@ -189,7 +179,6 @@ return spec(function(it, expect, describe, inDirectory)
 				return {}
 			end, "captures/work", lane)
 		end
-
 		it("does not count excluded paths as interface changes and still asks for visible evidence", function()
 			local own = rules(function(value)
 				value.interface = { "^panels/", "^app/" }
@@ -204,7 +193,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"interface change in app/menu.luau"
 			)
 		end)
-
 		it("accepts only the waivers a project allows, on the paths and lanes it allows", function()
 			local own = rules(function(value)
 				value.waivers = {
@@ -230,7 +218,6 @@ return spec(function(it, expect, describe, inDirectory)
 			own.waivers = { allow = {} }
 			expect(judge(own, tooling, tools)):toContain("accepts no tooling-only waiver")
 		end)
-
 		it("limits a text-only waiver to changes inside quoted text when the project asks for it", function()
 			local own = rules(function(value)
 				value.motionWords = {}

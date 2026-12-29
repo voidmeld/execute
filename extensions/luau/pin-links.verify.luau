@@ -2,7 +2,6 @@
 local Impacted = require("./impacted-groups")
 local PinLinks = require("./pin-links")
 local spec = require("../../tools/spec")
-
 local function lock(versions: { ui: string, base: string, tool: string }): string
 	return table.concat({
 		"return {",
@@ -21,7 +20,6 @@ local function lock(versions: { ui: string, base: string, tool: string }): strin
 		"}",
 	}, "\n")
 end
-
 local BEFORE = lock({ ui = "v1", base = "v1", tool = "v1" })
 local files: { [string]: string } = {
 	["ui.verify.luau"] = 'require("@ui/Button")',
@@ -41,7 +39,6 @@ local source = PinLinks.source({
 		return files[path]
 	end,
 }, BEFORE, { ["packages/ui"] = "ui" })
-
 return spec(function(it, expect, describe)
 	describe("the impact of a pin change", function()
 		it("names the direct packages whose own entry or whose dependencies changed", function()
@@ -51,7 +48,6 @@ return spec(function(it, expect, describe)
 			expect(PinLinks.changed("", BEFORE)):toEqual({ "pin:tool", "pin:ui" })
 			expect(PinLinks.changed(BEFORE, "")):toEqual({ "pin:tool", "pin:ui" })
 		end)
-
 		it("selects only the groups that reach the package", function()
 			local function selected(after: string): { string }
 				return (Impacted.select(PinLinks.changed(BEFORE, after), groups, source))
@@ -62,7 +58,6 @@ return spec(function(it, expect, describe)
 			expect(source.read("pin:ui") ~= nil):toBe(true)
 			expect(source.read("pin:base")):toBeNil()
 		end)
-
 		it("refuses a lock file that it cannot read", function()
 			local refused: { [string]: string } = {
 				["return {"] = "no packages table",

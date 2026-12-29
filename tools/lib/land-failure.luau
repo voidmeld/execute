@@ -1,10 +1,7 @@
 --!strict
 local fs = require("@std/fs")
-
 local Failure = {}
-
 local MAX_CASES = 4
-
 local function caseOf(line: string): string?
 	local name, status = line:match("^case (.-::.-): ([%a_]+)%s")
 	if status == "failed" or status == "timed_out" or status == "cancelled" then
@@ -12,13 +9,11 @@ local function caseOf(line: string): string?
 	end
 	return line:match("^%s*✗ (.-) %(%d[%d%.]*ms%)%s*$")
 end
-
 local function listed(cases: { string }): string
 	local shown = table.move(cases, 1, math.min(#cases, MAX_CASES), 1, {})
 	local more = if #cases > MAX_CASES then (" and %d more"):format(#cases - MAX_CASES) else ""
 	return table.concat(shown, " | ") .. more
 end
-
 function Failure.names(detail: string): { shards: { string }, cases: { string } }
 	local shards: { string } = {}
 	local cases: { string } = {}
@@ -35,7 +30,6 @@ function Failure.names(detail: string): { shards: { string }, cases: { string } 
 	end
 	return { shards = shards, cases = cases }
 end
-
 function Failure.shards(detail: string): { { name: string, reason: string, cases: { string } } }
 	local found: { { name: string, reason: string, cases: { string } } } = {}
 	local pending: { string } = {}
@@ -53,7 +47,6 @@ function Failure.shards(detail: string): { { name: string, reason: string, cases
 	end
 	return found
 end
-
 function Failure.shardLines(detail: string): { string }
 	local lines: { string } = {}
 	for _, shard in Failure.shards(detail) do
@@ -68,7 +61,6 @@ function Failure.shardLines(detail: string): { string }
 	end
 	return lines
 end
-
 function Failure.summary(detail: string, log: string?): string
 	local found = Failure.names(detail)
 	local parts: { string } = {}
@@ -88,12 +80,10 @@ function Failure.summary(detail: string, log: string?): string
 	end
 	return line
 end
-
 function Failure.brief(detail: string): string
 	local line = Failure.summary(detail, nil)
 	return if #line <= 400 then line else line:sub(1, 397) .. "..."
 end
-
 function Failure.record(dir: string, lane: string, detail: string): string?
 	local ok, path = pcall(function(): string
 		local folder = dir .. "/failures"
@@ -104,5 +94,4 @@ function Failure.record(dir: string, lane: string, detail: string): string?
 	end)
 	return if ok then path else nil
 end
-
 return Failure

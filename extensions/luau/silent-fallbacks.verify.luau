@@ -1,12 +1,9 @@
 --!strict
-
 local SilentFallbacks = require("./silent-fallbacks")
 local spec = require("../../tools/spec")
-
 local SELECTED = "area/Selected.luau"
 local OTHER = "shared/Other.luau"
 local UNSAFE = 'local text = labels[key] or "missing"'
-
 local CONFIG: SilentFallbacks.Config = {
 	label = "scan",
 	displayFields = { "Text", "title" },
@@ -14,7 +11,6 @@ local CONFIG: SilentFallbacks.Config = {
 	skipPaths = { "%.verify%.luau$", "^allow%.luau$", "/probe/" },
 	teardownPaths = { "^tools/" },
 }
-
 local function entry(path: string, reason: string?, snippet: string?): SilentFallbacks.Entry
 	return {
 		path = path,
@@ -24,7 +20,6 @@ local function entry(path: string, reason: string?, snippet: string?): SilentFal
 		reason = reason or "Authored fallback for the isolated test fixture.",
 	}
 end
-
 local function run(
 	roots: { string },
 	selected: boolean,
@@ -51,7 +46,6 @@ local function run(
 	end)
 	return code, table.concat(output, "\n")
 end
-
 local function rules(source: string, path: string?): { string }
 	local found: { string } = {}
 	for _, hit in SilentFallbacks.lintFile(path or SELECTED, source, CONFIG) do
@@ -59,7 +53,6 @@ local function rules(source: string, path: string?): { string }
 	end
 	return found
 end
-
 return spec(function(it, expect, describe)
 	describe("silent fallback rules", function()
 		it("flags a keyed lookup that falls back to a string literal", function()
@@ -68,7 +61,6 @@ return spec(function(it, expect, describe)
 			expect(rules('local v = args[key] or "x"')):toEqual({})
 			expect(rules('local v = list[] or "x"')):toEqual({})
 		end)
-
 		it("flags a discarded protected call unless it is best effort or consumed", function()
 			expect(rules("pcall(writeProfile)")):toEqual({ "discarded-pcall" })
 			expect(rules("pcall(cleanupRows)")):toEqual({})
@@ -76,25 +68,21 @@ return spec(function(it, expect, describe)
 			expect(rules("local ok = \npcall(writeProfile)")):toEqual({})
 			expect(rules("local ok = pcall(writeProfile)")):toEqual({})
 		end)
-
 		it("exempts teardown paths from the discarded call rule only", function()
 			expect(rules("pcall(writeProfile)", "tools/run.luau")):toEqual({})
 			expect(rules(UNSAFE, "tools/run.luau")):toEqual({ "lookup-or-literal" })
 		end)
-
 		it("flags an empty-string fallback assigned to a display field", function()
 			expect(rules('Text = catalog.first or ""')):toEqual({ "display-empty-fallback" })
 			expect(rules('title = names.first or ""')):toEqual({ "display-empty-fallback" })
 			expect(rules('Other = names.first or ""')):toEqual({})
 		end)
-
 		it("ignores comments, block comments and skipped paths", function()
 			expect(rules("-- " .. UNSAFE)):toEqual({})
 			expect(rules("--[[\n" .. UNSAFE .. "\n]]\n")):toEqual({})
 			expect(rules(UNSAFE, "area/probe/Case.luau")):toEqual({})
 			expect(rules(UNSAFE, "area/Case.verify.luau")):toEqual({})
 		end)
-
 		it("reports the line and a bounded snippet", function()
 			local hits = SilentFallbacks.lintFile(SELECTED, "local a = 1\n  " .. UNSAFE .. "  \n", CONFIG)
 			expect(#hits):toBe(1)
@@ -103,39 +91,33 @@ return spec(function(it, expect, describe)
 			expect(#SilentFallbacks.normalize(string.rep("x ", 200))):toBe(160)
 		end)
 	end)
-
 	describe("silent fallback check", function()
 		it("ignores unrelated stale and unreasoned entries in a selected scan", function()
 			local code, output = run({ "area" }, true, { entry(SELECTED), entry(OTHER, "") }, { [SELECTED] = UNSAFE })
 			expect(code):toBe(0)
 			expect(output):toContain("1 authored")
 		end)
-
 		it("keeps selected unsafe fallbacks red", function()
 			local code, output = run({ "area" }, true, { entry(OTHER) }, { [SELECTED] = UNSAFE })
 			expect(code):toBe(1)
 			expect(output):toContain("1 silent fallback(s)")
 			expect(output):toContain(SELECTED)
 		end)
-
 		it("keeps selected stale entries red", function()
 			local code, output = run({ "area" }, true, { entry(SELECTED) }, { [SELECTED] = "local text = labels[key]" })
 			expect(code):toBe(1)
 			expect(output):toContain("1 allowlist entry(s) match nothing")
 		end)
-
 		it("keeps selected deleted-file entries red", function()
 			local code, output = run({ "area" }, true, { entry(SELECTED) }, {})
 			expect(code):toBe(1)
 			expect(output):toContain("match nothing")
 		end)
-
 		it("keeps selected unreasoned entries red", function()
 			local code, output = run({ "area" }, true, { entry(SELECTED, "") }, { [SELECTED] = UNSAFE })
 			expect(code):toBe(1)
 			expect(output):toContain("carry no disposition or reason")
 		end)
-
 		it("does not report pending entries outside the selection", function()
 			local other = entry(OTHER)
 			other.disposition = "pending"
@@ -144,7 +126,6 @@ return spec(function(it, expect, describe)
 			expect(string.find(output, OTHER, 1, true)):toBeNil()
 			expect(output):toContain("0 pending")
 		end)
-
 		it("prints pending entries inside the scope with their reason", function()
 			local pending = entry(SELECTED)
 			pending.disposition = "pending"
@@ -153,7 +134,6 @@ return spec(function(it, expect, describe)
 			expect(output):toContain("scan: pending " .. SELECTED)
 			expect(output):toContain("0 authored, 1 pending")
 		end)
-
 		it("checks stale and unreasoned global entries during a full scan", function()
 			local code, output = run(
 				{ "area", "shared" },
@@ -168,7 +148,6 @@ return spec(function(it, expect, describe)
 			expect(missing):toBe(1)
 			expect(detail):toContain("carry no disposition or reason")
 		end)
-
 		it("selects directory descendants without selecting similarly prefixed directories", function()
 			local selected = SilentFallbacks.selectEntries(
 				{ entry(SELECTED), entry("area-other/Bad.luau", "") },

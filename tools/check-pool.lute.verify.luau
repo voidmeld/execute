@@ -7,7 +7,6 @@ local Runner = require("./lib/check-runner")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
-
 local function fixture(work: (CheckPool.Pool) -> ())
 	Temporary.run(Temporary.root(), "check-pool", function(root)
 		local deadline = os.clock() + 10
@@ -25,7 +24,6 @@ local function fixture(work: (CheckPool.Pool) -> ())
 		return true
 	end)
 end
-
 return spec(function(it, expect)
 	it("defaults, validates and clamps pool limits", function()
 		expect(CheckPool.limits()):toEqual({ total = 4, heavy = 2, jobs = 4 })
@@ -38,7 +36,6 @@ return spec(function(it, expect)
 		local zero: CheckPool.LimitOptions = { jobs = "0" }
 		expect((pcall(CheckPool.limits, zero))):toBe(false)
 	end)
-
 	it("shares both limits across independent callers without holding total while waiting for heavy", function()
 		fixture(function(pool)
 			local total, heavy, peak, peakHeavy, done, errors: { string } = 0, 0, 0, 0, 0, {}
@@ -63,7 +60,6 @@ return spec(function(it, expect)
 			expect({ errors, peak, peakHeavy }):toEqual({ {}, 2, 1 })
 		end)
 	end)
-
 	it("skips a blocked heavy job and drains each phase before the next", function()
 		fixture(function(pool)
 			local light, finished = false, 0
@@ -109,7 +105,6 @@ return spec(function(it, expect)
 			expect({ result.failed, result.passed[4], finished }):toEqual({ {}, "later", 4 })
 		end)
 	end)
-
 	it("stops queued work by default, supports collecting failures and drains on reporter error", function()
 		fixture(function(pool)
 			local ran, started, drained = false, false, false
@@ -156,7 +151,6 @@ return spec(function(it, expect)
 			expect({ ok, err, drained }):toEqual({ false, "report", true })
 		end)
 	end)
-
 	it("reaps stale owners in both tiers", function()
 		fixture(function(pool)
 			pool.limits = { total = 1, heavy = 1, jobs = 1 }
@@ -168,7 +162,6 @@ return spec(function(it, expect)
 			expect(CheckPool.withSlot(pool, true, Double.returns(42))):toBe(42)
 		end)
 	end)
-
 	it("releases both slots and priority markers on failure", function()
 		fixture(function(pool)
 			pool.priority, pool.shard = true, "worker"
@@ -183,7 +176,6 @@ return spec(function(it, expect)
 			end
 		end)
 	end)
-
 	it("filters hits and recorded passes and only reuses a clean Git tree", function()
 		local recorded: { string } = {}
 		local function lookup(names: { string }): CheckPool.PassPlan
@@ -228,7 +220,6 @@ return spec(function(it, expect)
 			return true
 		end)
 	end)
-
 	it("waits on admission pressure for heavy work, lets light work proceed and fails after maxWaitSeconds", function()
 		fixture(function(pool)
 			local checks, clockNow = 0, 100
@@ -283,7 +274,6 @@ return spec(function(it, expect)
 			expect({ CheckPool.withSlot(pool, true, Double.returns("clear-ok")), probes }):toEqual({ "clear-ok", 4 })
 		end)
 	end)
-
 	it("orders fast jobs shortest-first before slow jobs longest-first without mutating input", function()
 		local function ids(list: { CheckPool.Job }): string
 			local out: { string } = {}

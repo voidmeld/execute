@@ -3,22 +3,17 @@ local Double = require("./test-double")
 local json = require("@std/json")
 local spec = require("./spec")
 local Journal = require("./lib/release-journal")
-
 local CANONICAL = "journal/web.json"
 local COMMIT = string.rep("a", 40)
-
 local function store(files: { [string]: string }, failing: string?): Journal.Store
 	return Double.store(files, Double.returns(failing))
 end
-
 local function digest(bytes: string): string
 	return tostring(#bytes)
 end
-
 local function outcome(status: string, reason: string): string
 	return json.serialize({ target = "web", commit = COMMIT, status = status, reason = reason })
 end
-
 return spec(function(it, expect, describe)
 	describe("release journal", function()
 		it("reads all roots, including copies created after listing, and creates only in the primary", function()
@@ -56,7 +51,6 @@ return spec(function(it, expect, describe)
 				"journal/web." .. COMMIT .. ".hold-4.json"
 			)
 		end)
-
 		it("records a terminal outcome immutably before pointing the target's current record at it", function()
 			local files: { [string]: string } = {}
 			local bytes = outcome("AMBIGUOUS", "upload_ambiguous")
@@ -76,7 +70,6 @@ return spec(function(it, expect, describe)
 				select(2, Journal.record(store({}, CANONICAL), CANONICAL, COMMIT, "REFUSED", refused, false, digest))
 			):toBe("receipt_write_failed")
 		end)
-
 		it("keeps each different repeated observation of a hold under its own digest", function()
 			local files: { [string]: string } = {}
 			local first, second = outcome("HOLD", "first"), outcome("HOLD", "second look")
@@ -88,7 +81,6 @@ return spec(function(it, expect, describe)
 			expect(files[CANONICAL]):toBe(second)
 			expect(select(2, Journal.record(store(files), CANONICAL, COMMIT, "HOLD", second, true, digest))):toBeNil()
 		end)
-
 		it("accepts a rewrite of an immutable document only when it decodes to the same document", function()
 			local files = { ["a.json"] = '{"b":2,"a":1}' }
 			expect(Journal.writeOnceDocument(store(files), "a.json", '{"a":1,"b":2}')):toBeNil()
@@ -96,7 +88,6 @@ return spec(function(it, expect, describe)
 			expect(Journal.writeOnceDocument(store(files), "new.json", '{"a":[1,2]}')):toBeNil()
 			expect(Journal.sameDocument('{"a":[1,2]}', '{"a":[2,1]}')):toBe(false)
 		end)
-
 		it("resolves an ambiguous upload by whether the destination changed since the attempt", function()
 			local attempted = 1780000000
 			expect({ Journal.landedSince(attempted + 0.75, "2026-05-28T20:26:40Z") }):toEqual({ true, attempted })

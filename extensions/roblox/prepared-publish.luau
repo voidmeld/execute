@@ -5,7 +5,6 @@ local Evidence = require("./place-evidence")
 local Journal = require("../../tools/lib/release-journal")
 local Publication = require("./place-publication")
 local Receipt = require("./place-receipt")
-
 export type Publish = (string, string, string, string) -> (string, unknown, unknown)
 export type Target = { name: string, universeId: string, placeId: string, root: boolean, paths: Evidence.PreparedPaths }
 export type Policy = {
@@ -38,29 +37,23 @@ export type Outcome = {
 	receipt: json.Object?,
 	reconcile: boolean?,
 }
-
 local AWAITING = "PUBLISHED_AWAITING_PLAYER"
 local UNPUBLISHED = "reconciled_unpublished"
 local UNKNOWN_VERSION = "reconciled_published_unknown_version"
 local ATTEMPTS = table.freeze({ "refused", "ambiguous", "hold", "published-awaiting-player", "verified" })
 local PreparedPublish = {}
-
 local function isDigest(value: unknown): boolean
 	return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
 end
-
 local function refusal(reason: string, detail: string?): Outcome
 	return { published = false, reason = reason, detail = detail }
 end
-
 local function pendingSuffix(retryOf: json.Value): string
 	return if type(retryOf) == "string" then "pending-" .. retryOf else "pending"
 end
-
 local function retryUnpublished(receipt: json.Object): boolean
 	return receipt.status == "HOLD" and receipt.reason == UNPUBLISHED and receipt.placeVersionId == nil
 end
-
 function PreparedPublish.decode(policy: Policy, bytes: string?): (json.Object?, string?)
 	return Receipt.decode(bytes, {
 		name = policy.contract,
@@ -82,7 +75,6 @@ function PreparedPublish.decode(policy: Policy, bytes: string?): (json.Object?, 
 		end,
 	})
 end
-
 function PreparedPublish.version(policy: Policy, receipt: json.Object): string?
 	local version = Evidence.version(receipt.placeVersionId)
 	local readback = json.asObject(receipt.readback)
@@ -99,7 +91,6 @@ function PreparedPublish.version(policy: Policy, receipt: json.Object): string?
 	end
 	return version
 end
-
 local function value(raw: unknown): json.Value
 	if type(raw) == "string" or type(raw) == "number" or type(raw) == "boolean" then
 		return raw
@@ -117,7 +108,6 @@ local function value(raw: unknown): json.Value
 	end
 	return if #items > 0 then items else json.object(fields)
 end
-
 local function prepared(policy: Policy, host: Host, input: Input): (json.Object?, string?)
 	local paths = policy.target.paths
 	if type(input.commit) ~= "string" or not Fields.commit(input.commit) or not policy.validIdentity(input) then
@@ -133,7 +123,6 @@ local function prepared(policy: Policy, host: Host, input: Input): (json.Object?
 	end
 	return json.asObject(value(Evidence.prepared(paths, input, policy.digest))), nil
 end
-
 local function bound(policy: Policy, host: Host, prior: json.Object, bytes: string): boolean
 	local commit, status = prior.commit, prior.status
 	assert(type(commit) == "string" and type(status) == "string")
@@ -141,7 +130,6 @@ local function bound(policy: Policy, host: Host, prior: json.Object, bytes: stri
 	return host.read(Journal.attemptPath(policy.receipt, commit, suffix)) == bytes
 		or host.read(Journal.observationPath(policy.receipt, commit, status, bytes, policy.digest)) == bytes
 end
-
 local function inspect(policy: Policy, host: Host, input: Input): (Outcome, json.Object?, json.Object?, string?)
 	local attempt, problem = prepared(policy, host, input)
 	if attempt == nil then
@@ -215,11 +203,9 @@ local function inspect(policy: Policy, host: Host, input: Input): (Outcome, json
 	end
 	return ready, attempt, prior, retryOf
 end
-
 function PreparedPublish.check(policy: Policy, host: Host, input: Input): Outcome
 	return (inspect(policy, host, input))
 end
-
 local function retainArtifact(policy: Policy, journal: Journal.Store, input: Input): string?
 	local path = Journal.payloadPath(policy.receipt, input.commit, policy.extension)
 	local existing = journal.read(path)
@@ -228,7 +214,6 @@ local function retainArtifact(policy: Policy, journal: Journal.Store, input: Inp
 	end
 	return if Journal.write(journal, path, input.artifact) then "artifact_write_failed" else nil
 end
-
 local function bank(policy: Policy, journal: Journal.Store, receipt: json.Object, observation: boolean): string?
 	local commit, status = receipt.commit, receipt.status
 	assert(type(commit) == "string" and type(status) == "string")
@@ -236,7 +221,6 @@ local function bank(policy: Policy, journal: Journal.Store, receipt: json.Object
 		Journal.record(journal, policy.receipt, commit, status, json.serialize(receipt), observation, policy.digest)
 	return problem
 end
-
 function PreparedPublish.run(policy: Policy, host: Host, input: Input): Outcome
 	local checked, attempt, _, retryOf = inspect(policy, host, input)
 	if attempt == nil then
@@ -306,7 +290,6 @@ function PreparedPublish.run(policy: Policy, host: Host, input: Input): Outcome
 		reconcile = status == "AMBIGUOUS" and version == nil,
 	}
 end
-
 function PreparedPublish.reconcile(policy: Policy, host: Host): Outcome
 	local bytes = host.read(policy.receipt)
 	local prior, invalid = PreparedPublish.decode(policy, bytes)
@@ -356,7 +339,6 @@ function PreparedPublish.reconcile(policy: Policy, host: Host): Outcome
 	end
 	return { published = false, reason = reason, receipt = receipt, reconcile = false }
 end
-
 function PreparedPublish.retrying(
 	publish: Publish,
 	preflightRefusal: (unknown) -> string?,
@@ -376,5 +358,4 @@ function PreparedPublish.retrying(
 		return publish(key, universeId, placeId, artifact)
 	end
 end
-
 return table.freeze(PreparedPublish)

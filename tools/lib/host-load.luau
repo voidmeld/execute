@@ -11,7 +11,6 @@ Load.DEFAULT_MAX_MEMORY_PRESSURE = 2
 Load.DEFAULT_MAX_IDLE_FOOTPRINT_MIB = 4096
 Load.DEFAULT_MAX_IDLE_CPU_PERCENT = 25
 Load.DEFAULT_MIN_IDLE_AGE_SECONDS = 3600
-
 export type Sample = { average: number, cores: number }
 export type Probe = () -> Sample?
 export type Swap = { usedMiB: number, totalMiB: number, freeMiB: number, ratio: number, dynamic: boolean? }
@@ -38,17 +37,8 @@ export type Bloat = {
 	compressedMiB: number,
 }
 export type BloatProbe = (names: { string }, limits: IdleLimits?) -> { Bloat }?
-
-local UNIT_TO_MIB: { [string]: number } = {
-	B = 1 / (1024 * 1024),
-	K = 1 / 1024,
-	M = 1,
-	G = 1024,
-	T = 1024 * 1024,
-}
-
+local UNIT_TO_MIB: { [string]: number } = { B = 1 / (1024 * 1024), K = 1 / 1024, M = 1, G = 1024, T = 1024 * 1024 }
 local SYSCTL_MACOS = "/usr/sbin/sysctl"
-
 local function toMiB(amount: string?, unit: string?): number?
 	local value = tonumber(amount or "")
 	if not value or value < 0 then
@@ -57,7 +47,6 @@ local function toMiB(amount: string?, unit: string?): number?
 	local factor = UNIT_TO_MIB[string.upper(unit or "M")]
 	return if factor then value * factor else nil
 end
-
 local function sysctlRun(argv: { string }, options: process.ProcessRunOptions?): process.ProcessResult
 	if argv[1] == "sysctl" and fs.exists(SYSCTL_MACOS) then
 		local resolved = table.clone(argv)
@@ -66,7 +55,6 @@ local function sysctlRun(argv: { string }, options: process.ProcessRunOptions?):
 	end
 	return process.run(argv, options)
 end
-
 function Load.probe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): Probe
 	return function(): Sample?
 		local counted, count = pcall(capture, { "getconf", "_NPROCESSORS_ONLN" }, nil)
@@ -83,7 +71,6 @@ function Load.probe(capture: ({ string }, process.ProcessRunOptions?) -> process
 		return nil
 	end
 end
-
 function Load.parseSwap(output: string): Swap?
 	local totalRaw, totalUnit = output:match("total%s*=%s*([%d.]+)%s*([KMGTkmgt])")
 	local usedRaw, usedUnit = output:match("used%s*=%s*([%d.]+)%s*([KMGTkmgt])")
@@ -114,15 +101,10 @@ function Load.parseSwap(output: string): Swap?
 	end
 	return nil
 end
-
 function Load.parseMemoryPressure(output: string): number?
 	local level = tonumber(output:match("^%s*(%d+)%s*$") or "")
-	if level and level > 0 and level % 1 == 0 then
-		return level
-	end
-	return nil
+	return if level and level > 0 and level % 1 == 0 then level else nil
 end
-
 function Load.swapProbe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): SwapProbe
 	return function(): Swap?
 		local options: process.ProcessRunOptions = { env = { LC_ALL = "C" } }
@@ -133,7 +115,6 @@ function Load.swapProbe(capture: ({ string }, process.ProcessRunOptions?) -> pro
 		return Load.parseSwap(result.stdout)
 	end
 end
-
 function Load.memoryPressureProbe(
 	capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult
 ): MemoryPressureProbe
@@ -146,7 +127,6 @@ function Load.memoryPressureProbe(
 		return Load.parseMemoryPressure(result.stdout)
 	end
 end
-
 function Load.parseFootprints(output: string): Footprints
 	local found: Footprints = {}
 	for line in output:gmatch("[^\r\n]+") do
@@ -159,7 +139,6 @@ function Load.parseFootprints(output: string): Footprints
 	end
 	return found
 end
-
 function Load.footprintProbe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): FootprintProbe
 	return function(pids: { number }): Footprints?
 		if #pids == 0 then
@@ -175,7 +154,6 @@ function Load.footprintProbe(capture: ({ string }, process.ProcessRunOptions?) -
 		return if ok and Command.passed(result) then Load.parseFootprints(result.stdout) else nil
 	end
 end
-
 function Load.bloated(processes: { Stall.Process }, footprints: Footprints, limits: IdleLimits?): { Bloat }
 	local chosen: IdleLimits = limits or {}
 	local maxFootprintMiB = chosen.maxFootprintMiB or Load.DEFAULT_MAX_IDLE_FOOTPRINT_MIB
@@ -208,7 +186,6 @@ function Load.bloated(processes: { Stall.Process }, footprints: Footprints, limi
 	end)
 	return found
 end
-
 function Load.bloatProbe(capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult): BloatProbe
 	return function(names: { string }, limits: IdleLimits?): { Bloat }?
 		local options: process.ProcessRunOptions = { env = { LC_ALL = "C" }, timeout = 30 }
@@ -234,19 +211,12 @@ Load.footprintSystem = Load.footprintProbe(process.run)
 Load.bloatSystem = Load.bloatProbe(process.run)
 Load.swapSystem = Load.swapProbe(sysctlRun)
 Load.memoryPressureSystem = Load.memoryPressureProbe(sysctlRun)
-
 function Load.pressureSystem(): Pressure
-	return {
-		sample = Load.system(),
-		swap = Load.swapSystem(),
-		memoryPressure = Load.memoryPressureSystem(),
-	}
+	return { sample = Load.system(), swap = Load.swapSystem(), memoryPressure = Load.memoryPressureSystem() }
 end
-
 function Load.high(sample: Sample?): boolean
 	return sample ~= nil and sample.average > sample.cores
 end
-
 function Load.overloaded(pressure: Pressure, limits: PressureLimits?): string?
 	local sample = pressure.sample
 	if sample and sample.cores > 0 then
@@ -293,11 +263,9 @@ function Load.overloaded(pressure: Pressure, limits: PressureLimits?): string?
 	end
 	return nil
 end
-
 function Load.describe(sample: Sample?): string
 	return if sample then ("load %.2f on %d cores"):format(sample.average, sample.cores) else "load unknown"
 end
-
 function Load.describeSwap(swap: Swap?): string
 	if not swap then
 		return "swap unknown"
@@ -312,7 +280,6 @@ function Load.describeSwap(swap: Swap?): string
 		swap.freeMiB
 	)
 end
-
 function Load.describeMemoryPressure(level: number?): string
 	if level == nil then
 		return "memory pressure unknown"
@@ -328,7 +295,6 @@ function Load.describeMemoryPressure(level: number?): string
 	end
 	return ("memory pressure level %d"):format(level)
 end
-
 function Load.describeBloat(item: Bloat): string
 	return ("%s pid %d (%.1f GiB footprint, %.1f GiB compressed, %.1f%% CPU, up %.1fh)"):format(
 		item.name,
@@ -339,5 +305,4 @@ function Load.describeBloat(item: Bloat): string
 		item.ageSeconds / 3600
 	)
 end
-
 return Load

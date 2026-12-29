@@ -1,8 +1,6 @@
 --!strict
-
 local ScopedChecks = require("./scoped-checks")
 local spec = require("../../tools/spec")
-
 local groups: { ScopedChecks.Group } = {
 	{
 		name = "routes",
@@ -17,14 +15,12 @@ local groups: { ScopedChecks.Group } = {
 		checks = { { "tools/audit.luau" }, { "tools/rights.luau" } },
 	},
 }
-
 return spec(function(it, expect, describe)
 	describe("scoped checks", function()
 		it("matches path patterns", function()
 			expect(ScopedChecks.matches("assets/a.png", { "^docs/", "^assets/" })):toBeTruthy()
 			expect(ScopedChecks.matches("src/a.luau", { "^docs/", "^assets/" })):toBeFalsy()
 		end)
-
 		it("selects touched and unowned paths", function()
 			local touched = ScopedChecks.touched({ "web/routes/a.luau", "README.md" }, groups)
 			expect(#touched):toBe(1)
@@ -35,7 +31,6 @@ return spec(function(it, expect, describe)
 			expect(unowned[1]):toBe("README.md")
 			expect(unowned[2]):toBe("src/b.luau")
 		end)
-
 		it("selects specs and checks by owning group", function()
 			local candidates = {
 				"tests/RouteB.verify.luau",
@@ -48,23 +43,19 @@ return spec(function(it, expect, describe)
 			expect(selection.specs[1]):toBe("tests/RouteA.verify.luau")
 			expect(#selection.checks):toBe(1)
 			expect(selection.checks[1][1]):toBe("tools/audit.luau")
-
 			local both = ScopedChecks.select({ "web/routes/a.luau", "assets/b.png" }, groups, candidates, nil)
 			expect(#both.specs):toBe(3)
 			expect(#both.checks):toBe(2)
-
 			local dropped = ScopedChecks.select({ "web/routes/a.luau" }, groups, candidates, function(spec: string)
 				return spec ~= "tests/RouteB.verify.luau"
 			end)
 			expect(#dropped.specs):toBe(1)
 			expect(dropped.specs[1]):toBe("tests/RouteA.verify.luau")
-
 			local none = ScopedChecks.select({ "README.md" }, groups, candidates, nil)
 			expect(#none.groups):toBe(0)
 			expect(#none.specs):toBe(0)
 			expect(#none.checks):toBe(0)
 		end)
-
 		it("keeps distinct commands that share an executable and merges identical ones", function()
 			local shared: { ScopedChecks.Group } = {
 				{ name = "a", paths = { "^a/" }, specs = {}, checks = { { "lute", "run", "tools/a.luau" } } },

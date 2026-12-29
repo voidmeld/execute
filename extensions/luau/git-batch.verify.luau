@@ -1,13 +1,10 @@
 --!strict
-
 local spec = require("../../tools/spec")
 local GitBatch = require("./git-batch")
-
 local sha = string.rep("a", 40)
 local header = sha .. " commit 1\0x\0"
 local blob = sha .. " blob 3\0abc\0"
 local missing = sha .. ":generated missing\0"
-
 local function host(output: string?): GitBatch.Host
 	return {
 		git = "/tools/git",
@@ -16,7 +13,6 @@ local function host(output: string?): GitBatch.Host
 		end,
 	}
 end
-
 return spec(function(it, expect)
 	it("hashes 500 unique paths in one call and reports exact drift", function()
 		local paths: { string } = {}
@@ -40,7 +36,6 @@ return spec(function(it, expect)
 		expect(GitBatch.problem(source, sha, expected)):toBe("candidate_file_changed:" .. paths[17])
 		expect(calls):toBe(3)
 	end)
-
 	it("deduplicates binary files and resolves only tracked bytes", function()
 		local source = host(header .. sha .. " blob 3\0a\0\n\0" .. missing)
 		source.resolve = string.upper
@@ -52,7 +47,6 @@ return spec(function(it, expect)
 		local files = assert(GitBatch.read(source, sha, { path, path, "generated" }))
 		expect(files):toEqual({ [path] = "A\0\n", generated = "" })
 	end)
-
 	it("distinguishes missing files, trees, broken batches and unavailable commits", function()
 		local function problem(output: string?): string?
 			return GitBatch.problem(host(output), sha, { generated = "hash" })
@@ -64,7 +58,6 @@ return spec(function(it, expect)
 		expect(problem(nil)):toBe("candidate_batch_failed:timeout")
 		expect(problem(sha .. "^{commit} missing\0" .. missing)):toBe("candidate_commit_missing:" .. sha)
 	end)
-
 	it("avoids Git for empty or invalid requests", function()
 		local source = host(nil)
 		expect(GitBatch.problem(source, sha, {}) == nil):toBe(true)
@@ -94,7 +87,6 @@ return spec(function(it, expect)
 			expect(hash):toBe(if i % 2 == 1 then sha else second)
 		end
 	end)
-
 	it("accepts long blob IDs and rejects incomplete or malformed batches", function()
 		local long = string.rep("c", 64)
 		local function hash(output: string?)
@@ -119,7 +111,6 @@ return spec(function(it, expect)
 		expect(hashes == nil):toBe(true)
 		expect(reason):toBe("working_batch_failed:timeout")
 	end)
-
 	it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
 		local source = host(nil)
 		source.batch = function(): (string?, string?)
@@ -132,7 +123,6 @@ return spec(function(it, expect)
 			expect(reason):toBe("working_path_invalid:" .. path)
 		end
 	end)
-
 	it("verifies tracked blobs via batch-check tree identity and hashes only dynamic or extra paths", function()
 		local tree = string.rep("b", 40)
 		local calls: { { string } } = {}
@@ -168,16 +158,12 @@ return spec(function(it, expect)
 		expect(#calls):toBe(2)
 		expect(calls[1]):toEqual({ "/tools/git", "--no-replace-objects", "cat-file", "--batch-check", "-Z" })
 		expect(batchInputs[2]):toBe(sha .. "^{commit}\0" .. sha .. ":generated.rbxl\0" .. sha .. ":lfs.png\0")
-
 		local treeDrift = host(sha .. " commit 1\0" .. string.rep("c", 40) .. " tree 1\0" .. sha .. " blob 3\0")
 		expect(GitBatch.verifyTree(treeDrift, sha, tree, { ["a.luau"] = "x" })):toBe("candidate_checkout_changed")
-
 		local notBlob = host(sha .. " commit 1\0" .. tree .. " tree 1\0" .. tree .. " tree 0\0")
 		expect(GitBatch.verifyTree(notBlob, sha, tree, { ["dir"] = "x" })):toBe("candidate_file_not_blob:dir")
-
 		expect(GitBatch.verifyTree(source, sha, "bad", { ["a.luau"] = "x" })):toBe("candidate_tree_invalid")
 	end)
-
 	it("reads one exact remote branch in a single ls-remote call", function()
 		local long = string.rep("c", 64)
 		local calls = 0
@@ -194,7 +180,6 @@ return spec(function(it, expect)
 		expect(calls):toBe(1)
 		expect((GitBatch.remoteRef(host(long .. "\trefs/heads/a/b\r\n"), "origin", "a/b"))):toBe(long)
 	end)
-
 	it("reports failed, missing, ambiguous and malformed remote replies", function()
 		local line = sha .. "\trefs/heads/main\n"
 		local cases: { { output: string?, reason: string } } = {
@@ -213,7 +198,6 @@ return spec(function(it, expect)
 			expect(reason):toBe(case.reason)
 		end
 	end)
-
 	it("rejects unsafe remote arguments before Git runs", function()
 		local source = host(nil)
 		source.batch = function(): (string?, string?)

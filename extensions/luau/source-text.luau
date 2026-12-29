@@ -1,18 +1,14 @@
 --!strict
-
 local SourceText = {}
-
 export type Scan = {
 	literals: { string },
 	texts: { string },
 }
 
 SourceText.HOLE = "\1"
-
 local QUOTES = "[\"'`]"
 local ESCAPES: { [string]: string } = { n = "\n", r = "\n", t = "\t" }
 local JOINS = { "", "[%w_%.:]+%s*%.%.%s*", '[%w_%.:]+%([^()"]*%)%s*%.%.%s*' }
-
 local function escaped(sequence: string): string
 	local letter = sequence:sub(1, 1)
 	local digits = if letter == "x"
@@ -27,7 +23,6 @@ local function escaped(sequence: string): string
 	end
 	return (ESCAPES[letter] or letter) .. sequence:sub(2)
 end
-
 local function block(text: string, start: number): (number?, string?)
 	local comment = tonumber(text:match("^%-%-()", start))
 	local level, body = text:match("^%[(=*)%[()", comment or start)
@@ -41,9 +36,7 @@ local function block(text: string, start: number): (number?, string?)
 	end
 	return nil, nil
 end
-
 local quoted: (text: string, start: number) -> (string, number, boolean, string)
-
 local function expression(text: string, start: number): number
 	local depth, position = 0, start
 	repeat
@@ -61,7 +54,6 @@ local function expression(text: string, start: number): number
 	until depth == 0
 	return position
 end
-
 function quoted(text: string, start: number): (string, number, boolean, string)
 	local quote = text:sub(start, start)
 	local pieces: { string } = {}
@@ -93,7 +85,6 @@ function quoted(text: string, start: number): (string, number, boolean, string)
 		end
 	end
 end
-
 function SourceText.scan(text: string): Scan
 	local scan: Scan = { literals = {}, texts = {} }
 	local code: { string } = {}
@@ -132,7 +123,6 @@ function SourceText.scan(text: string): Scan
 		end
 	end
 	table.insert(code, text:sub(from))
-
 	local source = " " .. table.concat(code) .. " "
 	local function fold(pair: string): string
 		local left, right = pair:match('^"(%d+)".-"(%d+)"$')
@@ -182,5 +172,4 @@ function SourceText.scan(text: string): Scan
 	end
 	return scan
 end
-
 return SourceText

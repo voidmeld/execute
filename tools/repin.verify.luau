@@ -1,11 +1,9 @@
 --!strict
-
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local commit = string.rep("a", 40)
 local manifest = [[
 return {
@@ -23,7 +21,6 @@ return {
 	},
 }
 ]]
-
 return spec(function(it, expect, _, inDirectory)
 	it("picks the highest release tag and ignores other refs", function()
 		local listing = table.concat({
@@ -38,7 +35,6 @@ return spec(function(it, expect, _, inDirectory)
 		expect(Repin.latest(listing)):toBe("v0.10.0")
 		expect(Repin.latest("1\trefs/heads/main\n")):toBe(nil)
 	end)
-
 	it("reads one-line and multi-line pins and plans only real changes", function()
 		local pins = Repin.pins(manifest)
 		expect(pins.play.rev):toBe("v1.2.3")
@@ -51,7 +47,6 @@ return spec(function(it, expect, _, inDirectory)
 		local _, invalid = Repin.plan(manifest, { play = "main" })
 		expect(invalid):toBe("play=main is not a release tag or a full commit")
 	end)
-
 	it("rewrites the pin, its mounts and its pinned links and leaves neighbours alone", function()
 		local change: Repin.Change = { name = "verify", from = "v0.9.0", to = commit }
 		local pinned, pins = Repin.rewrite(manifest, change)
@@ -80,7 +75,6 @@ return spec(function(it, expect, _, inDirectory)
 		expect(none):toBe(0)
 		expect(same):toBe(text)
 	end)
-
 	it("rewrites a mount only at a name boundary", function()
 		local change: Repin.Change = { name = "compose", from = "v0.8.12", to = "v0.9.0" }
 		local text =
@@ -91,18 +85,14 @@ return spec(function(it, expect, _, inDirectory)
 			'a = "./.lpm/compose@v0.9.0"\nb = "./.lpm/mycompose@v0.8.12"\nc = "x-compose@v0.8.12"\ncompose@v0.9.0'
 		)
 	end)
-
 	it("moves only tag pins to the latest release and keeps a commit pin unless it is named", function()
 		local current = {
 			play = { source = "p", rev = "v1.0.0" },
 			execute = { source = "e", rev = commit },
 			verify = { source = "v", rev = "v0.9.0" },
 		}
-		local listings = {
-			play = "1\trefs/tags/v1.1.0\n",
-			execute = "1\trefs/tags/v0.5.0\n",
-			verify = "1\trefs/heads/main\n",
-		}
+		local listings =
+			{ play = "1\trefs/tags/v1.1.0\n", execute = "1\trefs/tags/v0.5.0\n", verify = "1\trefs/heads/main\n" }
 		expect(Repin.latestFor(current, listings, {})):toEqual({ play = "v1.1.0", verify = "v0.9.0" })
 		expect(Repin.latestFor(current, listings, { execute = "v0.5.0", play = "v1.0.5" })):toEqual({
 			execute = "v0.5.0",
@@ -110,7 +100,6 @@ return spec(function(it, expect, _, inDirectory)
 			verify = "v0.9.0",
 		})
 	end)
-
 	it("makes a shared dependency follow the package that declares it", function()
 		local current = {
 			compose = { source = "c", rev = "v0.8.0" },
@@ -147,7 +136,6 @@ return { package = {
 			compose = "v0.8.5",
 		})
 	end)
-
 	it("refuses a revision the remote does not hold before anything is written", function()
 		local asked: { string } = {}
 		local function fetch(source: string, ref: string): string?
@@ -163,14 +151,12 @@ return { package = {
 		expect(invalid):toBe("main is not a release tag or a full commit")
 		expect(asked):toEqual({ "src refs/tags/v1.0.0", "src " .. commit, "src refs/tags/v9.9.9" })
 	end)
-
 	it("resolves a tag to the commit it names, through an annotated tag", function()
 		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.0.0^{}\nccc3\trefs/tags/v1.0.1\n"
 		expect(Repin.tagCommit(listing, "v1.0.0")):toBe("bbb2")
 		expect(Repin.tagCommit(listing, "v1.0.1")):toBe("ccc3")
 		expect(Repin.tagCommit(listing, "v1.0")):toBe(nil)
 	end)
-
 	it("tells a pin that is behind from a tag that moved", function()
 		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.1.0\n"
 		local pin: Repin.Recorded = { source = "src", rev = "v1.0.0", commit = "aaa1" }
@@ -199,7 +185,6 @@ return { package = {
 		expect(gone):toBe(nil)
 		expect(problem):toBe("src has no tag v0.9.0")
 	end)
-
 	it("keeps the scaffold's Verify pin equal to this repository's own pin", function()
 		local own = Repin.pins(fs.readFileToString("pkg.luau"))
 		expect(Pins.verify.rev):toBe(own.verify.rev)
@@ -211,7 +196,6 @@ return { package = {
 			expect(pin.follows == nil or Pins[pin.follows] ~= nil):toBe(true)
 		end
 	end)
-
 	it("moves a recorded commit with its tag and refuses to leave a stale one", function()
 		local text = [[
 return {
@@ -233,15 +217,15 @@ return {
 		expect(ok):toBe(false)
 		expect(problem):toBe("play records the commit of v1.0.0, and v1.1.0 did not resolve to one")
 	end)
-
 	inDirectory(
 		"repins a project and its recorded commits from the remote, or writes nothing",
 		"repin-command",
 		function(root)
 			local function git(cwd: string, ...: string): string
-				local result = process.run({ "git", "-c", "user.name=f", "-c", "user.email=f@example.invalid", ... }, {
-					cwd = cwd,
-				})
+				local result = process.run(
+					{ "git", "-c", "user.name=f", "-c", "user.email=f@example.invalid", ... },
+					{ cwd = cwd }
+				)
 				assert(result.ok, result.stderr)
 				return (result.stdout:gsub("%s+$", ""))
 			end

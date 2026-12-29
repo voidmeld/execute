@@ -3,7 +3,6 @@ local task = require("@std/task")
 local HostLoad = require("./host-load")
 local Lock = require("./land-lock")
 local OpsSlots = require("./ops-slots")
-
 local CheckPool = {}
 CheckPool.DEFAULT_TOTAL = 4
 CheckPool.DEFAULT_HEAVY = 2
@@ -37,7 +36,6 @@ export type RunOptions = { failFast: boolean?, onFinish: ((Finished) -> ())? }
 export type Outcome = { passed: { string }, failed: { Failure }, durations: { [string]: number } }
 export type PassPlan = { read hits: { string }, read pending: { string }, read passed: (completed: { string }) -> () }
 export type Reuse = { run: { string }, reused: { string }, record: (passed: { string }) -> () }
-
 function CheckPool.limits(options: LimitOptions?): Limits
 	local opts: LimitOptions = options or {}
 	local total = OpsSlots.limit(opts.total, opts.defaultTotal or CheckPool.DEFAULT_TOTAL)
@@ -47,7 +45,6 @@ function CheckPool.limits(options: LimitOptions?): Limits
 		jobs = math.min(total, OpsSlots.limit(opts.jobs, total)),
 	}
 end
-
 function CheckPool.pressureGuard(
 	probe: () -> HostLoad.Pressure,
 	limits: HostLoad.PressureLimits?,
@@ -109,7 +106,6 @@ function CheckPool.pressureGuard(
 		return reason
 	end
 end
-
 local function waitForAdmission(pool: Pool, heavy: boolean)
 	local admission = pool.admission
 	if not admission then
@@ -133,7 +129,6 @@ local function waitForAdmission(pool: Pool, heavy: boolean)
 		end
 	end
 end
-
 function CheckPool.withSlot<T>(pool: Pool, heavy: boolean, work: () -> T): T
 	local limits, prio, shard = pool.limits or CheckPool.limits(), pool.priority == true, pool.shard or "check"
 	waitForAdmission(pool, heavy)
@@ -145,7 +140,6 @@ function CheckPool.withSlot<T>(pool: Pool, heavy: boolean, work: () -> T): T
 	end
 	return if heavy then hold("heavy", limits.heavy, total) else total()
 end
-
 function CheckPool.run(pool: Pool, phases: { { Job } }, options: RunOptions?): Outcome
 	local limits = pool.limits or CheckPool.limits()
 	OpsSlots.limit(nil, limits.jobs)
@@ -237,7 +231,6 @@ function CheckPool.run(pool: Pool, phases: { { Job } }, options: RunOptions?): O
 	end
 	return outcome
 end
-
 function CheckPool.reuse(
 	targets: { string },
 	lookup: (eligible: { string }) -> PassPlan,
@@ -280,7 +273,6 @@ function CheckPool.reuse(
 	end
 	return { run = run, reused = reused, record = record }
 end
-
 function CheckPool.orderByWeight(jobs: { Job }, weights: { [string]: number }, fastThreshold: number?): { Job }
 	local threshold = if fastThreshold ~= nil then fastThreshold else 5
 	assert(threshold >= 0 and threshold < math.huge, "fastThreshold must be finite and non-negative")
@@ -307,5 +299,4 @@ function CheckPool.orderByWeight(jobs: { Job }, weights: { [string]: number }, f
 	end
 	return ordered
 end
-
 return CheckPool

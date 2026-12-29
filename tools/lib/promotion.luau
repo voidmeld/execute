@@ -3,12 +3,10 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 local Command = require("./command-result")
-
 local Promotion = {}
 local PROGRESS_SECONDS = 30
 local ON_STALL_SECONDS = 60
 local REMOTE_TTL_SECONDS = 30
-
 export type Result = {
 	exitcode: number,
 	stdout: string,
@@ -65,11 +63,9 @@ export type CheckoutHost = {
 }
 export type SourceEntry = { kind: "blob" | "missing" | "other", bytes: string? }
 export type Contains = (ancestor: string, descendant: string) -> boolean
-
 function Promotion.onRemote(source: string, remote: string?, contains: Contains?): boolean
 	return remote == source or (remote ~= nil and contains ~= nil and contains(source, remote))
 end
-
 function Promotion.pinnedRemote(
 	source: string,
 	remote: () -> (string?, string?),
@@ -83,7 +79,6 @@ function Promotion.pinnedRemote(
 		return if Promotion.onRemote(source, current, contains) then source else current, nil
 	end
 end
-
 function Promotion.cachedRemote(
 	remote: () -> (string?, string?),
 	ttlSeconds: number?,
@@ -109,7 +104,6 @@ function Promotion.cachedRemote(
 		return revision, problem
 	end
 end
-
 function Promotion.sequence(spec: Sequence): Outcome
 	local lines: { string } = {}
 	local function held(channel: string, problem: string, detail: string?): Outcome
@@ -144,11 +138,9 @@ function Promotion.sequence(spec: Sequence): Outcome
 	end
 	return { ok = true, lines = lines }
 end
-
 function Promotion.encodeBeat(beat: Beat): string
 	return ("%d %d %d %s"):format(beat.pid, beat.at, beat.budget, beat.phase)
 end
-
 function Promotion.decodeBeat(bytes: string?): Beat?
 	if bytes == nil then
 		return nil
@@ -160,20 +152,17 @@ function Promotion.decodeBeat(bytes: string?): Beat?
 	end
 	return { pid = pidNumber, at = atNumber, phase = phase, budget = budgetNumber }
 end
-
 function Promotion.stalled(beat: Beat?, now: number): string?
 	if beat == nil or now - beat.at <= beat.budget then
 		return nil
 	end
 	return ("phase=%q silent for %ds (limit %ds)"):format(beat.phase, now - beat.at, beat.budget)
 end
-
 local function removeIfPresent(path: string)
 	if fs.exists(path) then
 		fs.remove(path)
 	end
 end
-
 function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: string) -> ())?): (T?, string?)
 	assert(seconds > 0, "expected a positive bound in seconds")
 	local state: { done: boolean, value: T?, problem: string? } = { done = false, value = nil, problem = nil }
@@ -202,11 +191,9 @@ function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: strin
 	end
 	return state.value, state.problem
 end
-
 local ANNOUNCE = 'printf %s "$$" >"$0" && exec "$@"'
 local STOPPED = 137
 local CAPTURE = 'exec "$@" >"$0.stdout" 2>"$0.stderr"'
-
 function Promotion.supervise(command: { string }, supervision: Supervision): (Result, string?)
 	local pidPath = supervision.pidPath
 	local beatPath = supervision.beatPath
@@ -344,7 +331,6 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 	end
 	return settled, state.ended
 end
-
 function Promotion.boundedRead(read: (string) -> string?, path: string, host: ReadHost): string?
 	for attempt = 1, host.attempts do
 		local state: { done: boolean, value: string?, problem: string? } = { done = false, value = nil, problem = nil }
@@ -388,7 +374,6 @@ function Promotion.boundedRead(read: (string) -> string?, path: string, host: Re
 		0
 	)
 end
-
 function Promotion.parallel(commands: { { string } }, run: ({ string }) -> Result): { Result }
 	local results: { Result } = {}
 	local finished = 0
@@ -406,11 +391,9 @@ function Promotion.parallel(commands: { { string } }, run: ({ string }) -> Resul
 	end
 	return results
 end
-
 local function commitName(value: string): boolean
 	return #value == 40 and value:match("^[0-9a-f]+$") ~= nil
 end
-
 function Promotion.staleCheckouts(
 	listing: string,
 	prefix: string,
@@ -441,7 +424,6 @@ function Promotion.staleCheckouts(
 	table.remove(found, 1)
 	return found
 end
-
 function Promotion.pruneCheckouts(host: CheckoutHost, prefix: string, keep: string): { string }
 	local removed: { string } = {}
 	if not commitName(keep) then
@@ -457,7 +439,6 @@ function Promotion.pruneCheckouts(host: CheckoutHost, prefix: string, keep: stri
 	end
 	return removed
 end
-
 function Promotion.sourceEntries(output: string, count: number, nul: boolean?): { SourceEntry }?
 	local entries: { SourceEntry } = {}
 	local delimiter = if nul then "\0" else "\n"
@@ -490,7 +471,6 @@ function Promotion.sourceEntries(output: string, count: number, nul: boolean?): 
 	end
 	return if position == #output + 1 then entries else nil
 end
-
 function Promotion.resolveLfs(bytes: string, readObject: (oid: string) -> string?, sha256: (string) -> string): string
 	local prefix = "version https://git-lfs.github.com/spec/"
 	if bytes:sub(1, #prefix) ~= prefix then
@@ -504,5 +484,4 @@ function Promotion.resolveLfs(bytes: string, readObject: (oid: string) -> string
 	assert(#object == tonumber(size) and sha256(object) == oid, "source LFS object does not match its pointer: " .. oid)
 	return object
 end
-
 return Promotion

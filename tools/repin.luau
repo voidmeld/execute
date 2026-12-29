@@ -1,10 +1,8 @@
 --!strict
-
 local Command = require("./lib/command-result")
 local Repin = require("./lib/repin")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local usage =
 	"usage: lute run <execute>/tools/repin.luau [--latest] [--exclude=<path>]... [<name>=<release tag or full commit>]..."
 local explicit: { [string]: string } = {}
@@ -27,7 +25,6 @@ end
 assert(fs.exists("pkg.luau"), "repin: run from the root that holds pkg.luau")
 local manifest = fs.readFileToString("pkg.luau")
 local pins = Repin.pins(manifest)
-
 local scratch = ".lute/tmp/repin-" .. tostring(process.pid())
 local commits: { [string]: string } = {}
 local function fetch(source: string, ref: string): string?
@@ -45,7 +42,6 @@ local function fetch(source: string, ref: string): string?
 	fs.removeDirectory(scratch, { recursive = true })
 	return found
 end
-
 local requested = explicit
 if latest then
 	local listings: { [string]: string } = {}
@@ -96,12 +92,10 @@ for _, change in changes do
 	if change.to:match("^v") and not commits[source .. " " .. ref] then
 		fetch(source, ref)
 	end
-	table.insert(moves, {
-		name = change.name,
-		from = change.from,
-		to = change.to,
-		commit = commits[source .. " " .. ref],
-	})
+	table.insert(
+		moves,
+		{ name = change.name, from = change.from, to = change.to, commit = commits[source .. " " .. ref] }
+	)
 end
 local listed = process.run({ "git", "ls-files", "--cached", "--others", "--exclude-standard" })
 assert(Command.passed(listed), "repin: run inside a Git checkout\n" .. listed.stderr)

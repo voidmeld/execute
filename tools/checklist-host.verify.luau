@@ -1,11 +1,9 @@
 --!strict
-
 local Host = require("./lib/checklist-host")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 return spec(function(it, expect)
 	local lute = tostring(process.execPath())
 	local tools = tostring(process.cwd()) .. "/tools/"
@@ -27,7 +25,6 @@ return spec(function(it, expect)
 			return true
 		end)
 	end
-
 	it("checks an index and its optional pillar directory against a split ledger from any root", function()
 		fixture(function(root, write, run)
 			write("ACCEPTANCE.md", "# Ledger\n\n- [Move](acceptance/move.md)\n- [Fight](acceptance/fight.md)\n")
@@ -63,7 +60,6 @@ return spec(function(it, expect)
 			local passed = run(command, "ACCEPTANCE.md", "FEATURES.md", "features/")
 			expect(passed.ok):toBe(true)
 			expect(passed.stdout):toBe("feature map: 2 features, without scenario 1, findings 0\n")
-
 			write("ACCEPTANCE.md", "# Ledger\n\n- [Move](acceptance/move.md)\n- [Gone](acceptance/gone.md)\n")
 			local unresolved = run(command, "ACCEPTANCE.md", "FEATURES.md", "features/")
 			expect(unresolved.ok):toBe(false)
@@ -76,7 +72,6 @@ return spec(function(it, expect)
 			expect(run(command, "ACCEPTANCE.md").ok):toBe(false)
 		end)
 	end)
-
 	it("matches an adopter's own headers and identifiers from flags", function()
 		fixture(function(_, write, run)
 			write("docs/checklist.md", "| ID | Need | Status |\n| --- | --- | --- |\n| C1-CO-01 | Classes | pass |\n")
@@ -107,7 +102,6 @@ return spec(function(it, expect)
 			)
 		end)
 	end)
-
 	it("burns down a split ledger per file and names a broken link with the rerun command", function()
 		fixture(function(_, write, run)
 			local command = tools .. "checklist-burndown.luau"
@@ -141,7 +135,6 @@ return spec(function(it, expect)
 			expect(gone.stdout):toBe("ACCEPTANCE.md:4: links to acceptance/gone.md, which does not resolve\n" .. rerun)
 		end)
 	end)
-
 	it("pins a ledger to the working tree's registered checks and only lowers the baseline", function()
 		fixture(function(root, write)
 			assert(process.run({ "git", "init", "-q", root }).ok)

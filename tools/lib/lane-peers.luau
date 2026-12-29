@@ -7,7 +7,6 @@ local Scoped = require("../../extensions/luau/scoped-checks")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
-
 local Slots = require("./ops-slots")
 local Peers = {}
 export type Policy = {
@@ -18,7 +17,6 @@ export type Policy = {
 	checkoutArgument: string?,
 	workers: { string }?,
 }
-
 type Peer = { pid: number, command: string }
 export type Result = Runner.Result
 type Inspect = (pid: number) -> (string?, string?)
@@ -27,9 +25,7 @@ export type Source = {
 	processes: () -> { Peer },
 	pause: (number) -> (() -> ())?,
 }
-
 type Inventory = Source & { helpers: () -> { [string]: boolean } }
-
 function Peers.source(
 	policy: Policy,
 	worktrees: string,
@@ -146,7 +142,6 @@ function Peers.source(
 		end,
 	}
 end
-
 function Peers.real(policy: Policy, worktrees: string): Inventory
 	local function ps(args: { string }): process.ProcessResult
 		return process.run(args, { timeout = 60 })
@@ -175,7 +170,6 @@ function Peers.real(policy: Policy, worktrees: string): Inventory
 		return Command.passed(ps({ "kill", "-" .. signal, tostring(pid) }))
 	end, physical)
 end
-
 local function start<T>(run: () -> T): (number) -> { value: T }?
 	local result: { value: T }? = nil
 	local problem: string? = nil
@@ -196,7 +190,6 @@ local function start<T>(run: () -> T): (number) -> { value: T }?
 		return result
 	end
 end
-
 export type Release = { token: string, tip: string, log: string }
 export type Detached = {
 	state: string,
@@ -212,7 +205,6 @@ export type Commands = {
 	waitForPoll: () -> (),
 	detached: Detached?,
 }
-
 function Peers.withPaused<T>(source: Source, run: () -> T): T
 	local resumes: { () -> () } = {}
 	local errors: { string } = {}
@@ -261,7 +253,6 @@ function Peers.withPaused<T>(source: Source, run: () -> T): T
 end
 
 Peers.SHIP_WINDOW = "EXECUTE_CHECK_WINDOW"
-
 function Peers.shipGuard<T>(directory: string, run: () -> T, acquireSeconds: number?): T
 	local function await(marker: string)
 		local deadline = os.clock() + (if marker == "paused" then acquireSeconds or 300 else 300)
@@ -279,7 +270,6 @@ function Peers.shipGuard<T>(directory: string, run: () -> T, acquireSeconds: num
 	assert(ok, tostring(result))
 	return result
 end
-
 function Peers.monitorShip<T>(source: Source, log: string, run: (string) -> T): T
 	local directory = log .. "." .. Files.unique()
 	fs.createDirectory(directory)
@@ -313,5 +303,4 @@ function Peers.monitorShip<T>(source: Source, log: string, run: (string) -> T): 
 	end
 	return result
 end
-
 return Peers

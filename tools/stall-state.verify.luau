@@ -22,7 +22,6 @@ local CENSUS = table.concat({
 	"unreadable row",
 }, "\n")
 local ORPHANS: Stall.OrphanPolicy = { names = { "helper-daemon" }, uid = 501, minAgeSeconds = 3600 }
-
 return spec(function(it, expect, describe)
 	describe("stalled process evidence", function()
 		it("finds the FIFO and pipe descriptors that could block the process", function()
@@ -31,12 +30,10 @@ return spec(function(it, expect, describe)
 			expect(string.find(rows[1], "FIFO", 1, true) ~= nil):toBe(true)
 			expect(string.find(rows[2], "PIPE", 1, true) ~= nil):toBe(true)
 		end)
-
 		it("summarises open descriptors and channels on one line", function()
 			expect(Stall.summary(LSOF)):toBe("open_fds=5 channels=2 [7u:FIFO,9r:PIPE]")
 			expect(Stall.summary("")):toBe("open_fds=0 channels=0 []")
 		end)
-
 		it("records the descriptor list and the process state for a stalled process", function()
 			local asked: { string } = {}
 			local records = Stall.records(88477, function(argv: { string }): string?
@@ -52,7 +49,6 @@ return spec(function(it, expect, describe)
 			expect(asked[1]):toBe(Stall.LSOF .. " -nP -p 88477")
 			expect(string.find(asked[2], "-p 88477", 1, true) ~= nil):toBe(true)
 		end)
-
 		it("still records a state file when the inspection tools produce nothing", function()
 			local records = Stall.records(1, function(): string?
 				return nil
@@ -60,7 +56,6 @@ return spec(function(it, expect, describe)
 			expect(records[1].bytes):toBe("")
 			expect(records[2].bytes):toBe("open_fds=0 channels=0 []\n")
 		end)
-
 		it("detects dead, capped and quiet workers and reaps them through an injected cleanup callback", function()
 			local workers: { Stall.Worker } = {
 				{ id = "healthy", pid = 10, startedAt = 900, lastProgressAt = 980 },
@@ -83,7 +78,6 @@ return spec(function(it, expect, describe)
 			local badPolicy: Stall.WatchPolicy = { quietSeconds = -1 }
 			expect(pcall(Stall.detect, workers, 1000, badPolicy, nil)):toBe(false)
 		end)
-
 		it("finds only old, childless, same-user daemons that launchd adopted under an exact name", function()
 			expect(Stall.elapsed("04:05")):toBe(245)
 			expect(Stall.elapsed("01:00:00")):toBe(3600)
@@ -99,7 +93,6 @@ return spec(function(it, expect, describe)
 			local unnamed: Stall.OrphanPolicy = { names = {}, uid = 501, minAgeSeconds = 0 }
 			expect(pcall(Stall.orphans, processes, unnamed)):toBe(false)
 		end)
-
 		it("rechecks each orphan before the signal and keeps one whose process ID changed hands", function()
 			local function reap(second: string?, accepted: boolean): (Stall.OrphanResult?, { string })
 				local reads = 0

@@ -2,16 +2,8 @@
 local fs = require("@std/fs")
 local json = require("@std/json")
 local Files = require("./ops-files")
-
 type Snapshot = { [string]: string }
-
-export type Block = {
-	timeout: number?,
-	release: string,
-	identity: (number) -> string?,
-	now: () -> number,
-}
-
+export type Block = { timeout: number?, release: string, identity: (number) -> string?, now: () -> number }
 local function snapshot(root: string, block: Block?): Snapshot
 	local current: Snapshot = {}
 	local function observe(path: string)
@@ -60,7 +52,6 @@ local function snapshot(root: string, block: Block?): Snapshot
 	observe("land-queue/results")
 	return current
 end
-
 return function(root: string, pause: (number) -> (), emit: (string) -> (), block: Block?)
 	fs.createDirectory(root, { makeParents = true })
 	local cursor = root .. "/wait-snapshot.json"

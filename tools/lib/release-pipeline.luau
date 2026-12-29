@@ -7,7 +7,6 @@ local Journal = require("./release-journal")
 local PlaceJobs = require("../../extensions/roblox/place-jobs")
 local Promotion = require("./promotion")
 local ReleaseCandidate = require("./release-candidate")
-
 export type Phase = "frozen" | "held" | "published"
 export type Record = {
 	contract: string,
@@ -44,17 +43,13 @@ export type Pipeline = {
 export type Change = { path: string, kind: "added" | "changed" | "removed" }
 export type Extended = { start: () -> CheckoutCheck.Run, last: string }
 export type Git = (arguments: { string }) -> Command.Ended & { read stdout: string, read stderr: string }
-
 local Pipeline = {}
-
 local function hold(name: string, reason: string, detail: string?): Step
 	return { passed = false, name = name, reason = reason, detail = detail }
 end
-
 local function pass(name: string, reason: string, detail: string?): Step
 	return { passed = true, name = name, reason = reason, detail = detail }
 end
-
 function Pipeline.line(label: string, channel: string, step: Step): string
 	return ("%s: %s %s %s %s%s"):format(
 		label,
@@ -65,7 +60,6 @@ function Pipeline.line(label: string, channel: string, step: Step): string
 		if step.detail then " " .. step.detail else ""
 	)
 end
-
 local function texts(value: json.Value): { [string]: string }?
 	local object = json.asObject(value)
 	if object == nil then
@@ -82,7 +76,6 @@ local function texts(value: json.Value): { [string]: string }?
 	end
 	return result
 end
-
 local function object(values: { [string]: string }): json.Object
 	local copy: { [string]: json.Value } = {}
 	for key, value in values do
@@ -90,7 +83,6 @@ local function object(values: { [string]: string }): json.Object
 	end
 	return json.object(copy)
 end
-
 local function count(values: { [string]: string }): number
 	local total = 0
 	for _ in values do
@@ -98,7 +90,6 @@ local function count(values: { [string]: string }): number
 	end
 	return total
 end
-
 function Pipeline.encode(record: Record): string
 	return json.serialize({
 		contract = record.contract,
@@ -112,7 +103,6 @@ function Pipeline.encode(record: Record): string
 		files = object(record.files),
 	})
 end
-
 function Pipeline.decode(bytes: string?, contract: string, channel: string): Record?
 	if bytes == nil then
 		return nil
@@ -165,18 +155,15 @@ function Pipeline.decode(bytes: string?, contract: string, channel: string): Rec
 		files = files,
 	}
 end
-
 function Pipeline.candidate(record: Record): ReleaseCandidate.Candidate
 	return { commit = record.commit, files = record.files }
 end
-
 local function same(left: Record, right: Record): boolean
 	local before, after = table.clone(left), table.clone(right)
 	before.phase, after.phase = "frozen", "frozen"
 	before.versions, after.versions = {}, {}
 	return Journal.sameDocument(Pipeline.encode(before), Pipeline.encode(after))
 end
-
 local function extends(later: Record, earlier: Record): boolean
 	for target, version in earlier.versions do
 		if later.versions[target] ~= version then
@@ -185,7 +172,6 @@ local function extends(later: Record, earlier: Record): boolean
 	end
 	return earlier.phase ~= "published" or later.phase == "published"
 end
-
 function Pipeline.resume(pipeline: Pipeline, channel: string, commit: string): (Record?, string?)
 	local bytes = pipeline.store.read(pipeline.paths.active(channel))
 	local active = Pipeline.decode(bytes, pipeline.contract, channel)
@@ -210,18 +196,15 @@ function Pipeline.resume(pipeline: Pipeline, channel: string, commit: string): (
 	end
 	return retained, nil
 end
-
 function Pipeline.save(pipeline: Pipeline, record: Record): string?
 	local bytes = Pipeline.encode(record)
 	return Journal.write(pipeline.store, pipeline.paths.retained(record.channel, record.commit), bytes)
 		or Journal.write(pipeline.store, pipeline.paths.active(record.channel), bytes)
 end
-
 function Pipeline.published(pipeline: Pipeline, channel: string, commit: string): boolean
 	local record = Pipeline.decode(pipeline.store.read(pipeline.paths.active(channel)), pipeline.contract, channel)
 	return record ~= nil and record.commit == commit and record.phase == "published" and pipeline.banked(record) == nil
 end
-
 local function position(pipeline: Pipeline, channel: string): number?
 	for index, candidate in pipeline.channels do
 		if candidate.name == channel then
@@ -230,7 +213,6 @@ local function position(pipeline: Pipeline, channel: string): number?
 	end
 	return nil
 end
-
 local function start(pipeline: Pipeline, index: number, commit: string): (Record?, Step?)
 	local channel = pipeline.channels[index]
 	local frozen: Frozen? = nil
@@ -266,7 +248,6 @@ local function start(pipeline: Pipeline, index: number, commit: string): (Record
 	},
 		nil
 end
-
 local function upload(pipeline: Pipeline, record: Record): Step
 	local refusal: Step? = nil
 	local saving, pending = false, false
@@ -313,7 +294,6 @@ local function upload(pipeline: Pipeline, record: Record): Step
 	end
 	return refusal or pass("upload", "uploaded", ("%d targets"):format(#record.targets))
 end
-
 local function release(pipeline: Pipeline, index: number, commit: string, report: (Step) -> boolean): boolean
 	local channel = pipeline.channels[index]
 	local resumed, refused = Pipeline.resume(pipeline, channel.name, commit)
@@ -370,7 +350,6 @@ local function release(pipeline: Pipeline, index: number, commit: string, report
 	end
 	return true
 end
-
 function Pipeline.run(pipeline: Pipeline, channel: string, commit: string, reason: string): Promotion.Outcome
 	local lines: { string } = {}
 	local function report(step: Step): boolean
@@ -398,7 +377,6 @@ function Pipeline.run(pipeline: Pipeline, channel: string, commit: string, reaso
 		return { ok = release(pipeline, index, commit, report), lines = lines }
 	end)
 end
-
 function Pipeline.diff(before: { [string]: string }, after: { [string]: string }): { Change }
 	local changes: { Change } = {}
 	local function add(path: string, kind: "added" | "changed" | "removed")
@@ -421,7 +399,6 @@ function Pipeline.diff(before: { [string]: string }, after: { [string]: string }
 	end)
 	return changes
 end
-
 function Pipeline.preview(pipeline: Pipeline, channel: string, commit: string, files: { [string]: string }?): { string }
 	local lines: { string } = {}
 	local function add(step: Step)
@@ -457,7 +434,6 @@ function Pipeline.preview(pipeline: Pipeline, channel: string, commit: string, f
 	end
 	return lines
 end
-
 function Pipeline.sequence(sequence: Promotion.Sequence, extended: Extended?): Promotion.Outcome
 	if extended == nil then
 		return Promotion.sequence(sequence)
@@ -491,7 +467,6 @@ function Pipeline.sequence(sequence: Promotion.Sequence, extended: Extended?): P
 	end
 	return outcome
 end
-
 function Pipeline.checkout(git: Git, exists: (path: string) -> boolean, root: string, commit: string): string?
 	assert(root:sub(1, 1) == "/" and Fields.commit(commit), "expected an absolute checkout path and a full commit ID")
 	local function at(...: string): string?
@@ -515,11 +490,9 @@ function Pipeline.checkout(git: Git, exists: (path: string) -> boolean, root: st
 	end
 	return if at("rev-parse", "HEAD") == commit then nil else "release_checkout_changed"
 end
-
 function Pipeline.fingerprint(git: Git, root: string, digest: (string) -> string): string?
 	local head = git({ "-C", root, "rev-parse", "HEAD" })
 	local status = git({ "-C", root, "status", "--porcelain", "--untracked-files=no" })
 	return if Command.passed(head) and Command.passed(status) then digest(head.stdout .. status.stdout) else nil
 end
-
 return table.freeze(Pipeline)

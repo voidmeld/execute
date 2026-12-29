@@ -5,9 +5,7 @@ local spec = require("./spec")
 local Antigravity = require("./lib/antigravity-harness")
 local CliHarnesses = require("./lib/cli-harnesses")
 local Queue = require("./lib/lane-operations")
-
 local MODELS = { heavy = "deep", medium = "mid", light = "quick" }
-
 return spec(function(it, expect, describe, inDirectory)
 	describe("cli harnesses", function()
 		it("runs codex in the lane's worktree and writes the last message beside the report", function()
@@ -35,7 +33,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"model_reasoning_effort=high"
 			)
 		end)
-
 		inDirectory(
 			"identifies missing and incomplete Codex reports at exit while preserving the evidence",
 			"codex-reports",
@@ -111,7 +108,6 @@ return spec(function(it, expect, describe, inDirectory)
 				end
 			end
 		)
-
 		it("runs claude headless with the report on stdout under its own engine name", function()
 			local harness = CliHarnesses.claude({ models = MODELS })
 			expect(harness.engine):toBe("claude-cli")
@@ -130,7 +126,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"/trees/a",
 			})
 		end)
-
 		it("runs the Antigravity CLI with the brief as its print prompt under a chosen engine name", function()
 			local harness = CliHarnesses.antigravity({ engine = "antigravity-claude", models = MODELS })
 			expect(harness.engine):toBe("antigravity-claude")
@@ -162,7 +157,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(harness.exhaustedUntil("error: RESOURCE_EXHAUSTED for model\n", 1000)):toBe(4600)
 			expect(harness.exhaustedUntil("error: unknown flag\n", 1000)):toBeNil()
 		end)
-
 		it("fits every built-in harness in one ordered secondaries list", function()
 			local secondaries: { Queue.Harness } = {
 				CliHarnesses.codex({ models = MODELS }),
@@ -180,7 +174,6 @@ return spec(function(it, expect, describe, inDirectory)
 				"/tools/antigravity-helper.luau"
 			)
 		end)
-
 		it("reads a usage limit as exhaustion and ignores ordinary failures", function()
 			local harness = CliHarnesses.claude({ models = MODELS, retrySeconds = 120 })
 			expect(harness.exhaustedUntil("Claude usage limit reached.\n", 1000)):toBe(1120)

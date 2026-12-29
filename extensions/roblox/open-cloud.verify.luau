@@ -1,96 +1,24 @@
 --!strict
-
 local json = require("@std/json")
 local OpenCloud = require("./open-cloud")
 local spec = require("../../tools/spec")
-
 local OPERATOR = "4401"
 local GROUP = "7702"
 local PRIVATE = "1001"
 local PUBLIC = "1002"
 local PLACE = "3003"
 local NOW = 1780000000
-
 local policy: OpenCloud.Policy = {
 	operatorUserId = OPERATOR,
 	groupId = GROUP,
 	universes = { [PRIVATE] = "private", [PUBLIC] = "public" },
 	contracts = { refusal = "example.refusal.v1", response = "example.response.v1" },
 }
-
-local function placeKey(universes: { string }): { [string]: unknown }
-	return {
-		name = "fixture",
-		authorizedUserId = tonumber(OPERATOR),
-		enabled = true,
-		expired = false,
-		scopes = { { name = "universe-places", operations = { "write" }, universeIds = universes } },
-	}
-end
-
-local function encode(value: unknown): string
-	if type(value) == "table" then
-		local parts: { string } = {}
-		local items: { [number]: unknown } = {}
-		for key, item in value do
-			if type(key) == "number" then
-				items[key] = item
-			else
-				table.insert(parts, json.serialize(tostring(key)) .. ":" .. encode(item))
-			end
-		end
-		if #items > 0 then
-			for index = 1, #items do
-				table.insert(parts, encode(items[index]))
-			end
-			return "[" .. table.concat(parts, ",") .. "]"
-		end
-		table.sort(parts)
-		return "{" .. table.concat(parts, ",") .. "}"
-	elseif type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
-		return json.serialize(value)
-	end
-	return "null"
-end
-
-local function respond(value: { [string]: unknown }): OpenCloud.Response
-	return { ok = true, status = 200, headers = {}, body = encode(value) }
-end
-
-local function refusal(status: number, body: string): OpenCloud.Response
-	return { ok = false, status = status, body = body, headers = {} }
-end
-
-type Record = { sent: number, sleeps: { number } }
-
-local function cloud(
-	universe: string,
-	visibility: string,
-	uploads: { OpenCloud.Response },
-	key: { [string]: unknown }?
-): (OpenCloud.Deps, Record)
-	local record: Record = { sent = 0, sleeps = {} }
-	return {
-		apiKey = "fixture",
-		now = function(): number
-			return NOW
-		end,
-		request = function(url: string): OpenCloud.Response
-			if string.find(url, "introspect", 1, true) then
-				return respond(key or placeKey({ universe }))
-			elseif string.find(url, "/versions?", 1, true) then
-				record.sent += 1
-				return assert(table.remove(uploads, 1), "no scripted upload response")
-			end
-			return respond({ path = "universes/" .. universe, group = "groups/" .. GROUP, visibility = visibility })
-		end,
-		sleep = function(seconds: number)
-			table.insert(record.sleeps, seconds)
-		end,
-	},
-		record
-end
-
+local Fixtures = require("../../tools/test-fixtures")
+local placeKey = Fixtures.placeKey
+local respond = Fixtures.respond
+local refusal = Fixtures.refusal
+local cloud = Fixtures.cloudMock
 local function failure(value: unknown): { [string]: unknown }
 	assert(type(value) == "table", "expected a structured failure")
 	local row: { [string]: unknown } = {}
@@ -101,13 +29,10 @@ local function failure(value: unknown): { [string]: unknown }
 	end
 	return row
 end
-
 local NONCE = string.rep("a", 32)
-
 local function assetKey(scopes: { { [string]: unknown } }): { [string]: unknown }
 	return { name = "fixture", authorizedUserId = tonumber(OPERATOR), enabled = true, expired = false, scopes = scopes }
 end
-
 local function requirement(operation: string): { [string]: unknown }
 	return {
 		operation = operation,
@@ -118,7 +43,6 @@ local function requirement(operation: string): { [string]: unknown }
 		nowEpoch = NOW,
 	}
 end
-
 return spec(function(it, expect, describe)
 	describe("place publication", function()
 		it("returns the published version, the destination it checked and the response without pausing", function()
@@ -136,7 +60,6 @@ return spec(function(it, expect, describe)
 			expect(record.sent):toBe(1)
 			expect(#record.sleeps):toBe(0)
 		end)
-
 		it("retries a rate-limited or failing upload with pauses and returns the version that lands", function()
 			local deps, record = cloud(PRIVATE, "PRIVATE", {
 				refusal(429, "slow down"),
@@ -147,13 +70,12 @@ return spec(function(it, expect, describe)
 			expect(record.sent):toBe(3)
 			expect(record.sleeps):toEqual({ 5, 15 })
 		end)
-
 		it("stops after three attempts and reports the last status, attempts, body and checked destination", function()
-			local deps, record = cloud(PRIVATE, "PRIVATE", {
-				refusal(429, "slow down"),
-				refusal(429, "slow down"),
-				refusal(429, "slow down"),
-			})
+			local deps, record = cloud(
+				PRIVATE,
+				"PRIVATE",
+				{ refusal(429, "slow down"), refusal(429, "slow down"), refusal(429, "slow down") }
+			)
 			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
 			expect(ok):toBe(false)
 			local row = failure(raised)
@@ -165,7 +87,6 @@ return spec(function(it, expect, describe)
 			expect(failure(row.openCloudPreflight).visibility):toBe("PRIVATE")
 			expect(record.sleeps):toEqual({ 5, 15 })
 		end)
-
 		it("does not retry a refusal that repeating cannot fix", function()
 			local deps, record = cloud(PRIVATE, "PRIVATE", { refusal(413, "Request entity too large") })
 			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
@@ -174,7 +95,6 @@ return spec(function(it, expect, describe)
 			expect(record.sent):toBe(1)
 			expect(#record.sleeps):toBe(0)
 		end)
-
 		it("keeps the status and body of a response without a whole positive version", function()
 			for _, response in
 				{
@@ -192,7 +112,6 @@ return spec(function(it, expect, describe)
 				expect(type(row.message) == "string" and row.message ~= ""):toBe(true)
 			end
 		end)
-
 		it("refuses before any upload when the key or destination fails its preflight", function()
 			local cases: { { universe: string, visibility: string, key: { [string]: unknown }?, reason: string } } = {
 				{ universe = "9999", visibility = "PRIVATE", reason = "preflight_invalid" },
@@ -217,7 +136,6 @@ return spec(function(it, expect, describe)
 			end
 		end)
 	end)
-
 	describe("key and destination preflight", function()
 		it("admits a public destination only where the policy allows public visibility", function()
 			local function universe(id: string, visibility: string): { [string]: unknown }
@@ -231,7 +149,6 @@ return spec(function(it, expect, describe)
 			local owned = universe(PRIVATE, "PRIVATE")
 			owned.user = "users/" .. OPERATOR
 			expect(OpenCloud.destinationVisibility(owned, policy, PRIVATE)):toBeNil()
-
 			local userPolicy: OpenCloud.Policy = {
 				operatorUserId = OPERATOR,
 				userId = OPERATOR,
@@ -254,7 +171,6 @@ return spec(function(it, expect, describe)
 			expect(OpenCloud.destinationVisibility(userOwned, ambiguous, PRIVATE)):toBeNil()
 			expect(OpenCloud.destinationVisibility(universe(PRIVATE, "PRIVATE"), ambiguous, PRIVATE)):toBeNil()
 		end)
-
 		it("retries a transient place readback and stops at a settled refusal", function()
 			local function check(statuses: { number }, wantOk: boolean, waits: { number }, reason: string?)
 				local calls = 0
@@ -292,7 +208,6 @@ return spec(function(it, expect, describe)
 			check({ 0, 0, 0 }, false, { 2, 5 }, "request timed out")
 			check({ 403 }, false, {}, "place readback HTTP 403")
 		end)
-
 		it("requires exactly the write place scope for the target universe from an active operator key", function()
 			local key = placeKey({ PRIVATE })
 			expect(OpenCloud.placeScope(key, policy, PRIVATE, NOW)):toBe(true)
@@ -310,7 +225,6 @@ return spec(function(it, expect, describe)
 			expired.expirationTimeUtc = "2026-05-30T00:00:00.5Z"
 			expect(OpenCloud.placeScope(expired, policy, PRIVATE, NOW)):toBe(true)
 		end)
-
 		it("reads key expiry times to the millisecond and rejects impossible dates", function()
 			expect(OpenCloud.expirationMillis("1970-01-02T00:00:00.25Z")):toBe(86400250)
 			expect(OpenCloud.expirationMillis("2024-02-29T00:00:00Z")):toBe(1709164800000)
@@ -318,7 +232,6 @@ return spec(function(it, expect, describe)
 			expect(OpenCloud.expirationMillis("2024-01-01 00:00:00")):toBeNil()
 		end)
 	end)
-
 	describe("data store entries", function()
 		it("reads an entry's value, decoding a JSON string value, from an escaped entry URL", function()
 			local urls: { string } = {}
@@ -333,7 +246,6 @@ return spec(function(it, expect, describe)
 				OpenCloud.API_BASE .. "/cloud/v2/universes/1001/data-stores/health%2Fv1/entries/verdict%201"
 			)
 		end)
-
 		it("names a missing, unauthorized, failed or malformed read instead of returning a value", function()
 			local cases: { { response: OpenCloud.Response, problem: string } } = {
 				{ response = refusal(404, "{}"), problem = "missing" },
@@ -353,7 +265,6 @@ return spec(function(it, expect, describe)
 			end, PRIVATE, "store", "entry")
 			expect(failed):toBe("request_failed")
 		end)
-
 		it("lists every entry under a prefix, page by page, or says why it cannot", function()
 			local urls: { string } = {}
 			local pages: { { [string]: unknown } } = {
@@ -372,7 +283,6 @@ return spec(function(it, expect, describe)
 				.. "/cloud/v2/universes/1001/data-stores/health/scopes/global/entries?maxPageSize=256"
 				.. "&filter=id.startsWith%28%22run%2F%22%29"
 			expect(urls):toEqual({ base, base .. "&pageToken=a%20b", base .. "&pageToken=c" })
-
 			table.clear(urls)
 			local crowd: { unknown } = {}
 			for index = 1, 10001 do
@@ -393,7 +303,6 @@ return spec(function(it, expect, describe)
 				return respond({ dataStoreEntries = { { path = "x" } } })
 			end, PRIVATE, "health", "")
 			expect(odd):toBe("malformed")
-
 			local calls = 0
 			local partial, late = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
 				calls += 1
@@ -406,7 +315,6 @@ return spec(function(it, expect, describe)
 			end, PRIVATE, "health", "")
 			expect(missing):toBe("missing")
 		end)
-
 		it("writes a whole entry in its scope and reports a write that did not finish", function()
 			local sent: { { url: string, method: string?, body: string? } } = {}
 			local function request(url: string, metadata: OpenCloud.Metadata): OpenCloud.Response
@@ -431,7 +339,6 @@ return spec(function(it, expect, describe)
 			end, PRIVATE, "inbox", "a", content)):toBe("request_failed")
 		end)
 	end)
-
 	describe("the live version of a place", function()
 		local function read(rows: { unknown }, following: string?): (number?, string?)
 			return OpenCloud.liveVersion("fixture", function(url): OpenCloud.Response
@@ -441,7 +348,6 @@ return spec(function(it, expect, describe)
 				return respond({ assetVersions = rows, nextPageToken = following })
 			end, "7")
 		end
-
 		it("is the newest published version, and refuses a list that it cannot trust", function()
 			local function version(number: number, published: boolean?): unknown
 				return {
@@ -467,10 +373,8 @@ return spec(function(it, expect, describe)
 			)):toBe("unauthorized:asset:read")
 		end)
 	end)
-
 	describe("asset credential scope", function()
 		local operators = { [assert(tonumber(OPERATOR))] = "operator" }
-
 		it("binds an upload key to the required group and names its operator", function()
 			local key = assetKey({ { name = "asset", operations = { "read", "write" }, groupIds = { GROUP } } })
 			local receipt, reason = OpenCloud.assetScope(key, requirement("upload_asset"), operators)
@@ -481,7 +385,6 @@ return spec(function(it, expect, describe)
 			expect(receipt.assetOperations):toEqual({ "read", "write" })
 			expect(receipt.permissionOperations):toBeNil()
 		end)
-
 		it("requires read access and a write-only permission scope to grant universe use", function()
 			local grant = requirement("grant_asset_universe_use")
 			local writeOnly = assetKey({ { name = "asset", operations = { "write" }, groupIds = { GROUP } } })
@@ -497,7 +400,6 @@ return spec(function(it, expect, describe)
 			assert(receipt ~= nil)
 			expect(receipt.permissionOperations):toEqual({ "write" })
 		end)
-
 		it("refuses keys that could create user-owned assets or reach beyond the required group", function()
 			local cases: { { scope: { [string]: unknown }, reason: string } } = {
 				{ scope = { name = "asset", operations = { "write" } }, reason = "creator_target_absent" },
@@ -522,7 +424,6 @@ return spec(function(it, expect, describe)
 				expect(reason):toBe(case.reason)
 			end
 		end)
-
 		it("refuses malformed requirements, unsupported operations and inactive keys before reading scopes", function()
 			local key = assetKey({ { name = "asset", operations = { "write" }, groupIds = { GROUP } } })
 			local short = requirement("upload_asset")
@@ -539,7 +440,6 @@ return spec(function(it, expect, describe)
 			dated.expirationTimeUtc = "2030-01-01T00:00:00Z"
 			expect(select(2, OpenCloud.assetScope(dated, undated, operators))):toBe("key_expiration_unverifiable")
 		end)
-
 		it("introspects the key over the injected request and reports an undecodable answer", function()
 			local receipt, reason = OpenCloud.introspectAssetScope("fixture", function(): OpenCloud.Response
 				return refusal(401, "unauthorized")

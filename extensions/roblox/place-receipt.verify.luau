@@ -2,7 +2,6 @@
 local Receipt = require("./place-receipt")
 local spec = require("../../tools/spec")
 local json = require("@std/json")
-
 return spec(function(it, expect)
 	local contract: Receipt.Contract = {
 		name = "place.v1",

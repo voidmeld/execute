@@ -1,7 +1,6 @@
 --!strict
 local Command = require("./command-result")
 local Setup = require("../../extensions/luau/worker-setup")
-
 export type Options = { path: string?, branch: string?, base: string, check: boolean }
 export type Workspace = {
 	repo: string,
@@ -11,12 +10,10 @@ export type Workspace = {
 	command: (options: Options) -> { string },
 }
 export type Host = { setup: Setup.Host, log: (string) -> () }
-
 local USAGE = "[<worktree-path> [--branch=<name>]] [--base=<ref>] [--check]"
 local Bootstrap = {}
 
 Bootstrap.USAGE = USAGE
-
 function Bootstrap.parse(arguments: { string }, base: string): (Options?, string?)
 	local options: Options = { base = base, check = false }
 	for _, argument in arguments do
@@ -38,11 +35,9 @@ function Bootstrap.parse(arguments: { string }, base: string): (Options?, string
 	end
 	return options, nil
 end
-
 local function report(host: Host, outcome: Setup.StepOutcome)
 	host.log(("%s %s: %s"):format(outcome.status, outcome.name, outcome.detail))
 end
-
 local function named(options: Options, path: string, workspace: Workspace, host: Host): number
 	local target = if path:sub(1, 1) == "/" then path else workspace.repo .. "/" .. path
 	local leaf = target:match("([^/]+)/*$")
@@ -66,7 +61,6 @@ local function named(options: Options, path: string, workspace: Workspace, host:
 	end
 	return Command.code(prepared)
 end
-
 function Bootstrap.run(options: Options, workspace: Workspace, host: Host): number
 	if options.path ~= nil then
 		return named(options, options.path, workspace, host)
@@ -90,5 +84,4 @@ function Bootstrap.run(options: Options, workspace: Workspace, host: Host): numb
 	)
 	return if failures == 0 then 0 else 1
 end
-
 return table.freeze(Bootstrap)

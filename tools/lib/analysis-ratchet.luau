@@ -3,7 +3,6 @@ local Command = require("./command-result")
 local Lock = require("./land-lock")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 export type Result = Command.Ended & { read stdout: string, read stderr: string }
 export type Counts = { [string]: number }
 export type Growth = { file: string, delta: number }
@@ -21,15 +20,12 @@ export type BaselineOptions = {
 	remove: ((string) -> ())?,
 	withLock: ((string, () -> ()) -> ())?,
 }
-
 local MARKERS = table.freeze({ "TypeError:", "SyntaxError:" })
 local ATTEMPTS = 3
 local Ratchet = {}
-
 local function normalized(path: string): string
 	return (path:gsub("\\", "/"))
 end
-
 local function diagnostic(line: string): boolean
 	for _, marker in MARKERS do
 		if line:find(marker, 1, true) then
@@ -38,17 +34,14 @@ local function diagnostic(line: string): boolean
 	end
 	return false
 end
-
 local function relative(line: string, root: string?): string
 	local text = normalized(line)
 	return if root and root ~= "" then table.concat(text:split(normalized(root) .. "/")) else text
 end
-
 local function owner(line: string): string?
 	local file = line:match("^(.-)%(%d+,%d+%):")
 	return if file then file:match("^(.-) %[") or file else nil
 end
-
 function Ratchet.errors(output: string, scope: Scope?): Counts
 	local where: Scope = scope or {}
 	local selected: { [string]: boolean }? = nil
@@ -79,7 +72,6 @@ function Ratchet.errors(output: string, scope: Scope?): Counts
 	end
 	return counts
 end
-
 function Ratchet.total(counts: Counts): number
 	local total = 0
 	for _, count in counts do
@@ -87,7 +79,6 @@ function Ratchet.total(counts: Counts): number
 	end
 	return total
 end
-
 function Ratchet.growth(candidate: Counts, baseline: Counts): { Growth }
 	local rows: { Growth } = {}
 	for file, errors in candidate do
@@ -101,7 +92,6 @@ function Ratchet.growth(candidate: Counts, baseline: Counts): { Growth }
 	end)
 	return rows
 end
-
 function Ratchet.fresh(output: string, root: string, baseline: string, baselineRoot: string): { string }
 	local known: { [string]: boolean } = {}
 	for line in baseline:gmatch("[^\r\n]+") do
@@ -115,7 +105,6 @@ function Ratchet.fresh(output: string, root: string, baseline: string, baselineR
 	end
 	return lines
 end
-
 function Ratchet.analyze(run: () -> Result, log: (string) -> (), attempts: number?): Analysis
 	local limit = attempts or ATTEMPTS
 	assert(limit >= 1 and limit % 1 == 0, "expected a positive whole number of attempts")
@@ -132,11 +121,9 @@ function Ratchet.analyze(run: () -> Result, log: (string) -> (), attempts: numbe
 	end
 	return { finished = false, output = output }
 end
-
 local function limitOf(contents: string): number?
 	return tonumber(contents:match("^%s*(%d+)%s*$"))
 end
-
 function Ratchet.ceiling(count: number, contents: string, previous: string?): (boolean, string)
 	local limit = limitOf(contents)
 	if limit == nil then
@@ -152,12 +139,10 @@ function Ratchet.ceiling(count: number, contents: string, previous: string?): (b
 	end
 	return count <= limit, ("%d type or syntax errors, ceiling %d"):format(count, limit)
 end
-
 function Ratchet.needsBaseline(candidate: Counts, limit: number): boolean
 	assert(limit >= 0 and limit % 1 == 0, "expected a whole number error limit")
 	return limit > 0 and Ratchet.total(candidate) > 0
 end
-
 function Ratchet.withBaselineWorktree<T>(options: BaselineOptions, work: (worktree: string) -> T): T
 	local commit, git = options.commit, options.git or "git"
 	assert(commit ~= "" and commit:sub(1, 1) ~= "-" and not commit:find("%s"), "expected a baseline commit or ref")
@@ -206,5 +191,4 @@ function Ratchet.withBaselineWorktree<T>(options: BaselineOptions, work: (worktr
 	end
 	return assert(output).value
 end
-
 return table.freeze(Ratchet)

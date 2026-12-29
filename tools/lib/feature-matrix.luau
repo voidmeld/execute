@@ -1,6 +1,5 @@
 --!strict
 local Checklist = require("./checklist")
-
 export type Row = { path: string, line: number, cells: { [string]: string } }
 export type Column = { name: string, check: ((cell: string, row: Row) -> string?)? }
 export type Matrix = { columns: { Column }, title: string, ids: string, gap: ((row: Row) -> boolean)? }
@@ -11,13 +10,10 @@ export type Report = {
 	unmapped: { string },
 	findings: { Checklist.Finding },
 }
-
 local Features = {}
-
 function Features.link(cell: string): (string?, string?)
 	return cell:match("^%[([^%]]+)%]%(([^%)%s]+)%)$")
 end
-
 function Features.lowest(cell: string, order: { string }): (string?, string?)
 	local lowest: number? = nil
 	for part in cell:gmatch("[^/]+") do
@@ -30,7 +26,6 @@ function Features.lowest(cell: string, order: { string }): (string?, string?)
 	end
 	return if lowest then order[lowest] else nil, if lowest then nil else "names no grade"
 end
-
 local function matches(cells: { string }, matrix: Matrix): boolean
 	if #cells ~= #matrix.columns then
 		return false
@@ -42,7 +37,6 @@ local function matches(cells: { string }, matrix: Matrix): boolean
 	end
 	return true
 end
-
 function Features.audit(files: { Checklist.File }, ids: { string }, matrix: Matrix): Report
 	local report: Report = { rows = 0, gaps = 0, coverage = {}, unmapped = {}, findings = {} }
 	local function find(path: string, line: number, fact: string)
@@ -116,7 +110,6 @@ function Features.audit(files: { Checklist.File }, ids: { string }, matrix: Matr
 	end
 	return report
 end
-
 function Features.line(label: string, report: Report): string
 	return ("%s: %d features, unmapped rows %d, gaps %d, findings %d"):format(
 		label,
@@ -126,5 +119,4 @@ function Features.line(label: string, report: Report): string
 		#report.findings
 	)
 end
-
 return table.freeze(Features)

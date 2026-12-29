@@ -1,8 +1,6 @@
 --!strict
-
 local Checklist = require("./lib/checklist")
 local spec = require("./spec")
-
 return spec(function(it, expect, describe)
 	local text = table.concat({
 		"| ID | Requirement | Scenario | Status |",
@@ -29,7 +27,6 @@ return spec(function(it, expect, describe)
 		expect(Checklist.status("source-pass")):toBe("source-pass")
 		expect(Checklist.status("blocked")):toBe("other")
 	end)
-
 	local header = "| ID | Requirement | Measure | Scenario | Status |\n| --- | --- | --- | --- | --- |\n"
 	local proof = "pass: live=r17 frames=r17/checkpoints/ clips=r17/motion/"
 	local function row(id: string, scenario: string, status: string): string
@@ -97,7 +94,6 @@ return spec(function(it, expect, describe)
 			expect(pcall(Checklist.ledger, text)):toBe(false)
 		end
 	end)
-
 	it("reads a ledger split across linked files in link order and validates the whole set", function()
 		local files: { [string]: string } = {
 			["acceptance/move.md"] = "# Move\n\n"
@@ -178,7 +174,6 @@ return spec(function(it, expect, describe)
 			1
 		)
 	end)
-
 	it("maps features to acceptance rows by header name and reports each gap with its file and line", function()
 		local ledgers: { Checklist.File } = {
 			{ path = "acceptance/move.md", text = header .. row("P-01", "walk", proof) .. row("P-02", "jump", "fail") },
@@ -242,7 +237,6 @@ return spec(function(it, expect, describe)
 		features[2].text = pillar:gsub("| | %[spec%]", "| F-01 | [spec]")
 		features[1].text = index:gsub("P%-09 and P%-010", "P-02")
 		expect(Checklist.featureMap(ledgers, features, exists).findings):toEqual({})
-
 		local custom: Checklist.FeatureColumns =
 			{ id = "C%d%-%u%u%-%d+", acceptance = "checklist", check = "Scenario", paths = { "Source", "Spec" } }
 		local other = Checklist.featureMap({ { path = "docs/checklist.md", text = text } }, {
@@ -276,7 +270,6 @@ return spec(function(it, expect, describe)
 			{ path = "acceptance/move.md", line = 1, fact = "no row ID matches C%d%-%u%u%-%d+" },
 		})
 	end)
-
 	describe("cited checks", function()
 		local registrations: { Checklist.Registration } = {
 			{ files = "^scenarios/(.+)%.luau$", runner = "lute run tools/scenario.luau" },
@@ -310,7 +303,6 @@ return spec(function(it, expect, describe)
 		local function cited(id: string, scenario: string, status: string): Checklist.Row
 			return Checklist.rows(("| %s | Walk | %s | %s |"):format(id, scenario, status), "%u%-%d+", "ledger.md")[1]
 		end
-
 		it("resolves a name to the code that registers it, never to a comment, a string or prose", function()
 			local names: { string } = {}
 			for name in known do
@@ -326,7 +318,6 @@ return spec(function(it, expect, describe)
 			expect(Checklist.citations("walk through the town")):toEqual({})
 			expect(Checklist.citations("`new: fly`")):toEqual({})
 		end)
-
 		it("refuses a passing row whose names do not all run, are not all built or whose status is mixed", function()
 			local rows = {
 				cited("P-1", "`walk`, `turns`", "pass (0 failed)"),
@@ -361,7 +352,6 @@ return spec(function(it, expect, describe)
 				},
 			})
 		end)
-
 		it("reads only the first word of a status that is not pass, after any marks", function()
 			local function facts(status: string): number
 				local rows = Checklist.rows(("| P-1 | Walk | `walk` | %s |\n"):format(status), "P%-%d+", "ledger.md")
@@ -385,7 +375,6 @@ return spec(function(it, expect, describe)
 				expect(facts(status)):toBe(1)
 			end
 		end)
-
 		it("lets open rows wait for a check and never lets their count rise", function()
 			local rows = {
 				cited("P-1", "`walk`", "partial"),

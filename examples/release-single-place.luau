@@ -1,15 +1,12 @@
 --!strict
-
 local PlacePublication = require("../extensions/roblox/place-publication")
 local ReleaseJournal = require("../tools/lib/release-journal")
 local ReleaseOutcome = require("../tools/lib/release-outcome")
 local ReleasePlan = require("../tools/lib/release-plan")
 local ReleaseVerdict = require("../tools/lib/release-verdict")
 local json = require("@std/json")
-
 local COMMIT, TARGET, UNIVERSE, PLACE = string.rep("d", 40), "lobby", "1001", "2001"
 local CANONICAL, UNPROVEN_LIMIT, SLOW_AFTER = "journal/" .. TARGET .. ".json", 1, 20
-
 local files: { [string]: string } = {}
 local store: ReleaseJournal.Store = {
 	read = function(path: string): string?
@@ -33,7 +30,6 @@ local function receipt(status: string, reason: string?, version: string?): strin
 		placeVersionId = version,
 	})
 end
-
 local plan = assert(ReleasePlan.create({
 	commit = COMMIT,
 	summary = "Shorter first join",
@@ -49,33 +45,28 @@ print("admit before the gates:", ReleasePlan.problem(plan, nil, TARGET))
 local results = ReleasePlan.gate(plan, nil, "checks", true, "all specifications passed")
 results = ReleasePlan.gate(plan, results, "scenario-proof", true, "frames reviewed")
 print("admit after the gates:", ReleasePlan.problem(plan, results, TARGET) or "admitted")
-
 local ledger = ReleaseOutcome.record(nil, "40", { result = "pass", value = 9 })
 print("earlier outcomes:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, plan.summary) or "admitted")
-
 local pendingPath = ReleaseJournal.attemptPath(CANONICAL, COMMIT, "pending")
 print("intent written:", pendingPath, ReleaseJournal.writeOnce(store, pendingPath, receipt("PENDING")) or "ok")
-local status, reason, fields, version = PlacePublication.run({
-	key = "",
-	universeId = UNIVERSE,
-	placeId = PLACE,
-	root = true,
-	artifact = "place bytes",
-}, {
-	readPlace = function(_, universeId: string, placeId: string): unknown
-		return { path = "universes/" .. universeId .. "/places/" .. placeId, root = true }
-	end,
-	publish = function(_, universeId: string): (string, unknown, unknown)
-		return "41", { universeId = universeId }, { status = 200, versionNumber = 41 }
-	end,
-	preflightRefusal = function(): string?
-		return nil
-	end,
-	validDestination = function(): boolean
-		return true
-	end,
-	describeFailure = tostring,
-})
+local status, reason, fields, version = PlacePublication.run(
+	{ key = "", universeId = UNIVERSE, placeId = PLACE, root = true, artifact = "place bytes" },
+	{
+		readPlace = function(_, universeId: string, placeId: string): unknown
+			return { path = "universes/" .. universeId .. "/places/" .. placeId, root = true }
+		end,
+		publish = function(_, universeId: string): (string, unknown, unknown)
+			return "41", { universeId = universeId }, { status = 200, versionNumber = 41 }
+		end,
+		preflightRefusal = function(): string?
+			return nil
+		end,
+		validDestination = function(): boolean
+			return true
+		end,
+		describeFailure = tostring,
+	}
+)
 print("publication:", status, reason, version)
 local evidence: { string } = {}
 for name in fields do
@@ -83,18 +74,15 @@ for name in fields do
 end
 table.sort(evidence)
 print("evidence fields:", table.concat(evidence, ", "))
-
 local immutable, problem =
 	ReleaseJournal.record(store, CANONICAL, COMMIT, status, receipt(status, reason, version), false, digest)
 print("journal record:", immutable or problem)
 print("current record matches:", files[CANONICAL] == files[assert(immutable)])
-
 local published = assert(version)
 ledger = ReleaseOutcome.record(ledger, published, { result = "unproven" })
 print("outcome after publish:", (ledger:gsub("\t", " "):gsub("\n", "; ")))
 print("next release while unproven:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, "New search"))
 print("repair while unproven:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, "Fix: join handshake") or "admitted")
-
 local release: ReleaseVerdict.Release = { target = TARGET, version = published, commit = COMMIT }
 local required = { "boot", "join" }
 local verdict: ReleaseVerdict.Verdict = {
@@ -110,12 +98,10 @@ verdict.state, verdict.ok = "done", true
 print("verdict missing a check:", ReleaseVerdict(release, verdict, required))
 table.insert(verdict.checks, { name = "join", ok = true, detail = "user could act" })
 print("verdict complete:", ReleaseVerdict(release, verdict, required) or "passed")
-
 local result = ReleaseOutcome.classify(12, SLOW_AFTER)
 ledger = ReleaseOutcome.record(ledger, published, { result = result, value = 12 })
 print("outcome after the probe:", (ledger:gsub("\t", " "):gsub("\n", "; ")))
 print("next release:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, "New search") or "admitted")
-
 local paths: { string } = {}
 for path in files do
 	table.insert(paths, path)

@@ -1,9 +1,7 @@
 --!strict
-
 local Policy = require("./lib/product-lint")
 local spec = require("./spec")
 local parser = require("@std/syntax/parser")
-
 return spec(function(it, expect)
 	it("requires imports, aliases and explicit registration of shipped rules", function()
 		local pins = { view = "v1" }
@@ -77,7 +75,6 @@ return spec(function(it, expect)
 			"tools/check.luau",
 			"packages/src/shared/x.luau",
 		})
-
 		local lock = { url = "https://example.test/types.d.luau", sha256 = "digest:good", path = "types.d.luau" }
 		local disk: { [string]: string } = {}
 		local fetched = 0

@@ -1,14 +1,11 @@
 --!strict
-
 local spec = require("../../tools/spec")
 local CommandFake = require("./command-fake")
 local GitBatch = require("./git-batch")
 local Candidate = require("../../tools/lib/release-candidate")
 local CommandResult = require("../../tools/lib/command-result")
-
 return spec(function(it, expect)
 	local result = CommandFake.result
-
 	it("checks a release candidate entirely in memory", function()
 		local fake = CommandFake.new({
 			{ argv = { "git", "-C", ".", "rev-parse", "--verify", "HEAD^{commit}" }, result = result("tip\n") },
@@ -21,7 +18,6 @@ return spec(function(it, expect)
 		expect(Candidate.problem({ commit = "tip", files = { file = "digest" } }, reader) == nil):toBe(true)
 		fake.assertDone()
 	end)
-
 	it("replays moving refs and process failures with independent snapshots", function()
 		local argv = { "git", "rev-parse", "HEAD" }
 		local fake = CommandFake.new({
@@ -39,7 +35,6 @@ return spec(function(it, expect)
 		expect(fake.calls[2].cwd):toBe("lane")
 		fake.assertDone()
 	end)
-
 	it("rejects unexpected, ambiguous and missing calls without consuming a mismatch", function()
 		local fake = CommandFake.new({
 			{ argv = { "a b", "c" }, cwd = "root", result = result("") },
@@ -57,7 +52,6 @@ return spec(function(it, expect)
 			fake.run({ "extra" })
 		end)):toBe(false)
 	end)
-
 	it("matches binary stdin and discards partial stdout on failure", function()
 		local argv = { "git", "-C", ".", "hash-object", "--stdin-paths" }
 		local fake = CommandFake.new({

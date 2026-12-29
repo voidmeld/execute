@@ -1,9 +1,7 @@
 --!strict
 local Impacted = require("./impacted-groups")
-
 local ScanRoots = {}
 local NAME = "%f[%w_]SCAN_ROOTS%f[^%w_]"
-
 local function plain(root: string): boolean
 	local padded = "/" .. root .. "/"
 	return root:match("^[%w_.%-][%w_./%-]*$") ~= nil
@@ -11,7 +9,6 @@ local function plain(root: string): boolean
 		and not padded:find("/./", 1, true)
 		and not padded:find("/../", 1, true)
 end
-
 function ScanRoots.declared(text: string): ({ string }?, string?)
 	if not text:find(NAME) then
 		return nil, nil
@@ -38,7 +35,6 @@ function ScanRoots.declared(text: string): ({ string }?, string?)
 	end
 	return roots, nil
 end
-
 function ScanRoots.problem(text: string, scanners: { string }): string?
 	local roots, problem = ScanRoots.declared(text)
 	if roots or problem then
@@ -52,7 +48,6 @@ function ScanRoots.problem(text: string, scanners: { string }): string?
 	end
 	return nil
 end
-
 function ScanRoots.links(read: (path: string) -> string?): Impacted.Links
 	return function(path)
 		local text = if path:match("%.luau?$") then read(path) else nil
@@ -66,5 +61,4 @@ function ScanRoots.links(read: (path: string) -> string?): Impacted.Links
 		return found
 	end
 end
-
 return ScanRoots

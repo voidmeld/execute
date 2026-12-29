@@ -4,10 +4,8 @@ local json = require("@std/json")
 local spec = require("../../tools/spec")
 local Files = require("../../tools/lib/ops-files")
 local Prepared = require("./prepared-publish")
-
 local ONE, TWO = string.rep("1", 40), string.rep("2", 40)
 local CANONICAL = "journal/live.json"
-
 type State = {
 	files: { [string]: string },
 	publishes: number,
@@ -15,7 +13,6 @@ type State = {
 	updateTime: string,
 	online: boolean,
 }
-
 local policy: Prepared.Policy = {
 	contract = "spec.publish.v1",
 	target = {
@@ -50,15 +47,9 @@ local policy: Prepared.Policy = {
 		return receipt.operator == "release-seat"
 	end,
 }
-
 local function fixture(): (State, Prepared.Host)
 	local files: { [string]: string } = {}
-	local state: State = {
-		files = files,
-		publishes = 0,
-		updateTime = "2026-01-01T00:00:00Z",
-		online = true,
-	}
+	local state: State = { files = files, publishes = 0, updateTime = "2026-01-01T00:00:00Z", online = true }
 	local host: Prepared.Host = {
 		read = function(path)
 			return files[path]
@@ -82,7 +73,6 @@ local function fixture(): (State, Prepared.Host)
 	}
 	return state, host
 end
-
 local function input(state: State, commit: string, artifact: string): Prepared.Input
 	local prepared: Prepared.Input = {
 		commit = commit,
@@ -95,7 +85,6 @@ local function input(state: State, commit: string, artifact: string): Prepared.I
 	state.files["identity.luau"] = prepared.identityBytes
 	return prepared
 end
-
 return spec(function(it, expect, describe)
 	describe("prepared publish", function()
 		it("retains the artifact and intent, publishes once and returns the banked version", function()
@@ -114,7 +103,6 @@ return spec(function(it, expect, describe)
 			expect(again.version):toBe("7")
 			expect(state.publishes):toBe(1)
 		end)
-
 		it("accepts a changed release and refuses unchanged or altered bytes", function()
 			local state, host = fixture()
 			Prepared.run(policy, host, input(state, ONE, "place one"))
@@ -128,7 +116,6 @@ return spec(function(it, expect, describe)
 			expect(Prepared.run(policy, host, input(state, TWO, "place two")).published):toBe(true)
 			expect(state.publishes):toBe(2)
 		end)
-
 		it("retries a refusal that never reached the upload", function()
 			local state, host = fixture()
 			local first = input(state, ONE, "place one")
@@ -139,7 +126,6 @@ return spec(function(it, expect, describe)
 			state.failure = nil
 			expect(Prepared.run(policy, host, first).published):toBe(true)
 		end)
-
 		it("holds an ambiguous upload until a readback proves it did not land", function()
 			local state, host = fixture()
 			local first = input(state, ONE, "place one")
@@ -156,7 +142,6 @@ return spec(function(it, expect, describe)
 			expect(Prepared.run(policy, host, first).published):toBe(true)
 			expect(state.publishes):toBe(2)
 		end)
-
 		it("reconciles a second ambiguous attempt without overwriting the first", function()
 			local state, host = fixture()
 			local first = input(state, ONE, "place one")
@@ -170,7 +155,6 @@ return spec(function(it, expect, describe)
 			expect(Prepared.run(policy, host, first).published):toBe(true)
 			expect(state.publishes):toBe(4)
 		end)
-
 		it("never republishes over an upload that landed with an unknown version", function()
 			local state, host = fixture()
 			state.failure = "connection lost"
@@ -181,7 +165,6 @@ return spec(function(it, expect, describe)
 			expect(Prepared.reconcile(policy, host).reason):toBe("reconciliation_not_held")
 			expect(state.publishes):toBe(1)
 		end)
-
 		it("refuses a receipt that its immutable attempt does not support", function()
 			local state, host = fixture()
 			local first = input(state, ONE, "place one")
@@ -196,7 +179,6 @@ return spec(function(it, expect, describe)
 			state.files[CANONICAL] = nil
 			expect(Prepared.check(policy, host, first).reason):toBe("retry_refused")
 		end)
-
 		it("retries only a refused preflight", function()
 			local calls, waited = 0, 0
 			local problems: { string } = { "preflight_refused", "preflight_refused" }

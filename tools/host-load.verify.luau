@@ -3,7 +3,6 @@ local spec = require("./spec")
 local CommandFake = require("../extensions/luau/command-fake")
 local HostLoad = require("./lib/host-load")
 local Stall = require("./lib/stall-state")
-
 return spec(function(it, expect, describe)
 	describe("host load and swap pressure", function()
 		it("parses macOS sysctl, Linux meminfo, free swap and memory pressure formats", function()
@@ -47,7 +46,6 @@ return spec(function(it, expect, describe)
 			expect(HostLoad.parseMemoryPressure("0\n")):toBeNil()
 			expect(HostLoad.parseMemoryPressure("warn\n")):toBeNil()
 		end)
-
 		it("probes load, swap and memory pressure through injected command runners", function()
 			local function step(argv: { string }, output: string, failure: string?): CommandFake.Step
 				return { argv = argv, result = CommandFake.result(output, failure) }
@@ -80,7 +78,6 @@ return spec(function(it, expect, describe)
 			expect(HostLoad.describeMemoryPressure(3)):toBe("memory pressure level 3")
 			fake.assertDone()
 		end)
-
 		it("reports old, quiet processes by real footprint, including compressed memory", function()
 			local census = table.concat({
 				"42 1 501 02-16:00:00 18.0 /Apps/Editor.app/editor",
@@ -126,14 +123,13 @@ return spec(function(it, expect, describe)
 			fake.assertDone()
 			local footprints = HostLoad.parseFootprints(memory)
 			expect(footprints[45]):toEqual({ footprintMiB = 0.5, compressedMiB = 0 })
-			local strict = HostLoad.bloated(Stall.census(census), footprints, {
-				maxFootprintMiB = 8192,
-				maxCpuPercent = 100,
-				minAgeSeconds = 0,
-			})
+			local strict = HostLoad.bloated(
+				Stall.census(census),
+				footprints,
+				{ maxFootprintMiB = 8192, maxCpuPercent = 100, minAgeSeconds = 0 }
+			)
 			expect(#strict):toBe(3)
 		end)
-
 		it(
 			"handles dynamic macOS swap safely while enforcing fixed swap, memory pressure and explicit limits",
 			function()

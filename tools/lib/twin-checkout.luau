@@ -1,7 +1,6 @@
 --!strict
 local Fields = require("./release-fields")
 local Command = require("./command-result")
-
 export type Entry = { name: string, directory: boolean, modified: number }
 export type Snapshot = { name: string, modified: number }
 export type Host = {
@@ -32,21 +31,18 @@ export type Sync = {
 	clock: () -> number,
 	seconds: number,
 }
-
 local DISCARDED = "discarded-"
 local SCRATCH = "checkout"
 local STAGING = "preparing"
 local Twin = {}
 
 Twin.isCommit = Fields.commit
-
 local function run(host: Host, command: { string }, cwd: string)
 	local result = host.run(command, cwd)
 	if not Command.passed(result) then
 		error(table.concat(command, " ") .. ": " .. result.stderr .. result.stdout, 0)
 	end
 end
-
 function Twin.stage(host: Host, spec: Spec): string
 	assert(Twin.isCommit(spec.commit), "expected a full commit ID")
 	local slot = spec.builds .. "/" .. spec.commit
@@ -77,7 +73,6 @@ function Twin.stage(host: Host, spec: Spec): string
 	host.move(staging, slot)
 	return slot
 end
-
 function Twin.held(text: string): { [string]: boolean }
 	local held: { [string]: boolean } = {}
 	for name in text:gmatch("%f[%w]%x+%f[%W]") do
@@ -87,7 +82,6 @@ function Twin.held(text: string): { [string]: boolean }
 	end
 	return held
 end
-
 function Twin.stale(snapshots: { Snapshot }, held: { [string]: boolean }, recent: number): { string }
 	assert(recent >= 0 and recent % 1 == 0, "expected a whole number of recent snapshots")
 	local others: { Snapshot } = {}
@@ -105,7 +99,6 @@ function Twin.stale(snapshots: { Snapshot }, held: { [string]: boolean }, recent
 	end
 	return stale
 end
-
 function Twin.prune(host: Host, keep: Keep): { string }
 	if not Twin.isCommit(keep.active) or not host.exists(keep.builds .. "/" .. keep.active) then
 		return {}
@@ -139,7 +132,6 @@ function Twin.prune(host: Host, keep: Keep): { string }
 	end
 	return stale
 end
-
 function Twin.sync(sync: Sync): (string?, string?)
 	local generation = sync.stamp()
 	local restarted = false
@@ -161,5 +153,4 @@ function Twin.sync(sync: Sync): (string?, string?)
 	until sync.clock() >= deadline
 	return nil, ("twin_not_synced:%s generation=%s expected=%s"):format(sync.commit, observed, generation)
 end
-
 return table.freeze(Twin)

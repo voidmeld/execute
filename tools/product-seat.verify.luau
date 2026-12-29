@@ -1,12 +1,10 @@
 --!strict
 local Double = require("./test-double")
-
 local Brief = require("./lib/operator-brief")
 local Checklist = require("./lib/checklist")
 local Reports = require("./lib/lane-reports")
 local Seat = require("./lib/product-seat")
 local spec = require("./spec")
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"reviews optional supervisor messages before open rows and surfaces unreadable inputs",

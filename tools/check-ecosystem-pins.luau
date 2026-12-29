@@ -1,11 +1,9 @@
 --!strict
-
 local Command = require("./lib/command-result")
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local USAGE = "usage: lute run tools/check-ecosystem-pins.luau [--commits] [--write [--accept-moved]]"
 local path = "extensions/roblox/ecosystem/pins.luau"
 local commitsOnly, write, acceptMoved = false, false, false
@@ -22,7 +20,6 @@ for index = 2, #process.args do
 	end
 end
 assert(not acceptMoved or write, USAGE)
-
 local names: { string } = {}
 for name in Pins do
 	table.insert(names, name)

@@ -3,7 +3,6 @@ local json = require("@std/json")
 local HostLoad = require("./host-load")
 local Process = require("./operator-process")
 local Stall = require("./stall-state")
-
 export type Acceptance = {
 	total: number,
 	pass: number,
@@ -36,9 +35,7 @@ export type Event = {
 }
 export type Sink = (url: string, body: string) -> (boolean, string?)
 export type Delivery = { sent: number, failed: { string } }
-
 local StatusFeed = {}
-
 local function ageText(seconds: number): string
 	local clamped = math.max(0, seconds)
 	if clamped < 3600 then
@@ -46,7 +43,6 @@ local function ageText(seconds: number): string
 	end
 	return ("%.1fh"):format(clamped / 3600)
 end
-
 function StatusFeed.formatText(snapshot: Snapshot, now: number?): string
 	local clock = now or snapshot.timestamp
 	local lines: { string } = {}
@@ -142,14 +138,10 @@ function StatusFeed.formatText(snapshot: Snapshot, now: number?): string
 	end
 	return table.concat(lines, "\n")
 end
-
 function StatusFeed.formatJson(snapshot: Snapshot): string
 	local body: { [string]: json.Value } = { timestamp = snapshot.timestamp }
 	if snapshot.acceptance then
-		local acc: { [string]: json.Value } = {
-			total = snapshot.acceptance.total,
-			pass = snapshot.acceptance.pass,
-		}
+		local acc: { [string]: json.Value } = { total = snapshot.acceptance.total, pass = snapshot.acceptance.pass }
 		if snapshot.acceptance.sourcePass ~= nil then
 			acc.sourcePass = snapshot.acceptance.sourcePass
 		end
@@ -174,10 +166,8 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	if snapshot.pressure then
 		local pressure: { [string]: json.Value } = {}
 		if snapshot.pressure.sample then
-			pressure.load = json.object({
-				average = snapshot.pressure.sample.average,
-				cores = snapshot.pressure.sample.cores,
-			})
+			pressure.load =
+				json.object({ average = snapshot.pressure.sample.average, cores = snapshot.pressure.sample.cores })
 		end
 		if snapshot.pressure.swap then
 			pressure.swap = json.object({
@@ -194,11 +184,8 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	end
 	local stalledValues: json.Array = {}
 	for _, item in snapshot.stalled or {} do
-		local entry: { [string]: json.Value } = {
-			id = item.id,
-			reason = item.reason,
-			stalledSeconds = item.stalledSeconds,
-		}
+		local entry: { [string]: json.Value } =
+			{ id = item.id, reason = item.reason, stalledSeconds = item.stalledSeconds }
 		if item.pid ~= nil then
 			entry.pid = item.pid
 		end
@@ -234,11 +221,7 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	end
 	local blockerValues: json.Array = {}
 	for _, item in snapshot.blockers or {} do
-		local entry: { [string]: json.Value } = {
-			id = item.id,
-			summary = item.summary,
-			since = item.since,
-		}
+		local entry: { [string]: json.Value } = { id = item.id, summary = item.summary, since = item.since }
 		if item.ownerAction ~= nil then
 			entry.ownerAction = item.ownerAction
 		end
@@ -255,25 +238,12 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	end
 	return json.serialize(json.object(body))
 end
-
-local function sortedKeys(map: { [string]: string }): { string }
-	local keys: { string } = {}
-	for key in map do
-		table.insert(keys, key)
-	end
-	table.sort(keys)
-	return keys
-end
-
+local sortedKeys = require("./ops-util").sortedKeys
 function StatusFeed.payload(event: Event, format: string?): string
 	local chosen = format or "json"
 	assert(chosen == "json" or chosen == "webhook", "unsupported payload format: " .. chosen)
 	if chosen == "json" then
-		local body: { [string]: json.Value } = {
-			kind = event.kind,
-			title = event.title,
-			summary = event.summary,
-		}
+		local body: { [string]: json.Value } = { kind = event.kind, title = event.title, summary = event.summary }
 		if event.revision then
 			body.revision = event.revision
 		end
@@ -308,20 +278,14 @@ function StatusFeed.payload(event: Event, format: string?): string
 			json.object({ name = "Artifacts", value = table.concat(event.artifacts, "\n"), inline = false })
 		)
 	end
-	local embed: { [string]: json.Value } = {
-		title = ("[%s] %s"):format(event.kind, event.title),
-		description = event.summary,
-	}
+	local embed: { [string]: json.Value } =
+		{ title = ("[%s] %s"):format(event.kind, event.title), description = event.summary }
 	if #embedFields > 0 then
 		embed.fields = embedFields
 	end
 	local embeds: json.Array = { json.object(embed) }
-	return json.serialize(json.object({
-		content = ("[%s] %s"):format(event.kind, event.title),
-		embeds = embeds,
-	}))
+	return json.serialize(json.object({ content = ("[%s] %s"):format(event.kind, event.title), embeds = embeds }))
 end
-
 function StatusFeed.publish(event: Event, urls: { string }, sink: Sink, format: string?): Delivery
 	local body = StatusFeed.payload(event, format)
 	local sent = 0
@@ -337,5 +301,4 @@ function StatusFeed.publish(event: Event, urls: { string }, sink: Sink, format: 
 	end
 	return { sent = sent, failed = failed }
 end
-
 return StatusFeed
