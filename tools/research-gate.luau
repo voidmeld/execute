@@ -10,7 +10,7 @@ local script = process.args[1]
 local rules: { [string]: { [string]: { string } } } = { surface = {}, evidence = {} }
 local clone =
 	{ "sh", "-c", 'lute pkg install --vendor --locked && exec "$@"', "research-gate", "lute", "run", script, "--fast" }
-local fast = false
+local fast = process.env.CI == "true"
 for i = 2, #process.args do
 	local arg = process.args[i]
 	if arg == "--fast" then

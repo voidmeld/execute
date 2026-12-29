@@ -7,18 +7,15 @@ local Double = require("./test-double")
 return spec(function(it, expect)
 	it("joins workers in input order and drains pending tasks after a failure", function()
 		local pending: { () -> () } = {}
-		local function spawn(job: () -> ())
-			table.insert(pending, job)
-		end
-		local function wait()
-			local job = assert(table.remove(pending))
-			job()
-		end
 		local function run(fail: boolean)
 			return Ops.parallelRun({ 1, 2, 3 }, function(n: number)
 				assert(not fail or n ~= 2, "worker failed")
 				return n * 2
-			end, spawn, wait)
+			end, function(job)
+				table.insert(pending, job)
+			end, function()
+				assert(table.remove(pending))()
+			end)
 		end
 		expect(run(false)):toEqual({ 2, 4, 6 })
 		local ok, problem = pcall(run, true)
@@ -58,6 +55,7 @@ return spec(function(it, expect)
 		}
 		expect(gate(config, host, true)):toEqual({})
 		expect(#calls):toBe(9)
+		expect(calls[9]):toContain("--ignore=**/.lute/**")
 		expect(gate(config, host)):toEqual({ "clone failed" })
 		assert(config.evidence).notes = { "estimated" }
 		assert(config.surface).notes = { "absent" }

@@ -26,14 +26,15 @@ return function(config: Config, host: Host, fast: boolean?): Args
 		end
 		return result.stdout
 	end
+	local extra: { [string]: string } = {
+		links = "--all",
+		agentic = config.agentic or "tools/agentic.policy",
+		bloat = config.bloat or "tools/bloat.policy",
+	}
 	for _, name in { "links", "agentic", "comments", "no-any", "bloat" } do
 		local argv = { "lute", "run", config.tools .. "/check-" .. name .. ".luau" }
-		if name == "links" then
-			table.insert(argv, "--all")
-		elseif name == "agentic" then
-			table.insert(argv, config.agentic or "tools/agentic.policy")
-		elseif name == "bloat" then
-			table.insert(argv, config.bloat or "tools/bloat.policy")
+		if extra[name] then
+			table.insert(argv, extra[name])
 		end
 		run(argv)
 	end
@@ -48,13 +49,10 @@ return function(config: Config, host: Host, fast: boolean?): Args
 		end
 	end
 	if #files > 0 then
-		for _, argv in
-			{
-				{ "stylua", "--check" },
-				{ "lute", "lint", "-c", "lint.config.luau" },
-				{ "luau-lsp", "analyze", "--platform=standard", "--flag:LuauSolverV2=true", "--ignore=**/.lpm/**" },
-			}
-		do
+		local analyze = { "luau-lsp", "analyze", "--platform=standard", "--flag:LuauSolverV2=true" }
+		table.insert(analyze, "--ignore=**/.lute/**")
+		table.insert(analyze, "--ignore=**/.lpm/**")
+		for _, argv in { { "stylua", "--check" }, { "lute", "lint", "-c", "lint.config.luau" }, analyze } do
 			table.move(files, 1, #files, #argv + 1, argv)
 			run(argv)
 		end
@@ -79,10 +77,7 @@ return function(config: Config, host: Host, fast: boolean?): Args
 		end
 		local found = false
 		for label in text:gmatch("%[([^%]\r\n]+)%]") do
-			if table.find(labels, label) then
-				found = true
-				break
-			end
+			found = found or table.find(labels, label) ~= nil
 		end
 		if not found then
 			table.insert(errors, path .. " needs an evidence label from " .. table.concat(labels, ", "))
