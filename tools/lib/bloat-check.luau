@@ -15,6 +15,8 @@ export type Policy = {
 export type Finding = { path: string, line: number, rule: string, detail: string }
 export type Tree = { path: string, lines: number, ceiling: number }
 export type Report = { findings: { Finding }, trees: { Tree }, files: number, lines: number }
+export type CachedFile = { key: string, binary: boolean, lines: number, findings: { Finding } }
+export type Cache = { policy: string, entries: { [string]: CachedFile } }
 
 local MAGIC = "[%^%$%(%)%%%.%[%]%+%-%?]"
 local DATE = "%f[%d](%d%d%d%d%-(%d%d)%-(%d%d))%f[%D]"
@@ -114,94 +116,137 @@ local function sortedKeys(map: { [string]: number }): { string }
 	return keys
 end
 
-function BloatCheck.audit(policy: Policy, paths: { string }, read: (path: string) -> string): Report
-	local report: Report = { findings = {}, trees = {}, files = 0, lines = 0 }
-	local function flag(path: string, line: number, rule: string, detail: string)
-		table.insert(report.findings, { path = path, line = line, rule = rule, detail = detail })
-	end
-	local function checkSize(path: string, count: number)
-		local ceiling: number? = nil
-		for _, rule in policy.files do
-			if BloatCheck.matches(path, rule.match) then
-				ceiling = rule.lines
-				break
-			end
+local function encode(value: unknown, out: { string })
+	if type(value) == "table" then
+		local keys: { string }, map: { [string]: unknown } = {}, {}
+		for k, v in value do
+			local ks = `{type(k):sub(1, 1)}:{k}`
+			keys[#keys + 1], map[ks] = ks, v
 		end
-		local ratchet = policy.ratchets[path]
-		if ratchet == nil then
-			if ceiling and count > ceiling then
-				flag(path, 1, "file-ceiling", `{count} lines exceed {ceiling}; split or shorten the file`)
-			end
-		elseif count > ratchet then
-			flag(path, 1, "ratchet-growth", `{count} lines exceed the recorded {ratchet}; remove {count - ratchet}`)
-		elseif ceiling and count <= ceiling then
-			flag(path, 1, "ratchet-stale", `{count} lines fit the ceiling of {ceiling}; delete the ratchet`)
-		elseif count < ratchet then
-			flag(path, 1, "ratchet-stale", `{count} lines are below the recorded {ratchet}; record {count}`)
+		table.sort(keys)
+		out[#out + 1] = `t{#keys}:`
+		for _, k in keys do
+			out[#out + 1] = `{#k}:{k}=`
+			encode(map[k], out)
 		end
+	else
+		local text = if type(value) == "number" then ("%.17g"):format(value) else tostring(value)
+		out[#out + 1] = `{type(value):sub(1, 1)}{#text}:{text}`
 	end
+end
 
-	local sorted = table.clone(paths)
+function BloatCheck.fingerprint(policy: Policy): string
+	local out: { string } = { "v1:" }
+	encode(policy, out)
+	return table.concat(out, ";")
+end
+
+type Reader = (string) -> string
+type KeyOf = (string) -> string?
+
+function BloatCheck.auditCached(p: Policy, ps: { string }, read: Reader, keyOf: KeyOf?, cache: Cache?): (Report, Cache)
+	local report: Report = { findings = {}, trees = {}, files = 0, lines = 0 }
+	local function add(list: { Finding }, path: string, line: number, rule: string, detail: string)
+		table.insert(list, { path = path, line = line, rule = rule, detail = detail })
+	end
+	local function top(path: string, rule: string, detail: string)
+		add(report.findings, path, 1, rule, detail)
+	end
+	local fp = BloatCheck.fingerprint(p)
+	local prior: { [string]: CachedFile } = if cache and cache.policy == fp then cache.entries else {}
+	local nextEntries: { [string]: CachedFile }, counts: { [string]: number }, seen: { [string]: boolean } = {}, {}, {}
+	local sorted = table.clone(ps)
 	table.sort(sorted)
-	local counts: { [string]: number } = {}
 	for _, path in sorted do
-		if counts[path] or matchesOne(path, policy.exclude) then
+		if seen[path] or matchesOne(path, p.exclude) then
 			continue
 		end
-		local text = read(path)
-		if text:find("\0", 1, true) then
-			continue
-		end
-		local lines = sourceLines(text)
-		counts[path] = #lines
-		report.files += 1
-		report.lines += #lines
-		checkSize(path, #lines)
-		local literals, dates = policy.literals, policy.dates
-		if
-			literals
-			and #lines >= literals.minLines
-			and matchesOne(path, literals.match)
-			and not matchesOne(path, literals.exempt)
-		then
-			local share = BloatCheck.literalShare(text)
-			if share > literals.share then
-				local detail =
-					`{math.round(share * 100)}% of lines spell out table literals, over {literals.share * 100}%`
-				flag(path, 1, "literal-share", detail .. "; build rows with a typed positional constructor or codec")
-			end
-		end
-		if dates and matchesOne(path, dates.match) and not matchesOne(path, dates.exempt) then
-			local dated = datedLines(lines)
-			for index = 1, #lines do
-				if dated[index] then
-					flag(path, index, "dated-entry", `{dated[index]}; state current behaviour and move history out`)
+		seen[path] = true
+		local key = if keyOf then keyOf(path) else nil
+		local hit = if key ~= nil then prior[path] else nil
+		local binary, count, found: { Finding } = false, 0, {}
+		if hit ~= nil and hit.key == key then
+			binary, count, found = hit.binary, hit.lines, hit.findings
+		else
+			local text = read(path)
+			binary = text:find("\0", 1, true) ~= nil
+			if not binary then
+				local lines, ceiling: number? = sourceLines(text), nil
+				count = #lines
+				local function flag(line: number, rule: string, detail: string)
+					add(found, path, line, rule, detail)
+				end
+				for _, rule in p.files do
+					if BloatCheck.matches(path, rule.match) then
+						ceiling = rule.lines
+						break
+					end
+				end
+				local ratchet = p.ratchets[path]
+				if ratchet == nil then
+					if ceiling and count > ceiling then
+						flag(1, "file-ceiling", `{count} lines exceed {ceiling}; split or shorten the file`)
+					end
+				elseif count > ratchet then
+					flag(1, "ratchet-growth", `{count} lines exceed the recorded {ratchet}; remove {count - ratchet}`)
+				elseif ceiling and count <= ceiling then
+					flag(1, "ratchet-stale", `{count} lines fit the ceiling of {ceiling}; delete the ratchet`)
+				elseif count < ratchet then
+					flag(1, "ratchet-stale", `{count} lines are below the recorded {ratchet}; record {count}`)
+				end
+				local l, d = p.literals, p.dates
+				if l and count >= l.minLines and matchesOne(path, l.match) and not matchesOne(path, l.exempt) then
+					local share = BloatCheck.literalShare(text)
+					if share > l.share then
+						local m = `{math.round(share * 100)}% of lines spell out table literals, over {l.share * 100}%`
+						flag(1, "literal-share", m .. "; build rows with a typed positional constructor or codec")
+					end
+				end
+				if d and matchesOne(path, d.match) and not matchesOne(path, d.exempt) then
+					local dated = datedLines(lines)
+					for index = 1, count do
+						if dated[index] then
+							flag(index, "dated-entry", `{dated[index]}; state current behaviour and move history out`)
+						end
+					end
 				end
 			end
 		end
-	end
-	for _, path in sortedKeys(policy.ratchets) do
-		if counts[path] == nil then
-			flag(path, 1, "ratchet-stale", "no checked file has this path; delete the ratchet")
+		if key ~= nil then
+			nextEntries[path] = { key = key, binary = binary, lines = count, findings = found }
+		end
+		if not binary then
+			counts[path], report.files, report.lines = count, report.files + 1, report.lines + count
+			for _, item in found do
+				table.insert(report.findings, table.clone(item))
+			end
 		end
 	end
-	for _, prefix in sortedKeys(policy.trees) do
-		local ceiling, total, members = policy.trees[prefix], 0, 0
+	for _, path in sortedKeys(p.ratchets) do
+		if counts[path] == nil then
+			top(path, "ratchet-stale", "no checked file has this path; delete the ratchet")
+		end
+	end
+	for _, prefix in sortedKeys(p.trees) do
+		local ceiling, total, members = p.trees[prefix], 0, 0
 		local folder = prefix:gsub("/+$", "") .. "/"
 		for path, count in counts do
 			if folder == "./" or path:sub(1, #folder) == folder then
-				total += count
-				members += 1
+				total, members = total + count, members + 1
 			end
 		end
 		table.insert(report.trees, { path = prefix, lines = total, ceiling = ceiling })
 		if members == 0 then
-			flag(prefix, 1, "tree-empty", "no checked file is under this tree; correct or delete the ceiling")
+			top(prefix, "tree-empty", "no checked file is under this tree; correct or delete the ceiling")
 		elseif total > ceiling then
-			flag(prefix, 1, "tree-ceiling", `{total} lines exceed {ceiling}; remove {total - ceiling} from the tree`)
+			top(prefix, "tree-ceiling", `{total} lines exceed {ceiling}; remove {total - ceiling} from the tree`)
 		end
 	end
-	return report
+	return report, { policy = fp, entries = nextEntries }
+end
+
+function BloatCheck.audit(policy: Policy, paths: { string }, read: Reader): Report
+	return (BloatCheck.auditCached(policy, paths, read))
 end
 
 local function fields(value: unknown, name: string, allowed: { string }): { [string]: unknown }

@@ -156,7 +156,7 @@ Use one directory and matching total and heavy limits across processes. Each pro
 - `CheckPool.limits(options?) -> Limits` parses positive integer strings from `CheckPool.LimitOptions`. The defaults are `CheckPool.DEFAULT_TOTAL` (4) and `CheckPool.DEFAULT_HEAVY` (2). Set `defaultTotal` or `defaultHeavy` to override them. In `CheckPool.Limits`, `jobs` defaults to `total`, which caps both `jobs` and `heavy`.
 - `CheckPool.pressureGuard(probe, limits?, gateLight?, options?) -> Admission` returns a `CheckPool.Admission` guard using `HostLoad.overloaded`. Probes cache for `CheckPool.DEFAULT_SAMPLE_SECONDS` (5s) unless `CheckPool.PressureGuardOptions` sets `sampleSeconds`. Set `patienceSeconds`, `clock`, `onHold` and `onWaive` to proceed under pressure after waiting; pass `gateLight = true` to gate light work too.
 - `CheckPool.withSlot(pool, heavy, work)` returns the work result. Heavy work reserves a heavy slot before a total slot. Both release in reverse order even on error. Supply `directory` in `CheckPool.Pool` and optionally `limits`, `priority`, `shard`, `identity`, `waitForSlot`, `admission`, `maxWaitSeconds` and `clock`.
-- `CheckPool.run(pool, phases, options?) -> Outcome` takes ordered groups of `CheckPool.Job` values with a unique `id`, a `run` function that raises on failure and an optional `heavy` flag. Put fast checks first. Each phase starts the first job with capacity and drains before the next phase. Set `failFast = false` in `CheckPool.RunOptions` to continue after failures. The optional `onFinish` receives a `CheckPool.Finished` event. Reporter errors propagate after active jobs drain. `CheckPool.Outcome` lists passing IDs, `CheckPool.Failure` records and durations in seconds excluding slot waits.
+- `CheckPool.run(pool, phases, options?) -> Outcome` takes ordered groups of `CheckPool.Job` values with a unique `id`, a `run` function that raises on failure and an optional `heavy` flag. Put fast checks first with `CheckPool.orderByWeight(jobs, weights, fastThreshold?)` (default 5s: fast jobs shortest-first, remaining jobs longest-first). Each phase starts the first job with capacity and drains before the next phase. Set `failFast = false` in `CheckPool.RunOptions` to continue after failures. The optional `onFinish` receives a `CheckPool.Finished` event. Reporter errors propagate after active jobs drain. `CheckPool.Outcome` lists passing IDs, `CheckPool.Failure` records and durations in seconds excluding slot waits.
 - `CheckPool.reuse(targets, lookup, eligible?) -> Reuse` passes eligible names to a lookup returning a `CheckPool.PassPlan` such as `Runner.plan(cache, cwd, names)`. The returned `CheckPool.Reuse` keeps target order in `run` and `reused`. Call `record(outcome.passed)` to save only eligible pending passes.
 
 ### `tools/lib/check-runner.luau`
@@ -182,16 +182,16 @@ Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe
 
 ### `tools/lib/analysis-ratchet.luau`
 
-[Analysis ratchet](checks.md#analysis-ratchet). Types: `AnalysisRatchet.Result`, `AnalysisRatchet.Counts`, `AnalysisRatchet.Growth`, `AnalysisRatchet.Analysis`, `AnalysisRatchet.Scope`.
+[Analysis ratchet](checks.md#analysis-ratchet). Types: `AnalysisRatchet.Result`, `AnalysisRatchet.Counts`, `AnalysisRatchet.Growth`, `AnalysisRatchet.Analysis`, `AnalysisRatchet.Scope`, `AnalysisRatchet.BaselineOptions`.
 
-- `AnalysisRatchet.errors(output, scope?) -> Counts`, `AnalysisRatchet.total(counts) -> number`, `AnalysisRatchet.growth(candidate, baseline) -> { Growth }`, `AnalysisRatchet.fresh(output, root, baseline, baselineRoot) -> { string }`, `AnalysisRatchet.analyze(run, log, attempts?) -> Analysis`, `AnalysisRatchet.ceiling(count, contents, previous?) -> (boolean, string)`.
+- `AnalysisRatchet.errors(output, scope?) -> Counts`, `AnalysisRatchet.total(counts) -> number`, `AnalysisRatchet.growth(candidate, baseline) -> { Growth }`, `AnalysisRatchet.fresh(output, root, baseline, baselineRoot) -> { string }`, `AnalysisRatchet.analyze(run, log, attempts?) -> Analysis`, `AnalysisRatchet.ceiling(count, contents, previous?) -> (boolean, string)`, `AnalysisRatchet.needsBaseline(candidate, limit) -> boolean`, `AnalysisRatchet.withBaselineWorktree(options, work) -> T`.
 
 ### `tools/lib/bloat-check.luau`
 
-[Bloat check](checks.md#bloat-check). Types: `BloatCheck.Policy`, `BloatCheck.Rule`, `BloatCheck.Literals`, `BloatCheck.Dates`, `BloatCheck.Report`, `BloatCheck.Finding`, `BloatCheck.Tree`.
+[Bloat check](checks.md#bloat-check). Types: `BloatCheck.Policy`, `BloatCheck.Rule`, `BloatCheck.Literals`, `BloatCheck.Dates`, `BloatCheck.Report`, `BloatCheck.Finding`, `BloatCheck.Tree`, `BloatCheck.CachedFile`, `BloatCheck.Cache`.
 
 - `BloatCheck.policy(value) -> Policy`: Validates a loaded policy table and fills omitted sections. Throws the field and the expected value.
-- `BloatCheck.audit(policy, paths, read) -> Report`: Findings by path, tree totals and overall counts. Reads each path that `exclude` does not match.
+- `BloatCheck.audit(policy, paths, read) -> Report`, `BloatCheck.auditCached(policy, paths, read, keyOf?, cache?) -> (Report, Cache)`: Findings by path, tree totals and overall counts; `auditCached` reuses per-file summaries when `BloatCheck.fingerprint(policy)` and `keyOf(path)` match.
 - `BloatCheck.matches(path, glob) -> boolean`, `BloatCheck.literalShare(text) -> number`: The path rule and the measured share, for choosing policy values.
 
 ### `tools/lib/derived-cache.luau`
@@ -367,7 +367,7 @@ Type: `LandConflicts.Policy`.
 
 [Machine-wide check slots](landing.md#machine-wide-check-slots). Types: `OpsSlots.Reserve`, `OpsSlots.Pool`.
 
-- `OpsSlots.limit(value, default) -> number`, `OpsSlots.priority(trunk, releaseTrees, requested) -> boolean`, `OpsSlots.withRun(root, priority, limit, work, identity?, waitForSlot?) -> T`, `OpsSlots.adopt(root, ticket, identity?)`, `OpsSlots.release(root, ticket)`, `OpsSlots.drainBeforePause(pool, pause, work) -> T`.
+- `OpsSlots.limit(value, default) -> number`, `OpsSlots.priority(trunk, releaseTrees, requested) -> boolean`, `OpsSlots.withRun(root, priority, limit, work, identity?, waitForSlot?) -> T`, `OpsSlots.withChannel(root, channel, slots, priority, work, shard?, identity?, waitForSlot?) -> T`. `OpsSlots.withAll(root, count, priority, work, shard?, identity?, waitForSlot?) -> T`, `OpsSlots.adopt(root, ticket, identity?)`, `OpsSlots.release(root, ticket)`, `OpsSlots.drainBeforePause(pool, pause, work) -> T`.
 
 ### `tools/lib/ops-files.luau`
 

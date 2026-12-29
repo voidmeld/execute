@@ -28,10 +28,10 @@ Interrupted batches: `drain` records `LANDED`/`FAIL` lines from the log and requ
 
 `policy.groups = { rules, named, command?, commands?, impacted?, failed? }` selects check groups from lane briefs, path `rules`, and optional `impacted` ([impacted groups](checks.md#impacted-groups)) for lanes added since the last verified tip.
 
-`Landing.Policy` requires `config(home, lane, reason)`, `lock(repo)`, `queue(repo)`, `commands(config)`, and `peers(config)`. `lane-peers.real(policy, worktrees)` pauses helpers, resources, and `workers` during checks (`withPaused`); release commands wrap checks in `shipGuard` when `EXECUTE_CHECK_WINDOW` is set.
+`Landing.Policy` requires `config(home, lane, reason)`, `lock(repo)`, `queue(repo)`, `commands(config)`, and `peers(config)`. `lane-peers.real(policy, worktrees)` pauses helpers, resources, and `workers` during checks (`withPaused`), sparing trees matched by `policy.exempt` or `policy.excludeTree`; release commands wrap checks in `shipGuard` when `EXECUTE_CHECK_WINDOW` is set.
 
 ## Machine-wide check slots
 
-Use [CheckPool](modules.md#toolslibcheck-poolluau) to cap all checks and heavy checks separately across processes, run fast checks first and reuse clean-tree passes. Pass `CheckPool.pressureGuard` as `admission` to hold new heavy work while host load or swap pressure exceeds safe limits.
+Use [CheckPool](modules.md#toolslibcheck-poolluau) to cap all checks and heavy checks separately across processes, order fast checks shortest-first with `CheckPool.orderByWeight`, and reuse clean-tree passes. Pass `CheckPool.pressureGuard` as `admission` to hold new heavy work while host load or swap pressure exceeds safe limits.
 
-`ops-slots.withRun(dir, priority, count, work)` coordinates heavy checks across worktrees. Reserve before spawning, `adopt` in the child, `release` on exit. Priority runs preempt ordinary runs; queued tickets claim the first free slot in their `[first, last]` range. `drainBeforePause` drains all slots before pausing peers. Stale slots recover via PID + start time identity.
+`ops-slots.withRun(dir, priority, count, work)` coordinates heavy checks across worktrees. Reserve before spawning, `adopt` in the child, `release` on exit. Use `ops-slots.withChannel` for isolated named channels and `ops-slots.withAll` for leak-safe exclusive multi-slot acquisition. Priority runs preempt ordinary runs; queued tickets claim the first free slot in their `[first, last]` range. `drainBeforePause` drains all slots before pausing peers. Stale slots recover via PID + start time identity.

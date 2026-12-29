@@ -1,5 +1,4 @@
 --!strict
-local fs = require("@std/fs")
 local task = require("@std/task")
 local HostLoad = require("./host-load")
 local Lock = require("./land-lock")
@@ -136,27 +135,10 @@ local function waitForAdmission(pool: Pool, heavy: boolean)
 end
 
 function CheckPool.withSlot<T>(pool: Pool, heavy: boolean, work: () -> T): T
-	local limits = pool.limits or CheckPool.limits()
+	local limits, prio, shard = pool.limits or CheckPool.limits(), pool.priority == true, pool.shard or "check"
 	waitForAdmission(pool, heavy)
-	while not fs.exists(pool.directory) do
-		local made, err = pcall(function()
-			fs.createDirectory(pool.directory, { makeParents = true })
-		end)
-		if not made and not tostring(err):find("file already exists", 1, true) then
-			error(err, 0)
-		end
-	end
-	local function hold(tier: string, count: number, callback: () -> T): T
-		local root = pool.directory .. "/" .. tier
-		return OpsSlots.withRun(root, pool.priority == true, count, function(reserve)
-			local ticket = reserve(pool.shard or "check")
-			local ok, value = pcall(callback)
-			OpsSlots.release(root, ticket)
-			if not ok then
-				error(value, 0)
-			end
-			return value
-		end, pool.identity, pool.waitForSlot)
+	local function hold(tier: string, count: number, cb: () -> T): T
+		return OpsSlots.withChannel(pool.directory, tier, count, prio, cb, shard, pool.identity, pool.waitForSlot)
 	end
 	local function total(): T
 		return hold("total", limits.total, work)
@@ -297,6 +279,33 @@ function CheckPool.reuse(
 		end
 	end
 	return { run = run, reused = reused, record = record }
+end
+
+function CheckPool.orderByWeight(jobs: { Job }, weights: { [string]: number }, fastThreshold: number?): { Job }
+	local threshold = if fastThreshold ~= nil then fastThreshold else 5
+	assert(threshold >= 0 and threshold < math.huge, "fastThreshold must be finite and non-negative")
+	local order: { number } = {}
+	for i = 1, #jobs do
+		order[i] = i
+	end
+	table.sort(order, function(ai: number, bi: number): boolean
+		local aw, bw = weights[jobs[ai].id], weights[jobs[bi].id]
+		local af = aw ~= nil and aw == aw and aw <= threshold
+		local bf = bw ~= nil and bw == bw and bw <= threshold
+		if af ~= bf then
+			return af
+		elseif af then
+			return if aw == bw then ai < bi else (aw or 0) < (bw or 0)
+		end
+		local av = if aw ~= nil and aw == aw then aw else -1
+		local bv = if bw ~= nil and bw == bw then bw else -1
+		return if av == bv then ai < bi else av > bv
+	end)
+	local ordered: { Job } = {}
+	for _, i in order do
+		table.insert(ordered, jobs[i])
+	end
+	return ordered
 end
 
 return CheckPool

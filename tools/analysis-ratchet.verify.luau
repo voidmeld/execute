@@ -75,5 +75,68 @@ return spec(function(it, expect, describe)
 			local _, previous = Ratchet.ceiling(0, "1", "")
 			expect(previous):toBe("analysis_ceiling_previous_invalid")
 		end)
+
+		it("skips unnecessary baselines and reuses or recovers a locked baseline worktree", function()
+			local n = Ratchet.needsBaseline
+			expect({ n({}, 0), n({}, 10), n({ ["a.luau"] = 2 }, 0), n({ ["a.luau"] = 2 }, 5), (pcall(n, {}, -1)) }):toEqual({
+				false,
+				false,
+				false,
+				true,
+				false,
+			})
+			local calls: { string }, lastLock, removed = {}, "", 0
+			local base, present, failCheckout = "/common/execute-ratchet-baseline", false, false
+			local opts: Ratchet.BaselineOptions = {
+				repo = "/repo",
+				commit = "abc123",
+				exists = function(p)
+					return present and p == base .. "/.git"
+				end,
+				remove = function()
+					removed, present = removed + 1, false
+				end,
+				withLock = function(path, body)
+					local ok, err = pcall(body)
+					lastLock = "out:" .. path
+					assert(ok, tostring(err))
+				end,
+				run = function(argv, cwd)
+					table.insert(calls, cwd .. ":" .. table.concat(argv, " "))
+					if argv[2] == "rev-parse" then
+						return { exitcode = 0, stdout = "/common\n", stderr = "" }
+					elseif argv[2] == "checkout" and failCheckout then
+						return { exitcode = 1, stdout = "", stderr = "corrupt" }
+					end
+					present = present or (argv[2] == "worktree" and argv[3] == "add")
+					return { exitcode = 0, stdout = "", stderr = "" }
+				end,
+			}
+			local function id(d: string): string
+				return d
+			end
+			expect(Ratchet.withBaselineWorktree(opts, id)):toBe(base)
+			expect(table.concat(calls, ";")):toBe(
+				`/repo:git rev-parse --path-format=absolute --git-common-dir;/repo:git worktree prune;/repo:git worktree add --detach --force {base} abc123`
+			)
+			table.clear(calls)
+			opts.commit, opts.gitCommonDir = "def456", "/common"
+			expect(Ratchet.withBaselineWorktree(opts, id)):toBe(base)
+			expect(table.concat(calls, ";")):toBe(`{base}:git checkout --detach --force def456;{base}:git clean -fd`)
+			table.clear(calls)
+			opts.commit, failCheckout = "789abc", true
+			expect(Ratchet.withBaselineWorktree(opts, id)):toBe(base)
+			expect({ removed, calls[3] }):toEqual({ 2, `/repo:git worktree add --detach --force {base} 789abc` })
+			failCheckout = false
+			local ok, err = pcall(Ratchet.withBaselineWorktree, opts, function(): string
+				error("boom", 0)
+			end)
+			opts.commit = "--bad"
+			expect({
+				not ok and tostring(err):find("boom", 1, true) ~= nil,
+				lastLock,
+				(pcall(Ratchet.withBaselineWorktree, opts, id)),
+			}):toEqual({ true, "out:" .. base .. ".lock", false })
+		end)
 	end)
 end)

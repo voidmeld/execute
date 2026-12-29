@@ -14,6 +14,7 @@ export type Policy = {
 	helpers: { string },
 	resources: { string },
 	excludeTree: ((string) -> boolean)?,
+	exempt: { string }?,
 	checkoutArgument: string?,
 	workers: { string }?,
 }
@@ -59,9 +60,9 @@ function Peers.source(
 				stopped[pid] = state:find("[TZ]") ~= nil
 				starts[pid] = start
 				commands[pid] = command
-				local exclude = policy.excludeTree
-				if exclude then
-					excludedTree[pid] = exclude(command)
+				local exclude, exempt = policy.excludeTree, policy.exempt
+				if (exclude and exclude(command)) or (exempt ~= nil and Scoped.matches(command, exempt)) then
+					excludedTree[pid] = true
 				end
 			end
 		end
