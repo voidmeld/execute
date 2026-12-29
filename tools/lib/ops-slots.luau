@@ -1,20 +1,16 @@
 --!strict
-
 local Command = require("./command-result")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 local Lock = require("./land-lock")
-
 local Files = require("./ops-files")
 local Slots = {}
-
 function Slots.limit(value: string?, default: number): number
 	local limit = if value then tonumber(value) else default
 	assert(limit and limit >= 1 and limit < math.huge and limit % 1 == 0, "expected a positive check slot count")
 	return limit
 end
-
 function Slots.priority(trunk: string, releaseTrees: string, requested: boolean): boolean
 	if requested then
 		return true
@@ -38,11 +34,9 @@ function Slots.priority(trunk: string, releaseTrees: string, requested: boolean)
 	local prefix = if primary then primary .. "/" .. releaseTrees .. "/" else nil
 	return prefix ~= nil and checkout:sub(1, #prefix) == prefix
 end
-
 local function owner(identity: Lock.Identity?): string
 	return assert(Lock.owner(process.pid(), identity), "missing process identity")
 end
-
 local function mkdir(path: string)
 	local opts: fs.CreateDirectoryOptions = { makeParents = true }
 	while not fs.exists(path) do
@@ -51,11 +45,8 @@ local function mkdir(path: string)
 	end
 	assert(fs.type(path) == "dir", "not a directory: " .. path)
 end
-
 export type Reserve = (string, number?, number?) -> string
-
 type Span = { first: number, last: number }
-
 local function enqueue(queue: string, id: string, priority: boolean, identity: Lock.Identity?, span: Span?): string
 	local staging = queue .. "/pending-" .. id .. "-" .. Files.unique()
 	fs.createDirectory(staging)
@@ -73,7 +64,6 @@ local function enqueue(queue: string, id: string, priority: boolean, identity: L
 		end
 	end
 end
-
 local function waiter(name: string): (string, Span)
 	local class, first, last = name:match("%.([po])%.(%d+)%-(%d+)$")
 	if class and first and last then
@@ -81,7 +71,6 @@ local function waiter(name: string): (string, Span)
 	end
 	return name:match("%.([po])$") or "o", { first = 1, last = math.huge }
 end
-
 local function waitingAhead(queue: string, place: string, priority: boolean, identity: Lock.Identity?): { Span }
 	local ahead: { Span } = {}
 	for _, entry in Lock.entries(queue) do
@@ -108,7 +97,6 @@ local function waitingAhead(queue: string, place: string, priority: boolean, ide
 	end
 	return ahead
 end
-
 local function claimed(ahead: { Span }, slot: number): boolean
 	for _, span in ahead do
 		if slot >= span.first and slot <= span.last then
@@ -117,13 +105,11 @@ local function claimed(ahead: { Span }, slot: number): boolean
 	end
 	return false
 end
-
 local function rmdir(path: string)
 	local opts: fs.RemoveDirectoryOptions = { recursive = true }
 	local ok, err = pcall(fs.removeDirectory, path, opts)
 	assert(ok or not fs.exists(path), tostring(err))
 end
-
 local function guarded<T>(work: () -> T, cleanup: () -> ()): T
 	local ok, value = pcall(work)
 	cleanup()
@@ -132,12 +118,10 @@ local function guarded<T>(work: () -> T, cleanup: () -> ()): T
 	end
 	return value
 end
-
 type Acquire = (string, number?, number?, boolean?) -> string
 type Id = Lock.Identity
 type Wait = (number) -> ()
 type Fn<T> = () -> T
-
 local function runSession<T>(root: string, priority: boolean, limit: number, work: (Acquire) -> T, id: Id?, wait: Wait?): T
 	assert(limit >= 1 and limit % 1 == 0 and limit < math.huge, "expected a positive slot limit")
 	local priorities, queue = root .. "/priority", root .. "/queue"
@@ -217,7 +201,6 @@ local function runSession<T>(root: string, priority: boolean, limit: number, wor
 		end
 	end)
 end
-
 local function holdAll<T>(root: string, count: number, name: string, acquire: Acquire, work: Fn<T>): T
 	local held: { string } = {}
 	return guarded(function(): T
@@ -231,7 +214,6 @@ local function holdAll<T>(root: string, count: number, name: string, acquire: Ac
 		end
 	end)
 end
-
 function Slots.withRun<T>(root: string, priority: boolean, limit: number, work: (Reserve) -> T, id: Id?, wait: Wait?): T
 	return runSession(root, priority, limit, function(acquire)
 		return work(function(shard, first, last)
@@ -239,7 +221,6 @@ function Slots.withRun<T>(root: string, priority: boolean, limit: number, work: 
 		end)
 	end, id, wait)
 end
-
 function Slots.withChannel<T>(r: string, ch: string, n: number, p: boolean, f: Fn<T>, s: string?, id: Id?, w: Wait?): T
 	assert(ch:match("^[%w_%-]+$"), "invalid channel name")
 	local channelRoot = r .. "/" .. ch
@@ -250,24 +231,20 @@ function Slots.withChannel<T>(r: string, ch: string, n: number, p: boolean, f: F
 		end)
 	end, id, w)
 end
-
 function Slots.withAll<T>(r: string, n: number, p: boolean, f: Fn<T>, s: string?, id: Id?, w: Wait?): T
 	return runSession(r, p, n, function(acquire)
 		return holdAll(r, n, s or "all", acquire, f)
 	end, id, w)
 end
-
 local function reservation(root: string, ticket: string): (string, string)
 	local slot, marker = ticket:match("^(slot%-%d+)/(%d+%.[%w_]+%.[%w_%-]+)$")
 	assert(slot and marker, "invalid slot reservation")
 	return root .. "/" .. slot, marker
 end
-
 function Slots.adopt(root: string, ticket: string, identity: Lock.Identity?)
 	local path, marker = reservation(root, ticket)
 	fs.move(path .. "/" .. marker, path .. "/" .. owner(identity) .. "." .. marker)
 end
-
 function Slots.release(root: string, ticket: string)
 	local path, marker = reservation(root, ticket)
 	local listed, entries = pcall(fs.listDirectory, path)
@@ -283,7 +260,6 @@ function Slots.release(root: string, ticket: string)
 		end
 	end
 end
-
 export type Pool = { directory: string, limit: number, identity: Lock.Identity? }
 function Slots.drainBeforePause<T>(pool: Pool, pause: () -> (), work: () -> T): T
 	return runSession(pool.directory, true, pool.limit, function(acquire)

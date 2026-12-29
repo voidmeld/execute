@@ -9,17 +9,13 @@ export type Timer = {
 	read slowest: () -> Phase?,
 	read summary: () -> string,
 }
-
 local PhaseTiming = {}
-
 function PhaseTiming.seconds(value: number): string
 	return ("%.1fs"):format(value)
 end
-
 function PhaseTiming.share(value: number, total: number): string
 	return ("%d%%"):format(if total > 0 then math.floor(value / total * 100 + 0.5) else 0)
 end
-
 local function slowestOf(phases: { Phase }): Phase?
 	local found: Phase? = nil
 	for _, phase in phases do
@@ -29,7 +25,6 @@ local function slowestOf(phases: { Phase }): Phase?
 	end
 	return found
 end
-
 local function totalOf(phases: { Phase }): number
 	local total = 0
 	for _, phase in phases do
@@ -37,7 +32,6 @@ local function totalOf(phases: { Phase }): number
 	end
 	return total
 end
-
 function PhaseTiming.format(phases: { Phase }): string
 	if #phases == 0 then
 		return "no phases timed\n"
@@ -62,7 +56,6 @@ function PhaseTiming.format(phases: { Phase }): string
 	table.insert(lines, layout:format("total", PhaseTiming.seconds(total), PhaseTiming.share(total, total), ""))
 	return table.concat(lines)
 end
-
 function PhaseTiming.new(host: Host): Timer
 	local phases: { Phase } = {}
 	local function log(line: string)
@@ -113,5 +106,4 @@ function PhaseTiming.new(host: Host): Timer
 		end,
 	})
 end
-
 return table.freeze(PhaseTiming)

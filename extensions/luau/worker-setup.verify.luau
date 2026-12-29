@@ -1,13 +1,10 @@
 --!strict
 local Double = require("../../tools/test-double")
-
 local WorkerSetup = require("./worker-setup")
 local spec = require("../../tools/spec")
-
 local function warning(paths: string): string
 	return "dirty: " .. paths
 end
-
 return spec(function(it, expect, describe)
 	describe("worker setup", function()
 		it("reads the first line", function()
@@ -15,7 +12,6 @@ return spec(function(it, expect, describe)
 			expect(WorkerSetup.firstLine("only")):toBe("only")
 			expect(WorkerSetup.firstLine("")):toBe("")
 		end)
-
 		it("passes a command step", function()
 			local seen: { string }? = nil
 			local outcome = WorkerSetup.commandStep("sync", { "tool", "sync" }, function(command: { string })
@@ -27,7 +23,6 @@ return spec(function(it, expect, describe)
 			assert(seen)
 			expect((assert(seen))[2]):toBe("sync")
 		end)
-
 		it("fails a command step with stderr", function()
 			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function()
 				return { exitcode = 3, stdout = "out", stderr = "boom\ndetail" }
@@ -35,7 +30,6 @@ return spec(function(it, expect, describe)
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toBe("exit 3: boom")
 		end)
-
 		it("fails a command step with stdout fallback", function()
 			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function()
 				return { exitcode = 3, stdout = "fallback", stderr = "" }
@@ -43,7 +37,6 @@ return spec(function(it, expect, describe)
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toBe("exit 3: fallback")
 		end)
-
 		it("fails a command step that throws", function()
 			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function(): WorkerSetup.CommandResult
 				error("spawn failed")
@@ -51,7 +44,6 @@ return spec(function(it, expect, describe)
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toContain("spawn failed")
 		end)
-
 		it("skips an existing directory and creates a missing one", function()
 			local created: { string } = {}
 			local existing: { [string]: boolean } = { build = true }
@@ -62,7 +54,6 @@ return spec(function(it, expect, describe)
 			end)
 			assert(skipped.status == "SKIP")
 			expect(#created):toBe(0)
-
 			local made = WorkerSetup.directoryStep("build/generated", function(path: string): boolean
 				return existing[path] == true
 			end, function(path: string)
@@ -71,7 +62,6 @@ return spec(function(it, expect, describe)
 			assert(made.status == "PASS")
 			expect(created[1]):toBe("build/generated")
 		end)
-
 		it("fails a directory step that throws", function()
 			local failed = WorkerSetup.directoryStep("build", function(): boolean
 				return false
@@ -81,27 +71,23 @@ return spec(function(it, expect, describe)
 			assert(failed.status == "FAIL")
 			expect(failed.detail):toContain("read-only filesystem")
 		end)
-
 		it("parses dirty paths", function()
 			local paths = WorkerSetup.dirtyPaths(" M src/main.luau\n?? new.txt\ngarbage\n")
 			expect(#paths):toBe(2)
 			expect(paths[1]):toBe("src/main.luau")
 			expect(paths[2]):toBe("new.txt")
 		end)
-
 		it("passes a clean tree", function()
 			local clean = WorkerSetup.cleanTreeStep("tree", { exitcode = 0, stdout = "", stderr = "" }, warning)
 			assert(clean.status == "PASS")
 			expect(clean.detail):toBe("clean")
 		end)
-
 		it("warns about dirty paths", function()
 			local dirty =
 				WorkerSetup.cleanTreeStep("tree", { exitcode = 0, stdout = " M a\n M b\n", stderr = "" }, warning)
 			assert(dirty.status == "WARN")
 			expect(dirty.detail):toBe("dirty: a, b")
 		end)
-
 		it("truncates a long dirty list", function()
 			local lines: { string } = {}
 			for index = 1, 12 do
@@ -116,14 +102,12 @@ return spec(function(it, expect, describe)
 			expect(many.detail):toContain("and 2 more")
 			expect(many.detail).never:toContain("file11")
 		end)
-
 		it("warns when git is unavailable", function()
 			local unavailable =
 				WorkerSetup.cleanTreeStep("tree", { exitcode = 127, stdout = "", stderr = "git missing" }, warning)
 			assert(unavailable.status == "WARN")
 			expect(unavailable.detail):toContain("git missing")
 		end)
-
 		it("never calls a checkout fresh when a command it asked was killed", function()
 			local host: WorkerSetup.Host = {
 				run = function(command: { string }): WorkerSetup.CommandResult
@@ -155,7 +139,6 @@ return spec(function(it, expect, describe)
 				expect(outcome.status):toBe("FAIL")
 			end
 		end)
-
 		it("counts no failures for an empty plan", function()
 			expect(WorkerSetup.failureCount({})):toBe(0)
 		end)

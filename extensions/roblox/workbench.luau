@@ -1,7 +1,6 @@
 --!strict
 local json = require("@std/json")
 local OperatorBrief = require("../../tools/lib/operator-brief")
-
 export type Project = { name: string, path: string, port: number?, pid: number?, locked: boolean? }
 export type Observed = { sockets: string, memory: string }
 export type Window = {
@@ -33,19 +32,16 @@ export type Restart = {
 	stop: () -> (),
 	open: () -> (),
 }
-
 local Workbench = {}
 
 Workbench.SOCKETS = table.freeze({ "/usr/sbin/lsof", "-nP", "-iTCP", "-FpcnT" })
 Workbench.MEMORY = table.freeze({ "/bin/ps", "-x", "-o", "pid=,rss=" })
-
 function Workbench.port(source: string): number?
 	local parsed, value = pcall(json.deserialize, source)
 	local manifest = if parsed then json.asObject(value) else nil
 	local port = if manifest then manifest.servePort else nil
 	return if type(port) == "number" and port >= 1 and port <= 65535 and port % 1 == 0 then port else nil
 end
-
 function Workbench.mount(source: string, path: string): string
 	local manifest = assert(json.asObject(json.deserialize(source)), "expected a Rojo project")
 	local wrapper: { [string]: json.Value } = {}
@@ -57,7 +53,6 @@ function Workbench.mount(source: string, path: string): string
 	wrapper.tree = json.object({ ["$path"] = path })
 	return json.serialize(json.object(wrapper))
 end
-
 function Workbench.sockets(list: string, port: number, studio: number?): (boolean, boolean, number?)
 	local pid: number? = nil
 	local command, address = "", ""
@@ -80,7 +75,6 @@ function Workbench.sockets(list: string, port: number, studio: number?): (boolea
 	end
 	return server ~= nil, server ~= nil and connected, server
 end
-
 function Workbench.inspect(projects: { Project }, observed: Observed): { Window }
 	local memory: { [number]: number } = {}
 	for pid, kilobytes in observed.memory:gmatch("(%d+)[ \t]+(%d+)") do
@@ -107,7 +101,6 @@ function Workbench.inspect(projects: { Project }, observed: Observed): { Window 
 	end
 	return windows
 end
-
 function Workbench.select(windows: { Window }, names: { string }): ({ Window }?, string?)
 	if #names == 0 then
 		return windows, nil
@@ -127,7 +120,6 @@ function Workbench.select(windows: { Window }, names: { string }): ({ Window }?,
 	end
 	return selected, nil
 end
-
 function Workbench.open(windows: { Window }, host: OpenHost): string?
 	for _, window in windows do
 		local port = window.port
@@ -155,7 +147,6 @@ function Workbench.open(windows: { Window }, host: OpenHost): string?
 	end
 	return nil
 end
-
 function Workbench.reconnect(windows: { Window }, close: (Window) -> boolean): { string }
 	local closed: { string } = {}
 	for _, window in windows do
@@ -165,7 +156,6 @@ function Workbench.reconnect(windows: { Window }, close: (Window) -> boolean): {
 	end
 	return closed
 end
-
 function Workbench.restart(steps: Restart): string?
 	if not steps.take() then
 		return "workbench_locked"
@@ -182,7 +172,6 @@ function Workbench.restart(steps: Restart): string?
 	steps.release()
 	return if ran then problem else "workbench_restart_failed:" .. tostring(problem)
 end
-
 function Workbench.items(windows: { Window }, moves: Moves, limits: Limits): { OperatorBrief.Item }
 	local items: { OperatorBrief.Item } = {}
 	for _, window in windows do
@@ -217,5 +206,4 @@ function Workbench.items(windows: { Window }, moves: Moves, limits: Limits): { O
 	end
 	return items
 end
-
 return table.freeze(Workbench)

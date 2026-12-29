@@ -1,7 +1,6 @@
 --!strict
 local fs = require("@std/fs")
 local Files = require("./ops-files")
-
 local Retention = {}
 export type Set = { [string]: boolean }
 export type Target<T> = {
@@ -21,14 +20,12 @@ export type Policy<T> = {
 	identify: (string, string) -> (string?, string?),
 	targets: { Target<T> },
 }
-
 local function safePath(path: string)
 	assert(path ~= "" and path:sub(1, 1) ~= "/" and not path:find("[\\:]"), "expected a relative journal directory")
 	for _, part in path:split("/") do
 		assert(part ~= "" and part ~= "." and part ~= "..", "invalid journal directory")
 	end
 end
-
 local function directory(root: string, relative: string): string?
 	safePath(relative)
 	local path = root
@@ -48,12 +45,10 @@ local function directory(root: string, relative: string): string?
 	end
 	return path
 end
-
 function Retention.entries(root: string, relative: string): { fs.DirectoryEntry }
 	local path = directory(root, relative)
 	return if path then fs.listDirectory(path) else {}
 end
-
 local function history<T>(policy: Policy<T>, root: string, completed: string?): Set
 	local path = root .. "/" .. policy.history
 	local parent = policy.history:match("^(.+)/[^/]+$")
@@ -77,7 +72,6 @@ local function history<T>(policy: Policy<T>, root: string, completed: string?): 
 	end
 	return known
 end
-
 function Retention.run<T>(
 	root: string,
 	policy: Policy<T>,

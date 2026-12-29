@@ -3,7 +3,6 @@ local fs = require("@std/fs")
 local process = require("@lute/process")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local spec = require("./spec")
-
 return spec(function(it, expect, describe)
 	local routes = "\n## Where things are\n\n| Task | Search |\n| --- | --- |\n| Review | `rg -n review` |\n"
 	describe("agent instruction policy", function()

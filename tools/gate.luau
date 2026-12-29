@@ -1,12 +1,8 @@
 --!strict
-
 local Command = require("./lib/command-result")
 local process = require("@std/process")
-
 local fs = require("@std/fs")
-
 local binaries = require("../extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
-
 local USAGE =
 	"usage: lute run tools/gate.luau [--only producer]... [--tier name]... [--case id]... [--file spec]... [--name text] [--rerun] [--explain id] [--list]"
 local DIRECTORY = ".lute/tmp/execute-gate"
@@ -24,7 +20,6 @@ if #flags == 0 then
 		process.exit(1)
 	end
 end
-
 local inspecting = table.find(flags, "--list") ~= nil or table.find(flags, "--explain") ~= nil
 local installedByCaller = process.env.EXECUTE_PACKAGES_INSTALLED == "1" and fs.exists(".lpm")
 if not inspecting and not installedByCaller then
@@ -33,11 +28,9 @@ if not inspecting and not installedByCaller then
 		error(installed.stdout .. installed.stderr, 0)
 	end
 end
-
 local Gate = require("@verify/src/gate")
 local Lute = require("@verify/src/lute")
 local Packages = require("./lib/packages")
-
 local listed = process.run({ binaries.git, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
 assert(Command.passed(listed), listed.stderr)
 local luauFiles: { string } = {}
@@ -47,10 +40,8 @@ for path in string.gmatch(listed.stdout, "[^\r\n]+") do
 	end
 end
 table.sort(luauFiles)
-
 local specs = require("./test-manifest")
 assert(#specs > 0, "test corpus is empty")
-
 local analyze: { string } = {
 	"luau-lsp",
 	"analyze",
@@ -64,15 +55,12 @@ for _, path in luauFiles do
 	table.insert(analyze, path)
 	table.insert(format, path)
 end
-
 local function command(id: string, argv: { string }): Gate.ProducerDraft
 	return { id = id, kind = "command", argv = argv, tier = "fast" }
 end
-
 local function script(id: string, path: string): Gate.ProducerDraft
 	return command(id, { binaries.lute, "run", path })
 end
-
 local producers: { Gate.ProducerDraft } = {
 	script("license", "tools/check-license.luau"),
 	command("links", { binaries.lute, "run", "tools/check-links.luau", "--all" }),
@@ -131,7 +119,6 @@ for _, path in luauFiles do
 		table.insert(producers, script("example-" .. (string.match(path, "([^/]+)%.luau$") or path), path))
 	end
 end
-
 local exitCode = Lute.gate.cli({
 	id = "execute-gate",
 	producers = producers,

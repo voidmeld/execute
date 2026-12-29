@@ -1,9 +1,6 @@
 --!strict
-
 local Reports = require("./lane-reports")
-
 local Evidence = {}
-
 export type Waiver = "tooling-only" | "text-only"
 export type Waivers = {
 	allow: { Waiver }?,
@@ -31,7 +28,6 @@ export type Policy = {
 	waivers: Waivers?,
 	paths: ((string, { string }, string, string) -> { string })?,
 }
-
 export type Entry = { read name: string, read type: string }
 export type Disk = {
 	read exists: (string) -> boolean,
@@ -40,9 +36,7 @@ export type Disk = {
 	read listDirectory: (string) -> { read [number]: Entry },
 	read metadata: (string) -> { read size: number },
 }
-
 type Run = ({ string }, string) -> string
-
 local function matches(path: string, patterns: { string }): boolean
 	for _, pattern in patterns do
 		if path:find(pattern) then
@@ -51,11 +45,9 @@ local function matches(path: string, patterns: { string }): boolean
 	end
 	return false
 end
-
 local function words(text: string): string
 	return (text:gsub("(%l)(%u)", "%1 %2"):lower():gsub("[^%w]+", " "))
 end
-
 local function motion(text: string, prefixes: { string }): boolean
 	local value = " " .. words(text)
 	for _, prefix in prefixes do
@@ -65,7 +57,6 @@ local function motion(text: string, prefixes: { string }): boolean
 	end
 	return false
 end
-
 local function dataField(line: string): boolean
 	local code = line:match("^%s*(.-)%s*$") or ""
 	if code == "" or code:sub(1, 2) == "--" then
@@ -83,7 +74,6 @@ local function dataField(line: string): boolean
 	end
 	return true
 end
-
 local function inspect(diff: string, prefixes: { string }): (boolean, boolean)
 	local hunk, changed, fields, moving = false, false, true, false
 	for line in diff:gmatch("[^\n]+") do
@@ -100,7 +90,6 @@ local function inspect(diff: string, prefixes: { string }): (boolean, boolean)
 	end
 	return changed and fields, moving
 end
-
 local function field(block: { string }, key: string): string?
 	local prefix = key .. ":"
 	local result: string? = nil
@@ -114,7 +103,6 @@ local function field(block: { string }, key: string): string?
 	end
 	return result
 end
-
 local function claimed(block: { string }): Waiver?
 	local frames = field(block, "Frames") or ""
 	local reason = frames:match("^none%s*%((.-)%)$") or frames
@@ -125,7 +113,6 @@ local function claimed(block: { string }): Waiver?
 	local quote = if text then text:match('"([^"]+)"') or text:match("“(.-)”") or "" else ""
 	return if quote:find("%S") then "text-only" else nil
 end
-
 local function interpolated(line: string, at: number): (string?, number)
 	local kept = "`"
 	while at <= #line do
@@ -147,7 +134,6 @@ local function interpolated(line: string, at: number): (string?, number)
 	end
 	return nil, at
 end
-
 local function shape(line: string, luau: boolean): string
 	local kept = ""
 	local at = 1
@@ -197,7 +183,6 @@ local function shape(line: string, luau: boolean): string
 	end
 	return kept
 end
-
 local function literalsOnly(diff: string, path: string): boolean
 	local luau = path:match("%.luau?$") ~= nil
 	local hunk, compared, same = false, false, true
@@ -229,12 +214,10 @@ local function literalsOnly(diff: string, path: string): boolean
 	settle()
 	return compared and same
 end
-
 local function refusedLane(policy: Policy, lane: string?): boolean
 	local lanes = if policy.waivers then policy.waivers.refusedLanes else nil
 	return lanes ~= nil and matches(assert(lane, "name the lane to apply refusedLanes"), lanes)
 end
-
 local function waiverRefusal(
 	policy: Policy,
 	waiver: Waiver,
@@ -259,7 +242,6 @@ local function waiverRefusal(
 	end
 	return nil
 end
-
 local function frames(policy: Policy, interface: boolean, moving: boolean, files: { string }): ({ string }, boolean)
 	local labels, required, found = {}, {}, {}
 	local function add(group: { string }, needed: boolean)
@@ -305,7 +287,6 @@ local function frames(policy: Policy, interface: boolean, moving: boolean, files
 	end
 	return missing, clip
 end
-
 function Evidence.problem(
 	policy: Policy,
 	report: string,
@@ -396,7 +377,6 @@ function Evidence.problem(
 	end
 	return nil
 end
-
 function Evidence.report(policy: Policy, run: Run, disk: Disk): (string, string) -> string?
 	assert(#policy.devices > 0, "set at least one evidence device")
 	return function(repo, lane)
@@ -467,5 +447,4 @@ function Evidence.report(policy: Policy, run: Run, disk: Disk): (string, string)
 		return report
 	end
 end
-
 return table.freeze(Evidence)

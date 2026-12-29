@@ -1,13 +1,11 @@
 --!strict
 local BranchAge = {}
-
 export type Limits = { limit: number, warn: number? }
 export type Refs = { trunk: string, remote: string }
 export type Entry = { name: string, createdAt: number }
 export type Checkout = { path: string, behind: number }
 export type Item = { text: string, move: string?, broken: boolean?, kind: string? }
 export type Run = (argv: { string }) -> string
-
 local function lines(text: string): { string }
 	local out: { string } = {}
 	for line in text:gmatch("[^\n]+") do
@@ -15,25 +13,20 @@ local function lines(text: string): { string }
 	end
 	return out
 end
-
 local function span(seconds: number): string
 	return ("%g h"):format(seconds / 3600)
 end
-
 local function hours(seconds: number): string
 	return ("%.1f h"):format(seconds / 3600)
 end
-
 local function commitTime(run: Run, argv: { string }): number?
 	return tonumber(run(argv):match("%d+") or "")
 end
-
 local function oldestAhead(run: Run, base: string, ref: string): number?
 	local times = lines(run({ "git", "log", "--format=%ct", base .. ".." .. ref }))
 	local last = times[#times]
 	return if last ~= nil then tonumber(last) else nil
 end
-
 function BranchAge.created(run: Run, refs: Refs, name: string): number?
 	local reflog = lines(run({ "git", "reflog", "show", "--date=unix", "--format=%gd", "refs/heads/" .. name }))
 	local oldest = reflog[#reflog]
@@ -42,7 +35,6 @@ function BranchAge.created(run: Run, refs: Refs, name: string): number?
 		or oldestAhead(run, refs.remote .. "/" .. refs.trunk, name)
 		or commitTime(run, { "git", "log", "-1", "--format=%ct", name })
 end
-
 function BranchAge.read(run: Run, refs: Refs): { Entry }
 	local base = refs.remote .. "/" .. refs.trunk
 	local entries: { Entry } = {}
@@ -61,7 +53,6 @@ function BranchAge.read(run: Run, refs: Refs): { Entry }
 	end
 	return entries
 end
-
 function BranchAge.checkouts(run: Run, refs: Refs): { Checkout }
 	local found: { Checkout } = {}
 	local trunkTime = commitTime(run, { "git", "log", "-1", "--format=%ct", refs.remote .. "/" .. refs.trunk })
@@ -82,7 +73,6 @@ function BranchAge.checkouts(run: Run, refs: Refs): { Checkout }
 	end
 	return found
 end
-
 function BranchAge.items(entries: { Entry }, now: number, limits: Limits): { Item }
 	local items: { Item } = {}
 	for _, entry in entries do
@@ -107,25 +97,21 @@ function BranchAge.items(entries: { Entry }, now: number, limits: Limits): { Ite
 	end
 	return items
 end
-
 function BranchAge.checkoutItems(checkouts: { Checkout }, limits: Limits): { Item }
 	local items: { Item } = {}
 	for _, checkout in checkouts do
 		local text = ("checkout %s is %s behind the trunk"):format(checkout.path, hours(checkout.behind))
 		if checkout.behind >= limits.limit then
-			table.insert(items, {
-				text = text,
-				broken = true,
-				kind = "stale checkout",
-				move = "sync it to the trunk or delete it",
-			})
+			table.insert(
+				items,
+				{ text = text, broken = true, kind = "stale checkout", move = "sync it to the trunk or delete it" }
+			)
 		else
 			table.insert(items, { text = text })
 		end
 	end
 	return items
 end
-
 function BranchAge.stale(entries: { Entry }, now: number, limits: Limits): { string }
 	local names: { string } = {}
 	for _, entry in entries do
@@ -135,5 +121,4 @@ function BranchAge.stale(entries: { Entry }, now: number, limits: Limits): { str
 	end
 	return names
 end
-
 return BranchAge

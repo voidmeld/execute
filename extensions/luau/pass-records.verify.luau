@@ -1,8 +1,6 @@
 --!strict
-
 local PassRecords = require("./pass-records")
 local spec = require("../../tools/spec")
-
 local function memory(clock: { now: number }): (PassRecords.Store, { [string]: string })
 	local files: { [string]: string } = {}
 	local times: { [string]: number } = {}
@@ -42,7 +40,6 @@ local function memory(clock: { now: number }): (PassRecords.Store, { [string]: s
 	}
 	return store, files
 end
-
 local function git(status: string, tree: string): PassRecords.Git
 	return function(args: { string }): (boolean, string)
 		if args[1] == "status" then
@@ -53,7 +50,6 @@ local function git(status: string, tree: string): PassRecords.Git
 		return false, ""
 	end
 end
-
 return spec(function(it, expect, describe)
 	describe("pass records", function()
 		it("keys a clean checkout by its tree and refuses dirty checkouts and fresh runs", function()
@@ -65,7 +61,6 @@ return spec(function(it, expect, describe)
 				return false, ""
 			end, false)):toBeNil()
 		end)
-
 		it("reuses a pass only for the same tree, group and runtime and prunes old trees only", function()
 			local clock = { now = 1000 }
 			local store, files = memory(clock)

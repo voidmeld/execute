@@ -1,18 +1,15 @@
 --!strict
-
 local fs = require("@std/fs")
 local path = require("@std/path")
 local process = require("@std/process")
 local Hygiene = require("../../extensions/luau/lane-hygiene")
 local WorkerSetup = require("../../extensions/luau/worker-setup")
 local Command = require("./command-result")
-
 local function output(argv: { string }): string
 	local result = process.run(argv, { timeout = 60 })
 	assert(Command.passed(result), argv[1] .. ": " .. result.stderr)
 	return result.stdout
 end
-
 local function canonical(directory: string): string
 	local absolute = if directory:sub(1, 1) == "/" then directory else tostring(process.cwd()) .. "/" .. directory
 	if fs.exists(absolute) then
@@ -22,7 +19,6 @@ local function canonical(directory: string): string
 	assert(parent and name, "invalid directory: " .. absolute)
 	return path.format(path.resolve(canonical(if parent == "" then "/" else parent), name))
 end
-
 local function checkoutArguments(command: string, cwd: string?, paths: { [string]: boolean })
 	for option, after in command:gmatch("%s(%-%-?[%w%-]+)()") do
 		if option ~= "-C" and option ~= "--cd" then
@@ -53,7 +49,6 @@ local function checkoutArguments(command: string, cwd: string?, paths: { [string
 		end
 	end
 end
-
 local function census(): (string, { [string]: boolean })
 	local files = output({ "lsof", "-nP", "-F0fn" })
 	local working: { [string]: string } = {}
@@ -82,7 +77,6 @@ local function census(): (string, { [string]: boolean })
 	assert(observed, "incomplete process inventory")
 	return commands, openPaths
 end
-
 local function hygiene(config: Hygiene.Config, active: (name: string) -> boolean, notify: (string) -> ())
 	local root = canonical(config.lanesRoot)
 	local spelling = path.format(path.resolve(config.lanesRoot))
@@ -125,7 +119,6 @@ local function hygiene(config: Hygiene.Config, active: (name: string) -> boolean
 		end
 		return directory:sub(1, #root + 1) == root .. "/" and mentions(spelling .. directory:sub(#root + 1))
 	end
-
 	local scratch: string? = nil
 	local env: { [string]: string } = {}
 	for key, value in process.env do
@@ -175,5 +168,4 @@ local function hygiene(config: Hygiene.Config, active: (name: string) -> boolean
 		error(problem, 0)
 	end
 end
-
 return hygiene

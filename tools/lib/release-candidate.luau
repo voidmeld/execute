@@ -1,17 +1,10 @@
 --!strict
-
 local Command = require("./command-result")
 local process = require("@std/process")
 local Candidate = {}
-
 export type Candidate = { commit: string, files: { [string]: string } }
-export type Reader = {
-	commit: () -> string?,
-	clean: () -> boolean,
-	digest: (path: string) -> string?,
-}
+export type Reader = { commit: () -> string?, clean: () -> boolean, digest: (path: string) -> string? }
 export type Run = (command: { string }, options: process.ProcessRunOptions?) -> process.ProcessResult
-
 function Candidate.reader(root: string, run: Run, digest: (path: string) -> string?): Reader
 	local function git(...: string): string?
 		local result = run({ "git", "-C", root, ... })
@@ -31,7 +24,6 @@ function Candidate.reader(root: string, run: Run, digest: (path: string) -> stri
 		end,
 	}
 end
-
 function Candidate.problem(candidate: Candidate, reader: Reader): string?
 	local commit = reader.commit()
 	if commit == nil then
@@ -56,7 +48,6 @@ function Candidate.problem(candidate: Candidate, reader: Reader): string?
 	end
 	return nil
 end
-
 function Candidate.freeze(reader: Reader, paths: { string }): (Candidate?, string?)
 	local candidate: Candidate = { commit = reader.commit() or "", files = {} }
 	for _, path in paths do
@@ -69,5 +60,4 @@ function Candidate.freeze(reader: Reader, paths: { string }): (Candidate?, strin
 	local problem = Candidate.problem(candidate, reader)
 	return if problem then nil else candidate, problem
 end
-
 return Candidate

@@ -2,9 +2,7 @@
 local Double = require("./test-double")
 local spec = require("./spec")
 local ReleasePlan = require("./lib/release-plan")
-
 local COMMIT = string.rep("a", 40)
-
 local function draft(): ReleasePlan.Plan
 	return {
 		commit = COMMIT,
@@ -22,7 +20,6 @@ local function draft(): ReleasePlan.Plan
 		createdAt = 1700000000,
 	}
 end
-
 local function refusal(change: (ReleasePlan.Plan) -> ()): string?
 	local plan = draft()
 	change(plan)
@@ -30,11 +27,9 @@ local function refusal(change: (ReleasePlan.Plan) -> ()): string?
 	assert(created == nil, "expected the plan to be refused")
 	return problem
 end
-
 local function store(files: { [string]: string }, failing: string?)
 	return Double.store(files, Double.returns(failing))
 end
-
 return spec(function(it, expect, describe)
 	describe("release plan", function()
 		it("creates a copy of a complete plan and refuses an incomplete one", function()
@@ -91,7 +86,6 @@ return spec(function(it, expect, describe)
 			gateless.gates = {}
 			expect(ReleasePlan.create(gateless)):toBeTruthy()
 		end)
-
 		it("encodes the same text for the same plan and decodes it back", function()
 			local plan = assert(ReleasePlan.create(draft()))
 			local bytes = ReleasePlan.encode(plan)
@@ -122,7 +116,6 @@ return spec(function(it, expect, describe)
 			local plain = assert(ReleasePlan.create(gateless))
 			expect(ReleasePlan.decode(ReleasePlan.encode(plain))):toEqual(plain)
 		end)
-
 		it("refuses bytes that are not a plan or that hold an invalid plan", function()
 			local bytes = ReleasePlan.encode(assert(ReleasePlan.create(draft())))
 			local function problem(damaged: string): string?
@@ -148,7 +141,6 @@ return spec(function(it, expect, describe)
 				"release_plan_destination_duplicate:staging"
 			)
 		end)
-
 		it("writes a plan once and refuses a different plan at the same path", function()
 			local files: { [string]: string } = {}
 			local plan = assert(ReleasePlan.create(draft()))
@@ -168,7 +160,6 @@ return spec(function(it, expect, describe)
 			lossy.read = Double.returns(nil)
 			expect(ReleasePlan.write(lossy, "journal/plan.json", plan)):toBe("receipt_readback_failed")
 		end)
-
 		it("admits a destination only when it is planned and every required gate passed", function()
 			local plan = assert(ReleasePlan.create(draft()))
 			expect(ReleasePlan.problem(plan, nil, "staging")):toBe("release_plan_gate_unproven:build")

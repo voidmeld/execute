@@ -2,10 +2,8 @@
 local Brief = require("./lib/operator-brief")
 local Process = require("./lib/operator-process")
 local spec = require("./spec")
-
 local SEAT: Process.Seat = { as = "an established user on a phone", move = "use it and record a clip" }
 local GATE: Process.Gate = { name = "fixture gate", pattern = "fixture%-gate%.luau$", move = "write the gate" }
-
 local function budget(): Process.Budget
 	return {
 		used = "used (%d+)%%",
@@ -19,11 +17,9 @@ local function budget(): Process.Budget
 		over = "start no helper",
 	}
 end
-
 local function line(day: number, hour: number, used: number, left: number, unit: string?): string
 	return ("- 2026-01-%02d %02d:00 used %d%%, other 9%%, %d %s"):format(day, hour, used, left, unit or "h to reset")
 end
-
 local function judge(releases: { string }, quiet: { [string]: boolean }?): Brief.Item
 	return Process.judge({
 		label = "2026-01-01 run 3 at b0",
@@ -40,7 +36,6 @@ local function judge(releases: { string }, quiet: { [string]: boolean }?): Brief
 		end,
 	})[1]
 end
-
 return spec(function(it, expect, describe)
 	describe("operator process", function()
 		it("refuses dispatch until reports are read and overdue finished work is resolved", function()
@@ -58,7 +53,6 @@ return spec(function(it, expect, describe)
 			expect(blockers[2].move):toBe("resolve a")
 			expect(#Process.finishFirst({}, finished, 20, 10, action, action)):toBe(0)
 		end)
-
 		it("uses the first weakest layer of the latest row and counts every running lane", function()
 			local rows = {
 				{ { name = "Import", rank = 0, finding = "old" } },
@@ -76,7 +70,6 @@ return spec(function(it, expect, describe)
 			expect(Process.mission(rows, {}, 1, "review")[2].broken):toBeNil()
 			expect(Process.mission({}, {}, 1, "grade")[1].broken):toBe(true)
 		end)
-
 		it("counts releases on the requested day by their retained enqueue reason", function()
 			local releases: { Process.Release } = {
 				{ day = "today", reason = "visible" },
@@ -92,7 +85,6 @@ return spec(function(it, expect, describe)
 			expect(Process.releaseShare(releases, "today", visible, 1, "review")[1].move):toBe("review")
 			expect(Process.releaseShare(releases, "tomorrow", visible, 1, "review")[1].broken):toBeNil()
 		end)
-
 		it("lists only outstanding owner actions as information", function()
 			local items = Process.ownerWaits("- [ ] Choose scope\r\n- [x] Pick name\n- [ ] Grant access")
 			expect(#items):toBe(2)
@@ -115,7 +107,6 @@ return spec(function(it, expect, describe)
 			expect(found.broken):toBeNil()
 			expect(found.move):toBeNil()
 		end)
-
 		it("refuses an entry without evidence and a damaged ledger", function()
 			local entry: Process.Entry = { who = "Old Account", evidence = "clip.mp4" }
 			expect(pcall(Process.recordEntry, nil, "r1", entry, nil)):toBe(false)
@@ -125,7 +116,6 @@ return spec(function(it, expect, describe)
 			expect(pcall(Process.recordEntry, nil, "r1", { who = "a", evidence = "my clip.mp4" }, 9)):toBe(false)
 			expect(pcall(Process.entry, "r1 a clip.mp4\n", "r1")):toBe(false)
 		end)
-
 		it("lists a missing gate as broken and names the one that exists", function()
 			local missing = Process.gate("checks/01-first.luau\nchecks/02-second.luau", GATE)[1]
 			expect(missing.text):toBe("no fixture gate runs before a release")
@@ -135,7 +125,6 @@ return spec(function(it, expect, describe)
 			expect(found.text):toBe("fixture gate: checks/09-fixture-gate.luau")
 			expect(found.broken):toBeNil()
 		end)
-
 		it("reads the last judge run and the build it judged from a scoreboard", function()
 			local board =
 				"| Run | Search |\n| --- | --- |\n| 2026-01-01 run 1 at a1 | weak |\n| 2026-01-09 run 2 at b0 | fair |"
@@ -147,7 +136,6 @@ return spec(function(it, expect, describe)
 			expect(build):toBeNil()
 			expect((Process.lastRun("| Run | Search |"))):toBeNil()
 		end)
-
 		it("asks for the judge after the configured number of visible releases since its last run", function()
 			local waiting = judge({ "a9", "b1", "b1", "b2" })
 			expect(waiting.text):toBe("2 visible releases since 2026-01-01 run 3 at b0")
@@ -159,7 +147,6 @@ return spec(function(it, expect, describe)
 			expect(judge({ "b1", "b2", "b3" }, { b2 = true }).move):toBeNil()
 			expect(judge({ "b1", "b2", "b3", "b4" }, { b2 = true }).move):toBe("brief the judge")
 		end)
-
 		it("lists an idle simplification lane as broken only while the size is over its target", function()
 			local size: Process.Size =
 				{ what = "tools", lines = 420, target = 190, running = false, move = "brief one" }
@@ -173,7 +160,6 @@ return spec(function(it, expect, describe)
 			size.running, size.lines = false, 190
 			expect(#Process.simplify(size)):toBe(1)
 		end)
-
 		it("holds helpers while the burn rate is over what is left until the reset", function()
 			local now = budget().time({ year = 2026, month = 1, day = 2, hour = 10, min = 30 })
 			local within = Process.budget(line(2, 10, 61, 90) .. "\n" .. line(2, 2, 60, 98), now, budget())[1]
@@ -184,7 +170,6 @@ return spec(function(it, expect, describe)
 			expect(over.move):toBe("start no helper")
 			expect(over.broken):toBe(true)
 		end)
-
 		it("measures the burn inside one reset window and inside the configured span", function()
 			local now = budget().time({ year = 2026, month = 1, day = 3, hour = 11, min = 0 })
 			local reset = line(2, 20, 95, 2) .. "\n" .. line(3, 2, 1, 166) .. "\n" .. line(3, 10, 3, 158)
@@ -196,7 +181,6 @@ return spec(function(it, expect, describe)
 			local only = Process.budget(line(3, 10, 44, 0), now, budget())[1]
 			expect(only.text):toBe("used 44%, burning 0.00%/h, allowed 56.00%/h")
 		end)
-
 		it("lists a budget nobody has read lately as broken and refuses a ledger without a reading", function()
 			local now = budget().time({ year = 2026, month = 1, day = 2, hour = 10, min = 30 })
 			local stale = Process.budget(line(2, 2, 50, 98) .. "\n- 2026-01-02 10:00 used 51%", now, budget())[1]
@@ -206,7 +190,6 @@ return spec(function(it, expect, describe)
 			expect(pcall(Process.budget, "", now, budget())):toBe(false)
 			expect(pcall(Process.budget, "- 2026-01-02 10:00 other 9%, 5 h to reset", now, budget())):toBe(false)
 		end)
-
 		it("escalates blockers that stay open past the threshold and uses ownerAction when provided", function()
 			local blockers: { Process.Blocker } = {
 				{ id = "fresh", summary = "still within grace", since = 2000 },

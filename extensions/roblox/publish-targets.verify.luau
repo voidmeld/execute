@@ -1,21 +1,17 @@
 --!strict
 local spec = require("../../tools/spec")
 local PublishTargets = require("./publish-targets")
-
 local function row(name: string, universeId: string, placeId: string, output: string?): PublishTargets.Row
 	return { name = name, universeId = universeId, placeId = placeId, project = "default.project.json", output = output }
 end
-
 local function matrix(): { PublishTargets.Target }
 	return assert(PublishTargets.matrix({ row("staging", "10", "11"), row("production", "20", "21", "out/live.rbxl") }))
 end
-
 local function refusal(rows: { PublishTargets.Row }): string?
 	local targets, problem = PublishTargets.matrix(rows)
 	assert(targets == nil, "expected the matrix to be refused")
 	return problem
 end
-
 return spec(function(it, expect, describe)
 	describe("publish targets", function()
 		it("keeps declared order and derives a missing output from the target name", function()
@@ -37,7 +33,6 @@ return spec(function(it, expect, describe)
 				"out/live.rbxl",
 			})
 		end)
-
 		it("refuses a matrix that cannot name one build and one place per target", function()
 			expect(refusal({})):toBe("publish_targets_empty")
 			expect(refusal({ row("staging", "10", "11"), row("bad name", "20", "21") })):toBe(
@@ -65,7 +60,6 @@ return spec(function(it, expect, describe)
 			)
 			expect(PublishTargets.matrix({ row("staging", "10", "11"), row("production", "10", "12") })):toBeTruthy()
 		end)
-
 		it("selects named targets in matrix order and refuses an unknown or empty selection", function()
 			local targets = matrix()
 			local selected = assert(PublishTargets.select(targets, { "production", "staging", "production" }))
@@ -80,7 +74,6 @@ return spec(function(it, expect, describe)
 			expect(empty):toBeNil()
 			expect(emptyProblem):toBe("publish_targets_empty")
 		end)
-
 		it("builds every target and reports each failure without stopping", function()
 			local commands: { string } = {}
 			local builds = PublishTargets.build(matrix(), function(command: { string }): PublishTargets.CommandResult
@@ -108,7 +101,6 @@ return spec(function(it, expect, describe)
 			expect(thrown[2].detail):toBe("build_exit_1:no output")
 			expect(thrown[2].target.name):toBe("production")
 		end)
-
 		it("publishes in order and attempts nothing after the first unsettled target", function()
 			local attempted: { string } = {}
 			local rows = PublishTargets.each(
@@ -121,7 +113,6 @@ return spec(function(it, expect, describe)
 			expect(attempted):toEqual({ "staging", "production" })
 			expect(rows[2].version):toBe("7")
 			expect(PublishTargets.settled(rows)):toBeNil()
-
 			attempted = {}
 			rows = PublishTargets.each(matrix(), function(target: PublishTargets.Target): (string, string, string?)
 				table.insert(attempted, target.name)
@@ -135,7 +126,6 @@ return spec(function(it, expect, describe)
 			local unsettled = assert(PublishTargets.settled(rows))
 			expect(unsettled.target.name):toBe("staging")
 			expect(unsettled.reason):toBe("readback_unavailable")
-
 			rows = PublishTargets.each(matrix(), function(target: PublishTargets.Target): (string, string, string?)
 				if target.name == "production" then
 					error("journal closed", 0)

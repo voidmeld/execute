@@ -1,18 +1,15 @@
 --!strict
-
 export type Group = {
 	name: string,
 	paths: { string },
 	specs: { string },
 	checks: { { string } },
 }
-
 export type Selection = {
 	groups: { Group },
 	specs: { string },
 	checks: { { string } },
 }
-
 local function matches(path: string, patterns: { string }): boolean
 	for _, pattern in patterns do
 		if string.match(path, pattern) ~= nil then
@@ -21,7 +18,6 @@ local function matches(path: string, patterns: { string }): boolean
 	end
 	return false
 end
-
 local function touched(paths: { string }, groups: { Group }): { Group }
 	local out: { Group } = {}
 	for _, group in groups do
@@ -34,7 +30,6 @@ local function touched(paths: { string }, groups: { Group }): { Group }
 	end
 	return out
 end
-
 local function unowned(paths: { string }, groups: { Group }): { string }
 	local out: { string } = {}
 	for _, path in paths do
@@ -51,7 +46,6 @@ local function unowned(paths: { string }, groups: { Group }): { string }
 	end
 	return out
 end
-
 local function select(
 	paths: { string },
 	groups: { Group },
@@ -82,10 +76,4 @@ local function select(
 	end
 	return { groups = owners, specs = specs, checks = checks }
 end
-
-return {
-	matches = matches,
-	touched = touched,
-	unowned = unowned,
-	select = select,
-}
+return { matches = matches, touched = touched, unowned = unowned, select = select }

@@ -1,8 +1,6 @@
 --!strict
-
 local Path = require("@std/path")
 local json = require("@std/json")
-
 type Entry = { name: string, rev: string?, sourceKind: string, source: string, installPath: string }
 type Lock = {
 	packages: { [string]: Entry },
@@ -15,9 +13,7 @@ type Host = {
 	list: (string) -> { string },
 	manifest: (string) -> Manifest,
 }
-
 local Notices = {}
-
 local function packageRoot(entry: Entry, key: string, store: string): (string, string?)
 	if entry.sourceKind == "path" then
 		return entry.source, nil
@@ -26,11 +22,9 @@ local function packageRoot(entry: Entry, key: string, store: string): (string, s
 	assert(folder and content and folder ~= "." and folder ~= "..", key .. " has an invalid pkg.lock.luau installPath")
 	return store .. "/" .. folder, if content == "." then nil else content
 end
-
 local function appendText(lines: { string }, field: string, value: string)
 	table.insert(lines, ("\t\t%s = %q,"):format(field, value))
 end
-
 function Notices.render(host: Host, lock: Lock, store: string): string
 	local keys = {}
 	for key in lock.packages do
@@ -78,16 +72,13 @@ function Notices.render(host: Host, lock: Lock, store: string): string
 	table.insert(lines, "")
 	return table.concat(lines, "\n")
 end
-
 local function child(node: json.Value?, key: string): json.Value?
 	local object = if node ~= nil then json.asObject(node) else nil
 	return if object then object[key] else nil
 end
-
 local function relative(root: string, dir: string, file: string): string
 	return (Path.format(Path.relative(root, Path.resolve(dir, (file:gsub("\\", "/"))))):gsub("\\", "/"))
 end
-
 function Notices.checkProject(lock: Lock, project: json.Value, file: string, output: string, mirror: string?)
 	local root = Path.format(Path.resolve("."))
 	local directory = Path.dirname(Path.resolve(root, file))
@@ -146,5 +137,4 @@ function Notices.checkProject(lock: Lock, project: json.Value, file: string, out
 	end
 	inspect(tree)
 end
-
 return table.freeze(Notices)

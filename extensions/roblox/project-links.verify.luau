@@ -3,7 +3,6 @@ local Impacted = require("../luau/impacted-groups")
 local ProjectLinks = require("./project-links")
 local ScanRoots = require("../luau/scan-roots")
 local spec = require("../../tools/spec")
-
 local LOBBY = [[{
 	"name": "lobby",
 	"globIgnorePaths": ["**/*.verify.luau", "places/lobby/notes/**", "shared/draft?.luau"],
@@ -37,11 +36,9 @@ local paths: { string } = {}
 for path in files do
 	table.insert(paths, path)
 end
-
 local function read(path: string): string?
 	return files[path]
 end
-
 return spec(function(it, expect, describe)
 	describe("Rojo projects as impact inputs", function()
 		it("lists what a project mounts, without its ignored paths", function()
@@ -55,7 +52,6 @@ return spec(function(it, expect, describe)
 				"shared/init.luau",
 			})
 		end)
-
 		it("selects a check by the project that it names and the code that project reaches", function()
 			local groups: { Impacted.Group } = {
 				{ name = "lobby", entries = { "lobby.verify.luau" } },
@@ -82,7 +78,6 @@ return spec(function(it, expect, describe)
 			expect(selected("shared-old/init.luau")):toEqual({})
 			expect(selected("missing.project.json")):toEqual({ "lobby" })
 		end)
-
 		it("finds a project named from the file's own folder, and works beside scanned directories", function()
 			local function strict(path: string): string?
 				assert(path:match("%.%w+$"), "is a directory: " .. path)
@@ -99,7 +94,6 @@ return spec(function(it, expect, describe)
 			expect((Impacted.select({ "places/arena/arena.server.luau" }, groups, source))):toEqual({ "near" })
 			expect((Impacted.select({ "docs/a.md" }, groups, source))):toEqual({ "scan" })
 		end)
-
 		it("refuses a project that it cannot read", function()
 			local refused: { [string]: string } = {
 				["[]"] = "is not a project",

@@ -1,27 +1,20 @@
 --!strict
 local json = require("@std/json")
-
 local Journal = {}
-
 export type Store = { read: (path: string) -> string?, write: (path: string, bytes: string) -> () }
-
 local function stem(canonical: string): string
 	assert(canonical:sub(-5) == ".json", "expected a .json journal path")
 	return canonical:sub(1, -6)
 end
-
 function Journal.attemptPath(canonical: string, commit: string, suffix: string): string
 	return stem(canonical) .. "." .. commit .. "." .. suffix .. ".json"
 end
-
 function Journal.payloadPath(canonical: string, commit: string, extension: string): string
 	return stem(canonical) .. "." .. commit .. "." .. extension
 end
-
 function Journal.statusSuffix(status: string): string
 	return (status:gsub("_", "-")):lower()
 end
-
 function Journal.observationPath(
 	canonical: string,
 	commit: string,
@@ -31,21 +24,18 @@ function Journal.observationPath(
 ): string
 	return Journal.attemptPath(canonical, commit, status:lower() .. "-" .. digest(bytes))
 end
-
 function Journal.write(store: Store, path: string, bytes: string): string?
 	if not pcall(store.write, path, bytes) then
 		return "receipt_write_failed"
 	end
 	return if store.read(path) == bytes then nil else "receipt_readback_failed"
 end
-
 function Journal.writeOnce(store: Store, path: string, bytes: string): string?
 	if store.read(path) ~= nil then
 		return "immutable_receipt_exists"
 	end
 	return Journal.write(store, path, bytes)
 end
-
 local function same(left: unknown, right: unknown): boolean
 	if type(left) ~= "table" or type(right) ~= "table" then
 		return left == right
@@ -71,7 +61,6 @@ local function same(left: unknown, right: unknown): boolean
 	end
 	return true
 end
-
 function Journal.sameDocument(left: string?, right: string): boolean
 	if left == nil then
 		return false
@@ -80,7 +69,6 @@ function Journal.sameDocument(left: string?, right: string): boolean
 	local rightOk, rightDocument = pcall(json.deserialize, right)
 	return leftOk and rightOk and same(leftDocument, rightDocument)
 end
-
 function Journal.writeOnceDocument(store: Store, path: string, bytes: string): string?
 	local recorded = store.read(path)
 	if recorded ~= nil then
@@ -91,7 +79,6 @@ function Journal.writeOnceDocument(store: Store, path: string, bytes: string): s
 	end
 	return if Journal.sameDocument(store.read(path), bytes) then nil else "receipt_readback_failed"
 end
-
 function Journal.record(
 	store: Store,
 	canonical: string,
@@ -118,7 +105,6 @@ function Journal.record(
 	end
 	return immutable, nil
 end
-
 function Journal.epochSeconds(value: unknown): number?
 	if type(value) ~= "string" then
 		return nil
@@ -136,7 +122,6 @@ function Journal.epochSeconds(value: unknown): number?
 	local days = era * 146097 + dayOfEra - 719468
 	return days * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)
 end
-
 function Journal.landedSince(attemptedAt: number, updateTime: unknown): (boolean?, number?)
 	local updated = Journal.epochSeconds(updateTime)
 	if updated == nil then
@@ -144,14 +129,12 @@ function Journal.landedSince(attemptedAt: number, updateTime: unknown): (boolean
 	end
 	return updated >= math.floor(attemptedAt), updated
 end
-
 export type RootHost = {
 	readFile: (string) -> string?,
 	listDirectory: (string) -> { string },
 	createReceipt: (string, string) -> (),
 	ensureDirectory: (string) -> (),
 }
-
 function Journal.rooted(roots: { string }, host: RootHost)
 	local primary = assert(roots[1], "journal requires a primary root")
 	return {
@@ -188,5 +171,4 @@ function Journal.rooted(roots: { string }, host: RootHost)
 		end,
 	}
 end
-
 return Journal

@@ -7,13 +7,10 @@ local spec = require("./spec")
 local WorkerSetup = require("../extensions/luau/worker-setup")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local KILLED = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
-
 local function run(command: { string }): process.ProcessResult
 	return process.run(command)
 end
-
 return spec(function(it, expect, _, inDirectory)
 	it("gives every ending of a real command one verdict", function()
 		local cases: { { script: string, code: number, interruption: string? } } = {
@@ -37,7 +34,6 @@ return spec(function(it, expect, _, inDirectory)
 			expect(settled.ok):toBe(case.code == 0)
 		end
 	end)
-
 	it("fails an ending that it cannot read", function()
 		expect(Command.code({ exitcode = 0 })):toBe(0)
 		expect(Command.code({ exitcode = 0, ok = false })):toBe(1)
@@ -46,7 +42,6 @@ return spec(function(it, expect, _, inDirectory)
 		local killed: Command.Ended = { exitcode = 0, signal = "9" }
 		expect(Command.settle(killed)):toEqual({ exitcode = 137, signal = "9" })
 	end)
-
 	it("never counts a killed command as a pass", function()
 		local result = Runner.run({
 			label = "check",
@@ -67,7 +62,6 @@ return spec(function(it, expect, _, inDirectory)
 		expect(build.ok):toBe(false)
 		expect(build.detail):toBe("build_exit_137:partial")
 	end)
-
 	inDirectory("keeps both sides when the merge tool dies while the row driver runs it", "killed-merge", function(root)
 		fs.createDirectory(root .. "/bin")
 		fs.writeStringToFile(root .. "/bin/git", "#!/bin/sh\necho partial\nkill -KILL $$\n")

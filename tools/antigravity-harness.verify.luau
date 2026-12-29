@@ -2,14 +2,11 @@
 local json = require("@std/json")
 local spec = require("./spec")
 local Antigravity = require("./lib/antigravity-harness")
-
 local TOKEN = "fixture-session-secret"
 local HOME = "/home/owner"
 local DAEMON = HOME .. "/.gemini/antigravity/daemon"
-
 type Call = { method: string, body: json.Object, headers: { [string]: string } }
 type Reply = (body: json.Object) -> (number, string)
-
 local function catalog(): json.Object
 	return json.object({
 		models = json.object({
@@ -31,7 +28,6 @@ local function catalog(): json.Object
 		}),
 	})
 end
-
 local function server(routes: { [string]: Reply }): (Antigravity.Post, { Call })
 	local calls: { Call } = {}
 	local function post(url: string, headers: { [string]: string }, body: string): (number, string)
@@ -46,11 +42,9 @@ local function server(routes: { [string]: Reply }): (Antigravity.Post, { Call })
 	end
 	return post, calls
 end
-
 local function ok(value: json.Object): (number, string)
 	return 200, json.serialize(value)
 end
-
 local function deps(post: Antigravity.Post, files: { [string]: string }?): (Antigravity.Deps, { number })
 	local clock = { 1000 }
 	local hub = files
@@ -79,11 +73,9 @@ local function deps(post: Antigravity.Post, files: { [string]: string }?): (Anti
 	},
 		clock
 end
-
 local function connection(post: Antigravity.Post): Antigravity.Connection
 	return { address = "127.0.0.1:4242", token = TOKEN, post = post, catalog = catalog() }
 end
-
 local function step(kind: string, status: string, response: string?, calls: boolean?): json.Object
 	local object = json.object({ type = "CORTEX_STEP_TYPE_" .. kind, status = "CORTEX_STEP_STATUS_" .. status })
 	if response or calls then
@@ -94,9 +86,7 @@ local function step(kind: string, status: string, response: string?, calls: bool
 	end
 	return object
 end
-
 type Frame = { steps: { json.Object }, run: string, subagents: { string }? }
-
 local function timeline(frames: { Frame }, clock: { number }): (Antigravity.Post, { Call })
 	local start = clock[1]
 	local function frame(): Frame
@@ -128,7 +118,6 @@ local function timeline(frames: { Frame }, clock: { number }): (Antigravity.Post
 		end,
 	})
 end
-
 local function request(timeout: number?): Antigravity.Request
 	return {
 		workspaces = { "/work/lane one" },
@@ -139,7 +128,6 @@ local function request(timeout: number?): Antigravity.Request
 		poll = 10,
 	}
 end
-
 return spec(function(it, expect, describe)
 	describe("antigravity connection", function()
 		it("refuses when the app has written no language server hub", function()
@@ -150,7 +138,6 @@ return spec(function(it, expect, describe)
 			expect(problem):toContain("Antigravity is not running")
 			expect(problem):toContain("no language server hub file in " .. DAEMON)
 		end)
-
 		it("refuses when the hub's language server does not answer, without echoing the token", function()
 			local post = server({
 				GetAvailableModels = function(): (number, string)
@@ -168,7 +155,6 @@ return spec(function(it, expect, describe)
 			local _, refused = Antigravity.connect(HOME, unreachable)
 			expect(refused):toContain("could not reach the language server: connection refused")
 		end)
-
 		it("connects through the hub's port and sends the token only as a header", function()
 			local post, calls = server({
 				GetAvailableModels = function(): (number, string)
@@ -183,7 +169,6 @@ return spec(function(it, expect, describe)
 			expect(json.asObject(connected.catalog.models)):toBeTruthy()
 		end)
 	end)
-
 	describe("antigravity models", function()
 		it("maps tier aliases through the catalog's tiers and passes ids and enums through", function()
 			local models = catalog()
@@ -198,7 +183,6 @@ return spec(function(it, expect, describe)
 				"model retired-1 is not offered; use flash_lite, flash, pro or one of: deep-xhigh, lite-1, quick-1, spent-1"
 			)
 		end)
-
 		it("reports an exhausted model so the queue holds new starts until its reset", function()
 			local spent, problem = Antigravity.resolveModel(catalog(), "spent-1")
 			expect(spent):toBeNil()
@@ -208,7 +192,6 @@ return spec(function(it, expect, describe)
 			expect(harness.exhaustedUntil(log, 1796700000)):toBe(1796802867)
 			expect(harness.exhaustedUntil("antigravity: done conversation x\n", 1796700000)):toBeNil()
 		end)
-
 		it(
 			"builds a secondary harness with light, medium and heavy on explicit Gemini model ids, heavy on Neon at maximum thinking",
 			function()
@@ -247,7 +230,6 @@ return spec(function(it, expect, describe)
 			end
 		)
 	end)
-
 	describe("antigravity conversation", function()
 		it("binds the workdir, titles the conversation and sends the brief on the resolved model", function()
 			local post, calls = server({
@@ -273,7 +255,6 @@ return spec(function(it, expect, describe)
 			expect(json.serialize(calls[3].body.items)):toBe('[{"text":"Do the brief."}]')
 			expect(json.serialize(calls[3].body.cascadeConfig)):toBe('{"plannerConfig":{"planModel":"MODEL_QUICK"}}')
 		end)
-
 		it("refuses a conversation the server bound to another folder or an unknown model", function()
 			local post, calls = server({
 				StartCascade = function(): (number, string)
@@ -289,7 +270,6 @@ return spec(function(it, expect, describe)
 			expect(modelProblem):toContain("model retired-1 is not offered")
 			expect(#calls):toBe(1)
 		end)
-
 		it("waits through the idle start and tool steps, then returns the final message", function()
 			local fake, clock = deps((server({})))
 			local post, calls = timeline({
@@ -328,7 +308,6 @@ return spec(function(it, expect, describe)
 			end
 			expect(offsets):toEqual({ 0, 1, 2, 3, 4 })
 		end)
-
 		it("takes the final message only after every subagent is idle and its report is answered", function()
 			local fake, clock = deps((server({})))
 			local started = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Auditing in parallel.") }
@@ -350,7 +329,6 @@ return spec(function(it, expect, describe)
 			expect(result.report):toBe("All findings are in.")
 			expect(clock[1]):toBe(1070)
 		end)
-
 		it("stops with a blocked report when a step waits for a decision in the app", function()
 			local fake, clock = deps((server({})))
 			local post = timeline({
@@ -371,7 +349,6 @@ return spec(function(it, expect, describe)
 			)
 			expect(result.report):toContain("Last message:\nI need to run the installer.")
 		end)
-
 		it("fails only after the conversation stays idle without a final message", function()
 			local fake, clock = deps((server({})))
 			local post = timeline({
@@ -384,7 +361,6 @@ return spec(function(it, expect, describe)
 				"the conversation ended with a CORTEX_STEP_TYPE_RUN_COMMAND step in CORTEX_STEP_STATUS_ERROR"
 			)
 		end)
-
 		it("cancels a run that outlives its timeout and reports the last message", function()
 			local fake, clock = deps((server({})))
 			local post, calls = timeline({
@@ -400,7 +376,6 @@ return spec(function(it, expect, describe)
 			expect(result.report):toContain("no final message within 30s; the run was cancelled")
 			expect(result.report):toContain("Last message:\nStill reading.")
 		end)
-
 		it("gives up when the app stops answering", function()
 			local fake = deps(function(): (number, string)
 				return 0, "connection refused"
@@ -412,7 +387,6 @@ return spec(function(it, expect, describe)
 			)
 		end)
 	end)
-
 	describe("antigravity helper arguments", function()
 		it("reads the workdir, report and model, then options", function()
 			local parsed, report = Antigravity.parseArgs({
@@ -437,7 +411,6 @@ return spec(function(it, expect, describe)
 			local trailing = Antigravity.parseArgs({ "/trees/lane/", "/r", "flash" })
 			expect(assert(trailing).title):toBe("lane")
 		end)
-
 		it("rejects missing arguments, relative paths and unknown options", function()
 			local _, _, usage = Antigravity.parseArgs({ "/trees/lane" })
 			expect(usage):toContain("usage: antigravity-helper <workdir> <report> <model>")

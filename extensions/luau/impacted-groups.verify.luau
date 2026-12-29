@@ -1,8 +1,6 @@
 --!strict
-
 local Impacted = require("./impacted-groups")
 local spec = require("../../tools/spec")
-
 local files: { [string]: string } = {
 	["tests/Ui.verify.luau"] = 'local Button = require("@src/ui/Button")\nlocal Theme = require("./Theme")',
 	["tests/Theme.luau"] = 'return require("../src/ui/palette")',
@@ -16,19 +14,16 @@ local files: { [string]: string } = {
 	["src/server/Store.luau"] = "return {}",
 	["checks/ui.journey"] = 'require("@src/server/Store")',
 }
-
 local source: Impacted.Source = {
 	read = function(path: string): string?
 		return files[path]
 	end,
 	aliases = { src = "./src", Shared = "src/shared/", tool = "~/.tool" },
 }
-
 local groups: { Impacted.Group } = {
 	{ name = "ui", entries = { "checks/ui.journey", "tests/Ui.verify.luau" } },
 	{ name = "server", entries = { "tests/Server.verify.luau" }, reads = { "^data/" } },
 }
-
 return spec(function(it, expect, describe)
 	describe("impacted groups", function()
 		it("selects a group whose entries reach a changed file through relative and aliased requires", function()
@@ -38,23 +33,19 @@ return spec(function(it, expect, describe)
 				expect(causes.ui):toBe(path)
 			end
 		end)
-
 		it("selects a group when its entry changes or a required file is deleted", function()
 			expect((Impacted.select({ "checks/ui.journey" }, groups, source))):toEqual({ "ui" })
 			expect((Impacted.select({ "src/ui/Gone.luau" }, groups, source))):toEqual({ "ui" })
 		end)
-
 		it("reads requires from Luau files only and ignores aliases outside the repository", function()
 			expect((Impacted.select({ "src/server/Store.luau" }, groups, source))):toEqual({ "server" })
 			expect((Impacted.select({ "x" }, groups, source))):toEqual({})
 		end)
-
 		it("selects a group for a changed path that matches what it reads at run time", function()
 			local selected, causes = Impacted.select({ "data/rows.json" }, groups, source)
 			expect(selected):toEqual({ "server" })
 			expect(causes.server):toBe("data/rows.json")
 		end)
-
 		it("follows the links that a source adds, to files, directories and names", function()
 			local first: Impacted.Links = function(path)
 				return if path == "src/ui/Text.luau" then { "data/labels.json" } else {}
@@ -69,7 +60,6 @@ return spec(function(it, expect, describe)
 			end
 			expect((Impacted.select({ "texts/en.txt" }, { groups[1] }, linked))):toEqual({})
 		end)
-
 		it("keeps declaration order and reads each file once", function()
 			local reads: { [string]: number } = {}
 			local counted: Impacted.Source = {
@@ -88,7 +78,6 @@ return spec(function(it, expect, describe)
 				expect({ path = path, count = count }):toEqual({ path = path, count = 1 })
 			end
 		end)
-
 		it("lists string requires in source order", function()
 			expect(Impacted.requires("require('./a')\nrequire \"@b/c\"\nrequire(name)")):toEqual({ "./a", "@b/c" })
 		end)

@@ -3,7 +3,6 @@ local function utcOffset(at: number): number
 	local sign, hour, minute = os.date("%z", at):match("^([+-])(%d%d)(%d%d)$")
 	return (if sign == "-" then -1 else 1) * (assert(tonumber(hour)) * 3600 + assert(tonumber(minute)) * 60)
 end
-
 local function printedReset(message: string, now: number): number?
 	local epoch = message:match('resets?[_%s]?at["%s:=]+(%d+)')
 	if epoch and #epoch == 10 then
@@ -29,7 +28,6 @@ local function printedReset(message: string, now: number): number?
 	if amount and tonumber(amount) and unit and units[unit] then
 		return now + math.ceil(assert(tonumber(amount)) * units[unit])
 	end
-
 	local hint = message:match("try again at%s+(.+)") or message:match('resets?[_%s]?at["%s:=]+(.+)')
 	if not hint then
 		return nil
@@ -74,7 +72,6 @@ local function printedReset(message: string, now: number): number?
 	elseif not hint:match("^%d%d?:") then
 		return nil
 	end
-
 	local wall = os.time({
 		year = date.year,
 		month = date.month,
@@ -92,7 +89,6 @@ local function printedReset(message: string, now: number): number?
 	end
 	return reset
 end
-
 return function(signals: { string }, ignored: { string }, retrySeconds: number): (string, number) -> number?
 	return function(tail: string, now: number): number?
 		local message = ""

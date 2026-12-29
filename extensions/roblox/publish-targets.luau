@@ -1,7 +1,6 @@
 --!strict
 local Fields = require("../../tools/lib/release-fields")
 local Command = require("../../tools/lib/command-result")
-
 export type Row = { name: string, universeId: string, placeId: string, project: string, output: string? }
 export type Target = { name: string, universeId: string, placeId: string, project: string, output: string }
 export type CommandResult = {
@@ -14,9 +13,7 @@ export type CommandResult = {
 }
 export type Build = { target: Target, ok: boolean, detail: string }
 export type Publication = { target: Target, status: string, reason: string, version: string? }
-
 local PublishTargets = {}
-
 function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 	if #rows == 0 then
 		return nil, "publish_targets_empty"
@@ -64,7 +61,6 @@ function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 	end
 	return targets, nil
 end
-
 function PublishTargets.select(targets: { Target }, names: { string }): ({ Target }?, string?)
 	local known: { [string]: boolean } = {}
 	for _, target in targets do
@@ -88,11 +84,9 @@ function PublishTargets.select(targets: { Target }, names: { string }): ({ Targe
 	end
 	return selected, nil
 end
-
 function PublishTargets.buildCommand(target: Target): { string }
 	return { "rojo", "build", target.project, "--output", target.output }
 end
-
 local function lastLine(text: string): string?
 	local found: string? = nil
 	for line in text:gmatch("[^\r\n]+") do
@@ -102,7 +96,6 @@ local function lastLine(text: string): string?
 	end
 	return found
 end
-
 function PublishTargets.build(targets: { Target }, run: (command: { string }) -> CommandResult): { Build }
 	local builds: { Build } = {}
 	for _, target in targets do
@@ -120,7 +113,6 @@ function PublishTargets.build(targets: { Target }, run: (command: { string }) ->
 	end
 	return builds
 end
-
 function PublishTargets.each(
 	targets: { Target },
 	publish: (target: Target) -> (string, string, string?)
@@ -148,7 +140,6 @@ function PublishTargets.each(
 	end
 	return rows
 end
-
 function PublishTargets.settled(rows: { Publication }): Publication?
 	for _, row in rows do
 		if row.status ~= "PUBLISHED" then
@@ -157,5 +148,4 @@ function PublishTargets.settled(rows: { Publication }): Publication?
 	end
 	return nil
 end
-
 return table.freeze(PublishTargets)

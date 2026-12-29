@@ -1,10 +1,7 @@
 --!strict
-
 export type Result = { text: string, conflicts: number }
 export type ThreeWay = (base: string, ours: string, theirs: string, width: number) -> string
-
 local RowMerge = {}
-
 local function key(line: string): string?
 	if string.sub(line, 1, 1) ~= "|" then
 		return nil
@@ -13,9 +10,7 @@ local function key(line: string): string?
 	local trimmed = cell and string.match(cell, "^%s*(.-)%s*$")
 	return if trimmed and trimmed ~= "" then trimmed else nil
 end
-
 type Index = { rows: { [string]: string }, order: { string } }
-
 local function index(lines: { string }): Index?
 	local byKey: { [string]: string } = {}
 	local order: { string } = {}
@@ -29,7 +24,6 @@ local function index(lines: { string }): Index?
 	end
 	return { rows = byKey, order = order }
 end
-
 local function mergeRows(base: { string }, ours: { string }, theirs: { string }): { string }?
 	local baseIndex, ourIndex, theirIndex = index(base), index(ours), index(theirs)
 	if not baseIndex or not ourIndex or not theirIndex then
@@ -94,11 +88,9 @@ local function mergeRows(base: { string }, ours: { string }, theirs: { string })
 	end
 	return out
 end
-
 local function marker(width: number, character: string): string
 	return string.rep(character, width)
 end
-
 local function startsWith(line: string, prefix: string): boolean
 	if string.sub(line, 1, #prefix) ~= prefix then
 		return false
@@ -106,7 +98,6 @@ local function startsWith(line: string, prefix: string): boolean
 	local rest = string.sub(line, #prefix + 1, #prefix + 1)
 	return rest == "" or rest == " "
 end
-
 function RowMerge.merge(base: string, ours: string, theirs: string, threeWay: ThreeWay): Result
 	local width = 7
 	for _, text in { base, ours, theirs } do
@@ -154,5 +145,4 @@ function RowMerge.merge(base: string, ours: string, theirs: string, threeWay: Th
 	end
 	return { text = table.concat(out, "\n"), conflicts = conflicts }
 end
-
 return table.freeze(RowMerge)

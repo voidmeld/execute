@@ -6,7 +6,6 @@ local LandQueue = require("./lib/land-queue")
 local LaneProcess = require("./lib/lane-process")
 local Queue = require("./lib/lane-operations")
 local spec = require("./spec")
-
 type Fake = { parent: number, command: string, cpu: string, stopped: boolean, identity: string }
 type World = {
 	root: string,
@@ -21,7 +20,6 @@ type World = {
 	tick: () -> (),
 	helper: (name: string, pid: number, children: { [number]: string }) -> (),
 }
-
 local function world(directory: string): World
 	local root, trees = directory .. "/ops", directory .. "/trees"
 	fs.createDirectory(root .. "/queue", { makeParents = true })
@@ -134,13 +132,8 @@ local function world(directory: string): World
 			processes[pid] =
 				{ parent = 1, command = "helper", cpu = "0:01", stopped = false, identity = "start " .. pid }
 			for child, command in children do
-				processes[child] = {
-					parent = pid,
-					command = command,
-					cpu = "0:01",
-					stopped = false,
-					identity = "start " .. child,
-				}
+				processes[child] =
+					{ parent = pid, command = command, cpu = "0:01", stopped = false, identity = "start " .. child }
 			end
 			fs.createDirectory(trees .. "/" .. name)
 			local file = root .. "/runs.tsv"
@@ -152,7 +145,6 @@ local function world(directory: string): World
 		end,
 	}
 end
-
 return spec(function(_, expect, describe, inDirectory)
 	local function stopped(at: World): { number }
 		local found: { number } = {}
@@ -164,14 +156,12 @@ return spec(function(_, expect, describe, inDirectory)
 		table.sort(found)
 		return found
 	end
-
 	local function landing(at: World)
 		at.processes[900] = { parent = 1, command = "landing", cpu = "0:01", stopped = false, identity = "start 900" }
 		LandQueue.enqueue(at.root .. "/land-queue", "ready")
 		at.tick()
 		assert(LandQueue.inspect(at.root .. "/land-queue", at.deps.identity).alive)
 	end
-
 	describe("helpers during a landing", function()
 		inDirectory(
 			"stops the newest helpers with their children, spares a named check and resumes them",
@@ -181,13 +171,8 @@ return spec(function(_, expect, describe, inDirectory)
 				at.helper("a", 10, { [11] = "tool" })
 				at.helper("b", 20, { [21] = "tool", [22] = "lute run check" })
 				at.helper("c", 30, {})
-				at.processes[23] = {
-					parent = 22,
-					command = "worker",
-					cpu = "0:01",
-					stopped = false,
-					identity = "start 23",
-				}
+				at.processes[23] =
+					{ parent = 22, command = "worker", cpu = "0:01", stopped = false, identity = "start 23" }
 				landing(at)
 				expect(stopped(at)):toEqual({})
 				at.policy.landingPause = { keep = 1, spare = { "run check" } }
@@ -213,7 +198,6 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(fs.exists(at.root .. "/landing-pauses")):toBe(false)
 			end
 		)
-
 		inDirectory(
 			"resumes helpers after a crash, a removed policy or a failed tick, never a reused process",
 			"landing-pause-crash",
@@ -258,7 +242,6 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(stopped(at)):toEqual({})
 			end
 		)
-
 		inDirectory(
 			"leaves its own helper and a process that something else stopped, and caps new starts while a landing runs",
 			"landing-pause-shared",
@@ -275,13 +258,10 @@ return spec(function(_, expect, describe, inDirectory)
 				local own = assert(at.deps.tree)
 				at.deps.tree = function(pid)
 					local entries = own(pid)
-					table.insert(entries, {
-						pid = process.pid(),
-						parent = pid,
-						stopped = false,
-						cpu = "0:01",
-						command = "lanes tick",
-					})
+					table.insert(
+						entries,
+						{ pid = process.pid(), parent = pid, stopped = false, cpu = "0:01", command = "lanes tick" }
+					)
 					return entries
 				end
 				local before = #at.signals
@@ -299,7 +279,6 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(pcall(at.tick)):toBe(false)
 			end
 		)
-
 		inDirectory(
 			"stops and resumes a real helper tree through the standard host",
 			"landing-pause-host",
@@ -347,7 +326,6 @@ return spec(function(_, expect, describe, inDirectory)
 			end
 		)
 	end)
-
 	describe("reported helpers", function()
 		local function report(at: World)
 			at.helper("a", 10, { [11] = "tool server" })
@@ -355,7 +333,6 @@ return spec(function(_, expect, describe, inDirectory)
 			at.policy.reportedIdleSeconds = 300
 			at.deps.wait = function() end
 		end
-
 		inDirectory(
 			"waits until no process of the tree used CPU, then ends the whole tree",
 			"idle-tree",
@@ -377,7 +354,6 @@ return spec(function(_, expect, describe, inDirectory)
 				)
 			end
 		)
-
 		inDirectory(
 			"never ends a helper with another child, or a process that took a child's PID",
 			"idle-children",
@@ -402,7 +378,6 @@ return spec(function(_, expect, describe, inDirectory)
 			end
 		)
 	end)
-
 	describe("stale continuations", function()
 		local function continuation(at: World, name: string, pid: string)
 			local file = at.root .. "/runs.tsv"
@@ -419,7 +394,6 @@ return spec(function(_, expect, describe, inDirectory)
 			end
 			return names
 		end
-
 		inDirectory(
 			"prunes a landed or relaned lane without a worktree and keeps every other request",
 			"prune-continuations",

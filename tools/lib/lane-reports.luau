@@ -1,8 +1,8 @@
 --!strict
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
 local Files = require("./ops-files")
 local Reports = {}
-
 export type Store = {
 	names: () -> { string },
 	report: (string) -> string?,
@@ -10,7 +10,6 @@ export type Store = {
 	record: (string, string) -> (),
 	digest: (string) -> string,
 }
-
 function Reports.store(root: string): Store
 	return {
 		names = function()
@@ -39,7 +38,6 @@ function Reports.store(root: string): Store
 		digest = Files.sha256,
 	}
 end
-
 function Reports.unread(store: Store): { string }
 	local unread = {}
 	for _, lane in store.names() do
@@ -51,9 +49,8 @@ function Reports.unread(store: Store): { string }
 	table.sort(unread)
 	return unread
 end
-
 function Reports.acknowledge(store: Store, lane: string): string
-	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	assert(lane:match(Ops.LANE_NAME), "invalid lane name")
 	local report = store.report(lane)
 	assert(report and report ~= "", "no report for " .. lane)
 	store.record(lane, store.digest(report))
@@ -62,13 +59,10 @@ end
 
 Reports.SUMMARY =
 	"a summary block of at most 8 lines: a Verdict: line holding exactly one of the words ready, blocked or finding, then exactly one each of the Commits:, Checks: (with exit codes), Frames:, Unproven: and Next: lines"
-
 function Reports.lastMessagePath(report: string): string
 	return report:gsub("%.txt$", "") .. ".last-message"
 end
-
 local KEYS = { "Verdict", "Commits", "Checks", "Frames", "Unproven", "Next" }
-
 function Reports.summary(report: string): { string }
 	local block: { string } = {}
 	for line in (report .. "\n"):gmatch("([^\n]*)\n") do
@@ -79,7 +73,6 @@ function Reports.summary(report: string): { string }
 	end
 	return block
 end
-
 function Reports.summaryProblem(report: string?): string?
 	if not report or report == "" then
 		return "no report: write one starting with " .. Reports.SUMMARY
@@ -105,5 +98,4 @@ function Reports.summaryProblem(report: string?): string?
 	end
 	return nil
 end
-
 return Reports

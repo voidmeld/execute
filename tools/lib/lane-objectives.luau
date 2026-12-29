@@ -1,10 +1,8 @@
 --!strict
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
-
 local Objectives = {}
-
-local NAME = "^[%w][%w_%.%-]*$"
-
+local NAME = Ops.LANE_NAME
 function Objectives.anchors(markdown: string): { [string]: boolean }
 	local found: { [string]: boolean } = {}
 	for anchor in markdown:gmatch('<a name="([^"]+)"') do
@@ -12,7 +10,6 @@ function Objectives.anchors(markdown: string): { [string]: boolean }
 	end
 	return found
 end
-
 function Objectives.successor(name: string, taken: (string) -> boolean): string
 	local stem, suffix = name:match("^(.-)%-(%d+)$")
 	local base = if stem and stem ~= "" then stem else name
@@ -22,7 +19,6 @@ function Objectives.successor(name: string, taken: (string) -> boolean): string
 	end
 	return ("%s-%d"):format(base, count)
 end
-
 function Objectives.instruction(objective: string, path: string, resource: string): string
 	return table.concat({
 		"",
@@ -34,7 +30,6 @@ function Objectives.instruction(objective: string, path: string, resource: strin
 		"",
 	}, "\n")
 end
-
 function Objectives.promote(
 	next: string,
 	queue: string,
@@ -61,5 +56,4 @@ function Objectives.promote(
 		print(successor .. "\tqueued after " .. lane)
 	end
 end
-
 return Objectives

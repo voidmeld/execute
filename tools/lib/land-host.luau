@@ -11,7 +11,6 @@ local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
 local task = require("@std/task")
-
 local LandHost = {}
 export type Detach = {
 	state: (Landing.Config) -> string,
@@ -34,7 +33,6 @@ export type Policy = {
 	releaseOutput: ((string) -> ())?,
 	releaseHold: ((string) -> string?)?,
 }
-
 local function begins(command: { string }, prefix: { string }): boolean
 	for i, value in prefix do
 		if command[i] ~= value then
@@ -43,14 +41,12 @@ local function begins(command: { string }, prefix: { string }): boolean
 	end
 	return true
 end
-
 export type Deps = {
 	run: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult,
 	releaseRunning: () -> boolean,
 	interrupted: () -> boolean,
 	owner: ((number) -> string?)?,
 }
-
 local function quoted(argv: { string }): string
 	local words: { string } = {}
 	for _, word in argv do
@@ -58,7 +54,6 @@ local function quoted(argv: { string }): string
 	end
 	return table.concat(words, " ")
 end
-
 local function real(policy: Policy): Deps
 	local interrupted = false
 	local signals: { process.Signal } = { "SIGINT", "SIGTERM", "SIGHUP" }
@@ -75,7 +70,6 @@ local function real(policy: Policy): Deps
 		end,
 	}
 end
-
 function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): Peers.Commands
 	local deps = injected or real(policy)
 	local function waitForPoll()
@@ -104,7 +98,6 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		assert(Command.passed(result), table.concat(command, " ") .. ": " .. policy.summary(Runner.detail(result)))
 		return result
 	end
-
 	local function beforeRelease(cwd: string)
 		if policy.beforeRelease then
 			policy.beforeRelease(function(argv)
@@ -131,7 +124,6 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 	local function mergeOnly(command: { string }): boolean
 		return #command == 4 and begins(command, { "git", "merge", "--ff-only" })
 	end
-
 	local detached: Peers.Detached? = nil
 	local detach = policy.detach
 	if detach then
@@ -237,7 +229,6 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 			end,
 		}
 	end
-
 	local function release(command: { string }, cwd: string, peers: Peers.Source?): process.ProcessResult
 		while deps.releaseRunning() do
 			waitForPoll()
@@ -315,5 +306,4 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		waitForPoll = waitForPoll,
 	}
 end
-
 return LandHost

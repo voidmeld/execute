@@ -1,10 +1,8 @@
 --!strict
-
 local json = require("@std/json")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax")
 local visitor = require("@std/syntax/visitor")
-
 type Names = { [string]: boolean }
 type Map = { [string]: string }
 type Counts = { [string]: number }
@@ -22,7 +20,6 @@ export type Disk = {
 	read exists: (string) -> boolean,
 	read listDirectory: (string) -> { read [number]: Entry },
 }
-
 local function aliases(source: string): Map
 	local result: Map = {}
 	local walk = visitor.create()
@@ -45,7 +42,6 @@ local function aliases(source: string): Map
 	visitor.visitBlock(parser.parse(source).root, walk)
 	return result
 end
-
 local function imports(root: syntax.CstStatBlock, used: Names)
 	local walk = visitor.create()
 	walk.visitExprCall = function(node: syntax.CstExprCall): boolean
@@ -61,7 +57,6 @@ local function imports(root: syntax.CstStatBlock, used: Names)
 	end
 	visitor.visitBlock(root, walk)
 end
-
 local function installedRules(mount: string, disk: Disk): { string }
 	local paths = {}
 	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
@@ -77,7 +72,6 @@ local function installedRules(mount: string, disk: Disk): { string }
 	table.sort(paths)
 	return paths
 end
-
 local function installedMount(configured: Map, name: string, revision: string): (string?, string?)
 	local mount = (configured[name] or ""):gsub("^%./", ""):gsub("/$", "")
 	if mount == "packages/" .. name or mount == ".lpm/" .. name .. "@" .. revision then
@@ -85,7 +79,6 @@ local function installedMount(configured: Map, name: string, revision: string): 
 	end
 	return nil, ".config.luau: bind @" .. name .. " to the installed " .. revision .. " package"
 end
-
 local function audit(
 	pins: Map,
 	configured: Map,
@@ -116,7 +109,6 @@ local function audit(
 	table.sort(failures)
 	return failures
 end
-
 local function compare(current: Counts, limits: Counts): ({ string }, { string })
 	local increases, reductions = {}, {}
 	for key, count in current do
@@ -133,21 +125,13 @@ local function compare(current: Counts, limits: Counts): ({ string }, { string }
 	table.sort(reductions)
 	return increases, reductions
 end
-
 local ROBLOX_ALIASES: { [string]: boolean } = { self = true, game = true }
-local VENDOR_SEGMENTS: { [string]: boolean } = {
-	[".lpm"] = true,
-	packages = true,
-	Packages = true,
-	vendor = true,
-	node_modules = true,
-}
-
+local VENDOR_SEGMENTS: { [string]: boolean } =
+	{ [".lpm"] = true, packages = true, Packages = true, vendor = true, node_modules = true }
 local function normalizePath(value: string): string
 	local slashed = value:gsub("\\", "/"):gsub("^%./", ""):gsub("/+$", "")
 	return slashed
 end
-
 local function isVendorPath(value: string): boolean
 	for segment in value:gmatch("[^/]+") do
 		if VENDOR_SEGMENTS[segment] then
@@ -156,7 +140,6 @@ local function isVendorPath(value: string): boolean
 	end
 	return false
 end
-
 local function collectRojoPaths(node: unknown, out: { string })
 	if type(node) ~= "table" then
 		return
@@ -172,7 +155,6 @@ local function collectRojoPaths(node: unknown, out: { string })
 		end
 	end
 end
-
 local function rojoRuntimePaths(projectSource: string): { string }
 	local ok, decoded = pcall(json.deserialize, projectSource)
 	if not ok or type(decoded) ~= "table" then
@@ -190,7 +172,6 @@ local function rojoRuntimePaths(projectSource: string): { string }
 	table.sort(paths)
 	return paths
 end
-
 local function runtimeMatcher(roots: { string }): (string) -> boolean
 	local cleanedRoots: { string } = {}
 	for _, root in roots do
@@ -211,7 +192,6 @@ local function runtimeMatcher(roots: { string }): (string) -> boolean
 		return false
 	end
 end
-
 local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
 	local matches = runtimeMatcher(roots)
 	local runtime: { string }, other: { string } = {}, {}
@@ -220,7 +200,6 @@ local function runtimeFiles(files: { string }, roots: { string }): ({ string }, 
 	end
 	return runtime, other
 end
-
 local function runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
 	local failures: { string } = {}
 	local matches = runtimeMatcher(roots)
@@ -257,7 +236,6 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 	table.sort(failures)
 	return failures
 end
-
 local function duplicates(lock: string): { string }
 	local revisions: { [string]: { string } } = {}
 	for key in lock:gmatch('%["([^"@]+@[^"]+)"%]%s*=') do
@@ -285,7 +263,6 @@ local function duplicates(lock: string): { string }
 	table.sort(failures)
 	return failures
 end
-
 local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
 	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
 		return lock.path, nil
@@ -312,7 +289,6 @@ local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (strin
 	end
 	return lock.path, nil
 end
-
 return table.freeze({
 	aliases = aliases,
 	imports = imports,

@@ -5,26 +5,27 @@ local fs = require("@std/fs")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax/types")
 local visitor = require("@std/syntax/visitor")
-
 local OWNER = "tools/lib/command-result.luau"
 local FIELDS = { ok = true, exitcode = true, signal = true, timedOut = true }
 local RECORDS: { [string]: { string } } = {
 	["examples/release-single-place.luau"] = { "verdict.ok" },
 	["examples/ship.luau"] = { "build.ok", "outcome.ok" },
 	["extensions/roblox/cloud-selftest.luau"] = { "job.ok" },
-	["extensions/roblox/open-cloud.luau"] = { "fields.ok", "response.ok" },
+	["extensions/roblox/cloud-credentials.luau"] = { "fields.ok" },
+	["extensions/roblox/open-cloud.luau"] = { "response.ok" },
+	["extensions/roblox/test-transaction.luau"] = { "outcome.ok", "final.ok" },
 	["extensions/roblox/publish-smoke.luau"] = { "reading.ok" },
 	["templates/product/ecosystem/src/server/main.server.luau.template"] = { "begin().ok", "close().ok" },
 	["tools/lib/check-runner.luau"] = { "Command.timedOut" },
 	["tools/lib/checkout-check.luau"] = { "record.exitcode" },
 	["tools/lib/derived-cache.luau"] = { "job.ok" },
-	["tools/lib/lane-operations.luau"] = { "deps.signal" },
+	["tools/lib/lane-owners.luau"] = { "deps.signal" },
+	["tools/lib/lane-runs.luau"] = { "deps.signal" },
 	["tools/lib/phase-timing.luau"] = { "phase.ok" },
 	["tools/lib/promotion.luau"] = { "outcome.ok" },
 	["tools/lib/release-pipeline.luau"] = { "job.ok" },
 	["tools/lib/release-verdict.luau"] = { "check.ok", "verdict.ok" },
 }
-
 local function receiver(expression: syntax.CstExpr): string
 	if expression.tag == "local" then
 		return expression.token.text
@@ -37,7 +38,6 @@ local function receiver(expression: syntax.CstExpr): string
 	end
 	return "(expression)"
 end
-
 local findings: { string } = {}
 local currentPath = ""
 local function read(line: number, name: string, field: string): boolean

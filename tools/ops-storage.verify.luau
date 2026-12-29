@@ -3,7 +3,6 @@ local fs = require("@std/fs")
 local spec = require("./spec")
 local Slots = require("./lib/ops-slots")
 local Retention = require("./lib/ops-retention")
-
 return spec(function(_, expect, describe, inDirectory)
 	describe("shared machine resources", function()
 		inDirectory(

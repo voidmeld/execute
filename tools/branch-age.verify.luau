@@ -1,11 +1,9 @@
 --!strict
 local spec = require("./spec")
 local BranchAge = require("./lib/branch-age")
-
 local HOUR = 3600
 local LIMITS: BranchAge.Limits = { limit = 6 * HOUR, warn = 5 * HOUR }
 local REFS: BranchAge.Refs = { trunk = "trunk", remote = "upstream" }
-
 return spec(function(it, expect, describe)
 	describe("branch age", function()
 		it("warns before the limit, breaks at it and lists younger branches plainly", function()
@@ -26,7 +24,6 @@ return spec(function(it, expect, describe)
 			expect(BranchAge.items(entries, now, { limit = 2 * HOUR })[2].kind):toBe("stale branch")
 			expect(BranchAge.items({ entries[2] }, now, { limit = 12 * HOUR })[1].kind):toBeNil()
 		end)
-
 		it("dates local branches by reflog creation and remote ones by their oldest commit ahead", function()
 			local outputs: { [string]: string } = {
 				["for-each-ref refs/heads"] = "trunk\nwork/young\n",
@@ -51,7 +48,6 @@ return spec(function(it, expect, describe)
 			expect(BranchAge.created(run, REFS, "work/young")):toBe(1000)
 			expect(BranchAge.created(run, REFS, "work/missing")):toBeNil()
 		end)
-
 		it("lets detached checkouts live long but flags one the limit behind the trunk", function()
 			local function run(argv: { string }): string
 				if argv[2] == "worktree" then

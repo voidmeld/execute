@@ -1,13 +1,7 @@
 --!strict
-
 local Pins = require("../../extensions/roblox/ecosystem/pins")
-
 export type File = { path: string, text: string }
-export type Host = {
-	exists: (path: string) -> boolean,
-	write: (path: string, text: string) -> (),
-}
-
+export type Host = { exists: (path: string) -> boolean, write: (path: string, text: string) -> () }
 local Scaffold = {}
 local documents = { "AGENTS", "STRATEGY", "STATE", "OPERATOR", "BACKLOG", "FEATURES", "ACCEPTANCE" }
 local ecosystemFiles = {
@@ -38,7 +32,6 @@ local routes = table.concat({
 	"| Check a change | `rg -n 'check-' tools/check.luau` | [Check](tools/check.luau), [policy](tools/agentic.policy), [size limits](tools/bloat.policy)<place> |",
 	"",
 }, "\n")
-
 local function entry(name: string, source: string, rev: string): string
 	return ('\t\t\t%s = {\n\t\t\t\tsourceKind = "github",\n\t\t\t\tsource = "%s",\n\t\t\t\trev = "%s",\n\t\t\t},\n'):format(
 		name,
@@ -46,7 +39,6 @@ local function entry(name: string, source: string, rev: string): string
 		rev
 	)
 end
-
 function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean?): { File }
 	assert(
 		rev:match("^v%d+%.%d+%.%d+$") or (#rev == 40 and rev:match("^%x+$")),
@@ -152,7 +144,6 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 	add(pr, read(pr))
 	return files
 end
-
 function Scaffold.write(files: { File }, host: Host): { string }
 	local kept: { string } = {}
 	for _, file in files do
@@ -164,5 +155,4 @@ function Scaffold.write(files: { File }, host: Host): { string }
 	end
 	return kept
 end
-
 return table.freeze(Scaffold)

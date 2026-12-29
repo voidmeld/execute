@@ -1,14 +1,11 @@
 --!strict
-
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 return spec(function(it, expect)
 	local lute = tostring(process.execPath())
 	local tools = tostring(process.cwd()) .. "/tools/"
-
 	local function project(body: (repo: string, check: (name: string, ...string) -> (boolean, string)) -> ())
 		Temporary.run(Temporary.root(), "repository-checks", function(repo)
 			assert(process.run({ "git", "init", "-q", "-b", "main" }, { cwd = repo }).ok)
@@ -20,7 +17,6 @@ return spec(function(it, expect)
 			return true
 		end)
 	end
-
 	it("checks a consumer's MIT license under its own copyright line", function()
 		project(function(repo, check)
 			local holder = "Copyright (c) 2031 Example Maintainers"
@@ -40,7 +36,6 @@ return spec(function(it, expect)
 			expect((check("check-license", "--unknown=1"))):toBe(false)
 		end)
 	end)
-
 	it("allows a consumer's own comment directives and still rejects other comments", function()
 		project(function(repo, check)
 			fs.writeStringToFile(repo .. "/a.luau", "--!strict\n-- selene: allow(unused)\nreturn 1\n")
@@ -54,7 +49,6 @@ return spec(function(it, expect)
 			expect(why):toContain("b.luau")
 		end)
 	end)
-
 	it("finds a command result that is judged by its raw fields", function()
 		project(function(repo, check)
 			local function judged(source: string): (boolean, string)
@@ -78,7 +72,6 @@ return spec(function(it, expect)
 			expect((judged("return 1\n"))):toBe(false)
 		end)
 	end)
-
 	it("adds a consumer's leakage rules, exclusions and literal allowances", function()
 		project(function(repo, check)
 			fs.writeStringToFile(repo .. "/notes.md", "The harbour codename ships next.\n")

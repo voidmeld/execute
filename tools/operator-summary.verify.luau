@@ -2,15 +2,12 @@
 local spec = require("./spec")
 local Brief = require("./lib/operator-brief")
 local Checklist = require("./lib/checklist")
-
 local RELEASE = string.rep("a", 40)
 local NOW = 1767571200
 local MOVES = { resume = "resume it", enter = "enter it", fix = "fix it" }
-
 local function live(entry: Brief.Live): Brief.Release
 	return { live = entry, limit = 20, moves = MOVES }
 end
-
 return spec(function(it, expect, describe)
 	describe("operator summaries", function()
 		it("prints routes in order and shares one model across efforts", function()
@@ -27,7 +24,6 @@ return spec(function(it, expect, describe)
 			)
 			expect(Brief.routing({})):toBe("Routing: no helper is configured.")
 		end)
-
 		it("shows a live release, its entry result and a separate hold", function()
 			local release =
 				live({ release = RELEASE, subject = "New door", entry = { result = "pass", value = 8 }, ahead = 2 })
@@ -45,7 +41,6 @@ return spec(function(it, expect, describe)
 				broken = true,
 			})
 		end)
-
 		it("puts an unentered, slow or refused release first", function()
 			local release = live({
 				release = RELEASE,
@@ -62,7 +57,6 @@ return spec(function(it, expect, describe)
 			expect(Brief.release(release)[2].text):toBe("entering it took 31 s, over 20")
 			expect(Brief.release({ moves = MOVES })):toEqual({ { text = "no published release identified" } })
 		end)
-
 		it("reads its own previous line to report checklist velocity", function()
 			local before: Checklist.Tally = { rows = 4, counts = { pass = 1, fail = 2, other = 1 }, unscripted = 3 }
 			local after: Checklist.Tally = { rows = 5, counts = { pass = 3, fail = 2 }, unscripted = 1 }
@@ -74,7 +68,6 @@ return spec(function(it, expect, describe)
 			)
 			expect(Brief.velocity("Velocity", after, second):find("+2", 1, true)):toBe(nil)
 		end)
-
 		it("makes a whole review due by age or once every assigned gap lands", function()
 			local landed: { [string]: boolean } = { door = true }
 			local cadence: Brief.Cadence = {
@@ -97,7 +90,6 @@ return spec(function(it, expect, describe)
 			cadence.records = ""
 			expect(Brief.cadence(cadence)[1].text):toBe("whole review due: no completed run is recorded")
 		end)
-
 		it("adds urgent lines above the composed next move", function()
 			local brief = Brief.compose({}, "pick the next item", 3)
 			expect(Brief.prepend(brief, {})):toBe(brief)

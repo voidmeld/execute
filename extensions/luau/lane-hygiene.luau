@@ -1,8 +1,6 @@
 --!strict
-
 local WorkerSetup = require("./worker-setup")
 local Command = require("../../tools/lib/command-result")
-
 export type Config = {
 	repo: string,
 	trunk: string,
@@ -18,15 +16,12 @@ export type Host = {
 	now: () -> number,
 	notify: (line: string) -> (),
 }
-
 type Tree = { path: string, physical: string, ref: string?, head: string?, held: boolean, missing: boolean }
 type Branch = { tip: string, date: number, tree: string }
-
 local function checked(argv: { string }, result: WorkerSetup.CommandResult): string
 	assert(Command.passed(result), table.concat(argv, " ") .. ": " .. result.stderr)
 	return result.stdout
 end
-
 local function worktrees(raw: string, canonical: (string) -> string): { Tree }
 	local trees: { Tree } = {}
 	for record in raw:gmatch("(.-)%z%z") do
@@ -49,11 +44,9 @@ local function worktrees(raw: string, canonical: (string) -> string): { Tree }
 	assert(#trees > 0, "empty worktree list")
 	return trees
 end
-
 local function inside(path: string, directory: string): boolean
 	return path:sub(1, #directory + 1) == directory .. "/"
 end
-
 local function hygiene(config: Config, host: Host)
 	local repo = config.repo
 	local root = host.canonical(config.lanesRoot)
@@ -103,7 +96,6 @@ local function hygiene(config: Config, host: Host)
 			git(repo, "fetch", "--prune", "--all", "--no-auto-maintenance")
 		end)
 	end
-
 	local branches: { [string]: Branch } = {}
 	local ordered: { string } = {}
 	local remoteTrunks: { [string]: boolean } = {}
@@ -146,7 +138,6 @@ local function hygiene(config: Config, host: Host)
 			detached[tree.physical] = true
 		end
 	end
-
 	local function inspect(tree: Tree?, branch: string?, ref: Branch, removable: boolean)
 		local path = if tree then tree.physical else nil
 		local name = branch or assert(path)
@@ -231,7 +222,6 @@ local function hygiene(config: Config, host: Host)
 		git(repo, "update-ref", "--no-deref", "-d", fullRef, ref.tip)
 		host.notify("REMOVED " .. branch .. " " .. tree.path)
 	end
-
 	for index, tree in trees do
 		if externallyManaged(tree.physical) then
 			continue
@@ -275,5 +265,4 @@ local function hygiene(config: Config, host: Host)
 		end
 	end
 end
-
 return { run = hygiene }

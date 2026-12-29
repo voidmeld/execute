@@ -1,6 +1,5 @@
 --!strict
 local Double = require("./test-double")
-
 local Candidate = require("./lib/release-candidate")
 local Files = require("./lib/ops-files")
 local Retention = require("./lib/ops-retention")
@@ -8,12 +7,10 @@ local Transaction = require("../extensions/roblox/place-transaction")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local function digest(path: string): string?
 	local bytes = Files.readFile(path)
 	return if bytes then Files.sha256(bytes) else nil
 end
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"binds a real checkout to its commit, tracked files and prepared files",
@@ -46,7 +43,6 @@ return spec(function(_, expect, _, inDirectory)
 			expect(#candidate.commit):toBe(40)
 			expect(candidate.files):toEqual({ ["build/place"] = Files.sha256("bytes") })
 			expect(Candidate.problem(candidate, reader)):toBeNil()
-
 			fs.writeStringToFile(root .. "/build/place", "other")
 			expect(Candidate.problem(candidate, reader)):toBe("candidate_file_changed:build/place")
 			fs.remove(root .. "/build/place")
@@ -54,7 +50,6 @@ return spec(function(_, expect, _, inDirectory)
 			local _, missing = Candidate.freeze(reader, { "build/place" })
 			expect(missing):toBe("candidate_file_missing:build/place")
 			fs.writeStringToFile(root .. "/build/place", "bytes")
-
 			fs.writeStringToFile(root .. "/extra", "untracked")
 			expect(Candidate.problem(candidate, reader)):toBe("candidate_checkout_dirty")
 			local _, dirty = Candidate.freeze(reader, {})
@@ -62,7 +57,6 @@ return spec(function(_, expect, _, inDirectory)
 			git("add", ".")
 			git("commit", "--quiet", "-m", "two")
 			expect(Candidate.problem(candidate, reader) or ""):toContain("candidate_commit_changed:")
-
 			candidate = assert(Candidate.freeze(reader, {}))
 			for _, mark in { "assume-unchanged", "skip-worktree" } do
 				git("update-index", "--" .. mark, "source")
@@ -72,12 +66,10 @@ return spec(function(_, expect, _, inDirectory)
 				git("update-index", "--no-" .. mark, "source")
 				expect(Candidate.problem(candidate, reader)):toBeNil()
 			end
-
 			local gone = Candidate.reader(root .. "/absent", process.run, digest)
 			expect(Candidate.problem(candidate, gone)):toBe("candidate_checkout_unreadable")
 		end
 	)
-
 	inDirectory(
 		"retires old payloads of a place transaction and keeps the current one",
 		"transaction-retention",

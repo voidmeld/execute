@@ -1,17 +1,13 @@
 --!strict
-
 local Promotion = require("./promotion")
-
 export type Host = {
 	read: (string) -> string?,
 	batch: ({ string }) -> string?,
 	resolve: (string) -> string,
 }
-
 local function immutable(revision: string): boolean
 	return #revision == 40 and revision:match("^[0-9a-f]+$") ~= nil
 end
-
 local function new(host: Host)
 	local cache: { [string]: { value: string? } } = {}
 	local function read(revision: string, path: string): string?
@@ -27,7 +23,6 @@ local function new(host: Host)
 		end
 		return value
 	end
-
 	local function prefetch(revision: string, paths: { string })
 		if not immutable(revision) then
 			return
@@ -58,5 +53,4 @@ local function new(host: Host)
 	end
 	return { read = read, prefetch = prefetch }
 end
-
 return { new = new }

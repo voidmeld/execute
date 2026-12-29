@@ -4,15 +4,10 @@ local system = require("@std/system")
 local Files = require("./ops-files")
 local Command = require("./command-result")
 local process = require("@std/process")
-
 local Conflicts = {}
-export type Policy = {
-	backlog: string?,
-	evidenceDir: string?,
-}
+export type Policy = { backlog: string?, evidenceDir: string? }
 type Git = (...string) -> string
 type Stages = { [string]: string }
-
 local function unionHunks(path: string, merged: process.ProcessResult, width: number): string
 	local first, divider, last = string.rep("<", width), string.rep("=", width), string.rep(">", width)
 	local lines: { string } = {}
@@ -35,7 +30,6 @@ local function unionHunks(path: string, merged: process.ProcessResult, width: nu
 	assert(not seen and Command.code(merged) == math.min(conflicts, 127), "merge " .. path .. ": " .. merged.stderr)
 	return table.concat(lines, "\n")
 end
-
 local function resolveBacklog(
 	path: string,
 	cwd: string,
@@ -78,7 +72,6 @@ local function resolveBacklog(
 	end
 	git("add", "--", path)
 end
-
 function Conflicts.resolve(policy: Policy, cwd: string, run: ({ string }) -> process.ProcessResult): boolean
 	local function git(...: string): string
 		local result = run({ "git", ... })
@@ -114,5 +107,4 @@ function Conflicts.resolve(policy: Policy, cwd: string, run: ({ string }) -> pro
 	end
 	return next(conflicts) ~= nil
 end
-
 return Conflicts

@@ -12,10 +12,6 @@ local process = require("@std/process")
 
 local binaries = require("@execute/extensions/luau/tool-binaries").project(require("@std/system").macos, fs, process)
 
-local function installedRules(mount: string): { string }
-	return Policy.installedRules(mount, fs)
-end
-
 type Pins = { [string]: { read rev: string } }
 local function checkPins(files: { string })
 	local load: (string) -> { package: { dependencies: Pins?, dev_dependencies: Pins? } } = require
@@ -32,7 +28,9 @@ local function checkPins(files: { string })
 	end
 	local aliases = Policy.aliases(fs.readFileToString(".config.luau"))
 	local registered = require("../lint.config").lute.lint.rulepaths
-	local failures = Policy.audit(pins, aliases, used, registered, installedRules)
+	local failures = Policy.audit(pins, aliases, used, registered, function(mount)
+		return Policy.installedRules(mount, fs)
+	end)
 	if fs.exists("default.project.json") then
 		local runtimeRoots = Policy.rojoRuntimePaths(fs.readFileToString("default.project.json"))
 		for _, problem in Policy.runtimeAliasAudit(files, fs.readFileToString, runtimeRoots) do

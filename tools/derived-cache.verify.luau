@@ -1,13 +1,10 @@
 --!strict
 local spec = require("./spec")
 local Derived = require("./lib/derived-cache")
-
 type World = { files: { [string]: string }, runs: number, failing: boolean, silent: boolean }
-
 local function world(): World
 	return { files = {}, runs = 0, failing = false, silent = false }
 end
-
 local function under(files: { [string]: string }, path: string): { string }
 	local found: { string } = {}
 	for name in files do
@@ -17,7 +14,6 @@ local function under(files: { [string]: string }, path: string): { string }
 	end
 	return found
 end
-
 local function host(state: World): Derived.Host
 	local files = state.files
 	return {
@@ -69,7 +65,6 @@ local function host(state: World): Derived.Host
 		end,
 	}
 end
-
 local CACHE: Derived.Cache = { stamps = "stamps", root = "cache", keep = 2, limit = 2 }
 local UNIT: Derived.Unit = {
 	key = "ids",
@@ -77,19 +72,16 @@ local UNIT: Derived.Unit = {
 	commands = { { "make", "out/ids.luau" } },
 	seed = "return {}\n",
 }
-
 local function digestOf(value: string): (Derived.Unit) -> string
 	return function()
 		return value
 	end
 end
-
 return spec(function(it, expect, describe)
 	describe("derived cache", function()
 		local function only(state: World, mode: Derived.Mode, digest: string, unit: Derived.Unit?): Derived.Outcome
 			return Derived.stage(host(state), CACHE, mode, { unit or UNIT }, digestOf(digest))[1]
 		end
-
 		it("builds once, then reuses, restores and rebuilds by input digest", function()
 			local state = world()
 			expect(only(state, "ensure", "a1").status):toBe("built")
@@ -101,7 +93,6 @@ return spec(function(it, expect, describe)
 			expect(only(state, "rebuild", "a1").status):toBe("built")
 			expect(state.runs):toBe(3)
 		end)
-
 		it("reports stale outputs in check mode without writing", function()
 			local state = world()
 			expect(only(state, "check", "a1").status):toBe("stale")
@@ -110,7 +101,6 @@ return spec(function(it, expect, describe)
 			state.files["out/ids.luau"] = nil
 			expect(only(state, "check", "a1").status):toBe("stale")
 		end)
-
 		it("leaves no output or stamp after a failed or silent generator", function()
 			local state = world()
 			state.failing = true
@@ -121,7 +111,6 @@ return spec(function(it, expect, describe)
 			expect(only(state, "ensure", "a1").detail):toBe("out/ids.luau was not generated")
 			expect(next(state.files)):toBe(nil)
 		end)
-
 		it("treats an unexpected file in an owned directory as stale and clears it", function()
 			local state = world()
 			local unit: Derived.Unit =
@@ -132,7 +121,6 @@ return spec(function(it, expect, describe)
 			expect(only(state, "ensure", "a1", unit).status):toBe("restored")
 			expect(state.files["parts/old"]):toBe(nil)
 		end)
-
 		it("trims the oldest entries of one unit and keeps other names", function()
 			local state = world()
 			for _, name in { "ids-a1", "ids-a2", "ids-a3", "ids-more-a4", "ids-a5.staging.1" } do
@@ -143,7 +131,6 @@ return spec(function(it, expect, describe)
 			expect(state.files["cache/ids-more-a4/1"]):toBe("ids-more-a4")
 			expect(state.files["cache/ids-a5.staging.1/1"]):toBe("ids-a5.staging.1")
 		end)
-
 		it("stops before a later stage when an earlier unit fails", function()
 			local state = world()
 			state.failing = true
@@ -153,7 +140,6 @@ return spec(function(it, expect, describe)
 			local checked = Derived.run(host(state), CACHE, "check", { { UNIT }, { UNIT } }, digestOf("a1"))
 			expect(#checked):toBe(2)
 		end)
-
 		it("binds the digest to inputs, tools and commands but not input order", function()
 			local function identity(value: string): string
 				return value

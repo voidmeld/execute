@@ -1,6 +1,5 @@
 --!strict
 local BloatCheck = {}
-
 export type Rule = { match: string, lines: number }
 export type Literals = { match: { string }, minLines: number, share: number, exempt: { string } }
 export type Dates = { match: { string }, exempt: { string } }
@@ -17,10 +16,8 @@ export type Tree = { path: string, lines: number, ceiling: number }
 export type Report = { findings: { Finding }, trees: { Tree }, files: number, lines: number }
 export type CachedFile = { key: string, binary: boolean, lines: number, findings: { Finding } }
 export type Cache = { policy: string, entries: { [string]: CachedFile } }
-
 local MAGIC = "[%^%$%(%)%%%.%[%]%+%-%?]"
 local DATE = "%f[%d](%d%d%d%d%-(%d%d)%-(%d%d))%f[%D]"
-
 local function matchSegments(glob: { string }, path: { string }, g: number, p: number): boolean
 	local segment = glob[g]
 	if segment == nil then
@@ -33,12 +30,10 @@ local function matchSegments(glob: { string }, path: { string }, g: number, p: n
 	local pattern = "^" .. segment:gsub(MAGIC, "%%%0"):gsub("%*+", ".*") .. "$"
 	return path[p]:match(pattern) ~= nil and matchSegments(glob, path, g + 1, p + 1)
 end
-
 function BloatCheck.matches(path: string, glob: string): boolean
 	local whole = if glob:sub(-1) == "/" then glob .. "**" else glob
 	return matchSegments(whole:split("/"), path:split("/"), 1, 1)
 end
-
 local function matchesOne(path: string, globs: { string }): boolean
 	for _, glob in globs do
 		if BloatCheck.matches(path, glob) then
@@ -47,7 +42,6 @@ local function matchesOne(path: string, globs: { string }): boolean
 	end
 	return false
 end
-
 local function sourceLines(text: string): { string }
 	local lines = text:gsub("\r\n", "\n"):split("\n")
 	if lines[#lines] == "" then
@@ -55,7 +49,6 @@ local function sourceLines(text: string): { string }
 	end
 	return lines
 end
-
 local function isLiteral(value: string): boolean
 	if value == "true" or value == "false" or value == "nil" then
 		return true
@@ -65,7 +58,6 @@ local function isLiteral(value: string): boolean
 	local plain = value:gsub("\\.", "")
 	return plain:match('^"[^"]*"$') ~= nil or plain:match("^'[^']*'$") ~= nil or plain:match("^`[^`{]*`$") ~= nil
 end
-
 local function isExpanded(line: string): boolean
 	local body = line:match("^%s*(.-)[,;]?%s*$") or ""
 	if body == "{" or body == "}" then
@@ -74,7 +66,6 @@ local function isExpanded(line: string): boolean
 	local value = body:match("^[%a_][%w_]*%s*=%s*(.+)$") or body:match("^%[[^%]]+%]%s*=%s*(.+)$")
 	return value ~= nil and isLiteral(value)
 end
-
 function BloatCheck.literalShare(text: string): number
 	local expanded, total = 0, 0
 	for _, line in sourceLines(text) do
@@ -85,7 +76,6 @@ function BloatCheck.literalShare(text: string): number
 	end
 	return if total == 0 then 0 else expanded / total
 end
-
 local function datedLines(lines: { string }): { [number]: string }
 	local found: { [number]: string } = {}
 	local fence: string? = nil
@@ -106,16 +96,7 @@ local function datedLines(lines: { string }): { [number]: string }
 	end
 	return found
 end
-
-local function sortedKeys(map: { [string]: number }): { string }
-	local keys: { string } = {}
-	for key in map do
-		table.insert(keys, key)
-	end
-	table.sort(keys)
-	return keys
-end
-
+local sortedKeys = require("./ops-util").sortedKeys
 local function encode(value: unknown, out: { string })
 	if type(value) == "table" then
 		local keys: { string }, map: { [string]: unknown } = {}, {}
@@ -134,16 +115,13 @@ local function encode(value: unknown, out: { string })
 		out[#out + 1] = `{type(value):sub(1, 1)}{#text}:{text}`
 	end
 end
-
 function BloatCheck.fingerprint(policy: Policy): string
 	local out: { string } = { "v1:" }
 	encode(policy, out)
 	return table.concat(out, ";")
 end
-
 type Reader = (string) -> string
 type KeyOf = (string) -> string?
-
 function BloatCheck.auditCached(p: Policy, ps: { string }, read: Reader, keyOf: KeyOf?, cache: Cache?): (Report, Cache)
 	local report: Report = { findings = {}, trees = {}, files = 0, lines = 0 }
 	local function add(list: { Finding }, path: string, line: number, rule: string, detail: string)
@@ -244,11 +222,9 @@ function BloatCheck.auditCached(p: Policy, ps: { string }, read: Reader, keyOf: 
 	end
 	return report, { policy = fp, entries = nextEntries }
 end
-
 function BloatCheck.audit(policy: Policy, paths: { string }, read: Reader): Report
 	return (BloatCheck.auditCached(policy, paths, read))
 end
-
 local function fields(value: unknown, name: string, allowed: { string }): { [string]: unknown }
 	assert(type(value) == "table", name .. " must be a table")
 	local found: { [string]: unknown } = {}
@@ -260,14 +236,12 @@ local function fields(value: unknown, name: string, allowed: { string }): { [str
 	end
 	return found
 end
-
 local function count(value: unknown, name: string): number
 	if type(value) ~= "number" or value < 0 or value % 1 ~= 0 then
 		error(name .. " must be a whole number of lines", 0)
 	end
 	return value
 end
-
 local function list(value: unknown, name: string): { unknown }
 	local found: { unknown } = {}
 	if value == nil then
@@ -283,7 +257,6 @@ local function list(value: unknown, name: string): { unknown }
 	end
 	return found
 end
-
 local function globs(value: unknown, name: string): { string }
 	local found: { string } = {}
 	for index, entry in list(value, name) do
@@ -294,7 +267,6 @@ local function globs(value: unknown, name: string): { string }
 	end
 	return found
 end
-
 local function counts(value: unknown, name: string): { [string]: number }
 	local found: { [string]: number } = {}
 	if value == nil then
@@ -310,7 +282,6 @@ local function counts(value: unknown, name: string): { [string]: number }
 	end
 	return found
 end
-
 local function required(value: unknown, name: string): { string }
 	local found = globs(value, name)
 	if #found == 0 then
@@ -318,7 +289,6 @@ local function required(value: unknown, name: string): { string }
 	end
 	return found
 end
-
 function BloatCheck.policy(value: unknown): Policy
 	local root = fields(value, "policy", { "exclude", "files", "ratchets", "trees", "literals", "dates" })
 	local policy: Policy = {
@@ -359,5 +329,4 @@ function BloatCheck.policy(value: unknown): Policy
 	end
 	return policy
 end
-
 return table.freeze(BloatCheck)

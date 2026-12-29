@@ -8,7 +8,6 @@ local Peers = require("./lib/lane-peers")
 local Queue = require("./lib/land-queue")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local spec = require("./spec")
-
 local PASS = { "/bin/sh", "-c", "exit 0" }
 local KILLED = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
 local CRASHED = { "/bin/sh", "-c", "kill -SEGV $$; sleep 1" }
@@ -21,13 +20,10 @@ local QUIET: Peers.Source = {
 		return nil
 	end,
 }
-
 local function never(): boolean
 	return false
 end
-
 local git = Host.git(process.run)
-
 type Case = {
 	setup: { string }?,
 	check: { string }?,
@@ -37,7 +33,6 @@ type Case = {
 	install: { string }?,
 	push: string?,
 }
-
 local function land(directory: string, case: Case): (string?, boolean)
 	local root = if directory:sub(1, 1) == "/" then directory else tostring(process.cwd()) .. "/" .. directory
 	local origin, repo, worktree = root .. "/origin", root .. "/repo", root .. "/lane"
@@ -118,7 +113,6 @@ local function land(directory: string, case: Case): (string?, boolean)
 	}, root, { { name = "lane" } })
 	return outcome.failed.lane or outcome.held, git(origin, "rev-parse", "main") ~= base
 end
-
 return spec(function(it, expect, describe, inDirectory)
 	describe("a landing whose command dies", function()
 		local function holds(label: string, case: Case, reason: string, lands: boolean?)
@@ -149,7 +143,6 @@ return spec(function(it, expect, describe, inDirectory)
 			holds("does not push after a step before the push " .. ending.name, { beforePush = command }, reason)
 			holds("reports a package install that " .. ending.name, { install = command }, reason, true)
 		end
-
 		inDirectory(
 			"does not count a push that was killed before it sent anything, and keeps the lane",
 			"killed-push",
@@ -161,7 +154,6 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(git(directory .. "/repo", "branch", "--list", "work/lane")):toContain("work/lane")
 			end
 		)
-
 		inDirectory(
 			"finds lost pushes in the queue's own record with the documented command",
 			"lost-push",
@@ -193,14 +185,9 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(result.exitcode):toBe(0)
 			end
 		)
-
 		inDirectory("pushes the same lane when every command passes", "passing-landing", function(directory)
-			local failure, pushed = land(directory, {
-				group = PASS,
-				beforeCheck = PASS,
-				beforePush = PASS,
-				install = PASS,
-			})
+			local failure, pushed =
+				land(directory, { group = PASS, beforeCheck = PASS, beforePush = PASS, install = PASS })
 			expect(failure):toBe(nil)
 			expect(pushed):toBe(true)
 		end)

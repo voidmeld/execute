@@ -1,14 +1,11 @@
 --!strict
-
 local Lanes = require("../tools/lib/lane-operations")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 local repo = ".lute/tmp/lanes-example-" .. tostring(process.pid())
 local trees, queue = repo .. "/trees", repo .. "/.ops/lanes/queue"
 local clock, running = 1000, true
 local models = { heavy = "large", medium = "mid", light = "small" }
-
 local policy: Lanes.Policy = {
 	stateDir = ".ops/lanes",
 	resource = "workbench",
@@ -22,7 +19,6 @@ local policy: Lanes.Policy = {
 	main = "main",
 	branchPrefix = "lane/",
 }
-
 local deps: Lanes.Deps = {
 	primary = { engine = "native", models = models, native = true },
 	secondary = {

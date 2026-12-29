@@ -1,9 +1,7 @@
 --!strict
-
 export type Group = { name: string, entries: { string }, reads: { string }? }
 export type Links = (path: string) -> { string }
 export type Source = { read: (string) -> string?, aliases: { [string]: string }, links: Links? }
-
 local function normalize(path: string): string?
 	local parts: { string } = {}
 	for part in path:gmatch("[^/]+") do
@@ -18,20 +16,16 @@ local function normalize(path: string): string?
 	end
 	return table.concat(parts, "/")
 end
-
 local function parent(path: string): string
 	return path:match("^(.*)/[^/]*$") or ""
 end
-
 local function isInit(path: string): boolean
 	local name = path:match("[^/]+$") or path
 	return name == "init.luau" or name == "init.lua"
 end
-
 local function join(base: string, rest: string): string?
 	return normalize(if base == "" then rest elseif rest == "" then base else base .. "/" .. rest)
 end
-
 local function requires(text: string): { string }
 	local found: { string } = {}
 	for _, spec in text:gmatch("require%s*%(?%s*([\"'])(.-)%1") do
@@ -41,7 +35,6 @@ local function requires(text: string): { string }
 	end
 	return found
 end
-
 local function aliases(source: Source): { [string]: string }
 	local folded: { [string]: string } = {}
 	for name, path in source.aliases do
@@ -49,7 +42,6 @@ local function aliases(source: Source): { [string]: string }
 	end
 	return folded
 end
-
 local function resolve(
 	from: string,
 	spec: string,
@@ -80,7 +72,6 @@ local function resolve(
 	end
 	return candidates
 end
-
 local function changedDirectories(paths: { string }): { [string]: string }
 	local dirs: { [string]: string } = {}
 	for _, path in paths do
@@ -95,9 +86,7 @@ local function changedDirectories(paths: { string }): { [string]: string }
 	end
 	return dirs
 end
-
 local Impacted = {}
-
 function Impacted.linked(source: Source, links: { Links }): Source
 	local all = table.clone(links)
 	if source.links then
@@ -116,7 +105,6 @@ function Impacted.linked(source: Source, links: { Links }): Source
 		end,
 	}
 end
-
 function Impacted.select(paths: { string }, groups: { Group }, source: Source): ({ string }, { [string]: string })
 	local folded = aliases(source)
 	local texts: { [string]: string } = {}
@@ -203,5 +191,4 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 end
 
 Impacted.requires = requires
-
 return Impacted

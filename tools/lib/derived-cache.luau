@@ -1,7 +1,6 @@
 --!strict
 local Command = require("./command-result")
 local PlaceJobs = require("../../extensions/roblox/place-jobs")
-
 export type Unit = {
 	key: string,
 	outputs: { string },
@@ -26,11 +25,9 @@ export type Mode = "ensure" | "check" | "rebuild"
 export type Cache = { stamps: string, root: string, keep: number, limit: number, share: boolean? }
 export type Status = "current" | "restored" | "built" | "stale" | "failed"
 export type Outcome = { key: string, status: Status, detail: string }
-
 local STAGING = ".staging."
 local FAILURE_LINES = 12
 local Derived = {}
-
 function Derived.digest(unit: Unit, inputs: { Input }, tools: { string }, hash: (string) -> string): string
 	local parts: { string } = { "unit", unit.key, unit.seed or "", unit.directory or "" }
 	local function add(name: string, values: { string })
@@ -53,21 +50,17 @@ function Derived.digest(unit: Unit, inputs: { Input }, tools: { string }, hash: 
 	end
 	return hash(table.concat(parts, "\n"))
 end
-
 local function stampPath(cache: Cache, unit: Unit): string
 	return cache.stamps .. "/" .. unit.key .. ".stamp"
 end
-
 local function entryPath(cache: Cache, unit: Unit, digest: string): string
 	return cache.root .. "/" .. unit.key .. "-" .. digest
 end
-
 local function remove(host: Host, path: string)
 	if host.exists(path) then
 		host.remove(path)
 	end
 end
-
 local function complete(host: Host, paths: { string }): boolean
 	for _, path in paths do
 		if not host.exists(path) then
@@ -76,7 +69,6 @@ local function complete(host: Host, paths: { string }): boolean
 	end
 	return true
 end
-
 function Derived.current(host: Host, cache: Cache, unit: Unit, digest: string): boolean
 	if host.read(stampPath(cache, unit)) ~= digest or not complete(host, unit.outputs) then
 		return false
@@ -96,7 +88,6 @@ function Derived.current(host: Host, cache: Cache, unit: Unit, digest: string): 
 	end
 	return true
 end
-
 local function discard(host: Host, cache: Cache, unit: Unit)
 	remove(host, stampPath(cache, unit))
 	if unit.directory then
@@ -106,7 +97,6 @@ local function discard(host: Host, cache: Cache, unit: Unit)
 		remove(host, output)
 	end
 end
-
 local function cached(cache: Cache, unit: Unit, digest: string): { string }
 	local paths: { string } = {}
 	for index in unit.outputs do
@@ -114,7 +104,6 @@ local function cached(cache: Cache, unit: Unit, digest: string): { string }
 	end
 	return paths
 end
-
 local function restore(host: Host, cache: Cache, unit: Unit, digest: string): boolean
 	local paths = cached(cache, unit, digest)
 	if not complete(host, paths) then
@@ -127,7 +116,6 @@ local function restore(host: Host, cache: Cache, unit: Unit, digest: string): bo
 	host.write(stampPath(cache, unit), digest)
 	return true
 end
-
 function Derived.trim(host: Host, cache: Cache, unit: Unit): number
 	assert(cache.keep >= 1 and cache.keep % 1 == 0, "expected a positive number of cache entries")
 	local prefix = unit.key .. "-"
@@ -145,7 +133,6 @@ function Derived.trim(host: Host, cache: Cache, unit: Unit): number
 	end
 	return math.max(0, #entries - cache.keep)
 end
-
 local function store(host: Host, cache: Cache, unit: Unit, digest: string)
 	local final = entryPath(cache, unit, digest)
 	local staging = final .. STAGING .. host.unique()
@@ -160,7 +147,6 @@ local function store(host: Host, cache: Cache, unit: Unit, digest: string)
 	end
 	Derived.trim(host, cache, unit)
 end
-
 local function tail(text: string): string
 	local lines: { string } = {}
 	for line in text:gmatch("[^\r\n]+") do
@@ -168,7 +154,6 @@ local function tail(text: string): string
 	end
 	return table.concat(lines, "\n", math.max(1, #lines - FAILURE_LINES + 1), #lines)
 end
-
 local function generate(host: Host, unit: Unit): string?
 	local seed = unit.seed
 	if seed then
@@ -194,7 +179,6 @@ local function generate(host: Host, unit: Unit): string?
 	end
 	return nil
 end
-
 local function ensure(host: Host, cache: Cache, mode: Mode, unit: Unit, digest: string): (Status, string)
 	local label = digest:sub(1, 12)
 	if mode ~= "rebuild" and Derived.current(host, cache, unit, digest) then
@@ -220,7 +204,6 @@ local function ensure(host: Host, cache: Cache, mode: Mode, unit: Unit, digest: 
 	end
 	return "built", label
 end
-
 function Derived.stage(host: Host, cache: Cache, mode: Mode, units: { Unit }, digestOf: (Unit) -> string): { Outcome }
 	local outcomes: { Outcome } = {}
 	local jobs = PlaceJobs.run(units, cache.limit, function(unit: Unit): Outcome
@@ -238,7 +221,6 @@ function Derived.stage(host: Host, cache: Cache, mode: Mode, units: { Unit }, di
 	end
 	return outcomes
 end
-
 function Derived.run(
 	host: Host,
 	cache: Cache,
@@ -259,5 +241,4 @@ function Derived.run(
 	end
 	return all, ready
 end
-
 return table.freeze(Derived)

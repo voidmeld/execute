@@ -1,35 +1,46 @@
 --!strict
-local Command = require("./lib/command-result")
+local Ops = require("./lib/ops-util")
 local process = require("@std/process")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
-
 local Host = {}
 type Git = (string, ...string) -> string
-
 function Host.git(run: typeof(process.run), unsigned: boolean?): Git
 	return function(cwd: string, ...: string): string
-		local args = if unsigned then { "git", "-c", "commit.gpgSign=false", ... } else { "git", ... }
-		local result = run(args, { cwd = cwd })
-		assert(Command.passed(result), result.stderr)
-		return (result.stdout:gsub("%s+$", ""))
+		if unsigned then
+			return Ops.gitRun(run, cwd, "-c", "commit.gpgSign=false", ...)
+		end
+		return Ops.gitRun(run, cwd, ...)
 	end
 end
-
 function Host.clone(git: Git, home: string, origin: string, repo: string)
 	git(home, "init", "-q", "--bare", "-b", "main", origin)
 	git(home, "clone", "-q", origin, repo)
 	git(repo, "config", "user.name", "Fixture")
 	git(repo, "config", "user.email", "fixture@example.invalid")
 end
-
 function Host.seed(git: Git, write: (string, string) -> (), repo: string)
 	write(repo .. "/base", "base\n")
 	git(repo, "add", ".")
 	git(repo, "commit", "-qm", "base")
 	git(repo, "push", "-q", "origin", "HEAD:main")
 end
-
+function Host.worktree(git: Git, write: (string, string) -> (), repo: string, trees: string, name: string)
+	local tree = trees .. "/" .. name
+	git(repo, "worktree", "add", "-q", "-b", "work/" .. name, tree, "main")
+	write(tree .. "/" .. name, name .. "\n")
+	git(tree, "add", ".")
+	git(tree, "commit", "-qm", name)
+end
+function Host.commands(run: index<Peers.Commands, "run">): Peers.Commands
+	return {
+		run = run,
+		releaseRunning = function()
+			return false
+		end,
+		waitForPoll = function() end,
+	}
+end
 function Host.quiet(): Peers.Source
 	return {
 		processes = function()
@@ -40,7 +51,6 @@ function Host.quiet(): Peers.Source
 		end,
 	}
 end
-
 function Host.landing(home: string, lock: string, repo: string, trees: string, fixedTree: string?): Landing.Policy
 	return {
 		config = function(_, name)

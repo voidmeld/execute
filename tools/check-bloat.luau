@@ -6,7 +6,6 @@ local fs = require("@std/fs")
 local json = require("@std/json")
 local luau = require("@lute/luau")
 local process = require("@std/process")
-
 local path = process.args[2] or "tools/bloat.policy"
 if #process.args > 2 or path:sub(1, 1) == "-" then
 	error("usage: lute run <execute>/tools/check-bloat.luau [policy file]", 0)
@@ -19,13 +18,11 @@ end)
 if not loaded then
 	error(`{path}: {tostring(policy)}`, 0)
 end
-
 local function git(args: { string }): string
 	local result = process.run(args)
 	assert(Command.passed(result), result.stderr)
 	return result.stdout
 end
-
 local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 	local function arr(v: unknown): { unknown }
 		assert(type(v) == "table")
@@ -63,7 +60,6 @@ local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 	end)
 	return if ok then parsed else nil, if ok then count else 0
 end
-
 local dirty: { [string]: boolean }, paths: { string }, keys: { [string]: string }, seen: { [string]: boolean } =
 	{}, {}, {}, {}
 for file in git({ "git", "diff-files", "--name-only", "-z" }):gmatch("[^%z]+") do
@@ -88,7 +84,6 @@ end
 for file in git({ "git", "ls-files", "-z", "--others", "--exclude-standard" }):gmatch("[^%z]+") do
 	addFile(file, nil)
 end
-
 local gitDir = if process.env.EXECUTE_BLOAT_FRESH == "1"
 	then nil
 	else git({ "git", "rev-parse", "--git-dir" }):match("^%s*(.-)%s*$")

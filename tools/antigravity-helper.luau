@@ -5,12 +5,10 @@ local net = require("@std/net")
 local process = require("@std/process")
 local task = require("@std/task")
 local Antigravity = require("./lib/antigravity-harness")
-
 local function fail(code: number, message: string): number
 	io.ewrite("antigravity: " .. message .. "\n")
 	return code
 end
-
 local deps: Antigravity.Deps = {
 	readFile = function(path: string): string?
 		return if fs.exists(path) then fs.readFileToString(path) else nil
@@ -40,7 +38,6 @@ local deps: Antigravity.Deps = {
 		task.wait(seconds)
 	end,
 }
-
 local function main(): number
 	local request, report, usage = Antigravity.parseArgs({ table.unpack(process.args, 2) })
 	if not request or not report then

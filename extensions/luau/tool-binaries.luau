@@ -1,9 +1,6 @@
 --!strict
-
 local Command = require("../../tools/lib/command-result")
-
 local ToolBinaries = {}
-
 local function pin(manifest: string, name: string, source: string): string?
 	local tools = false
 	for line in manifest:gmatch("[^\r\n]+") do
@@ -18,7 +15,6 @@ local function pin(manifest: string, name: string, source: string): string?
 	end
 	return nil
 end
-
 function ToolBinaries.resolve(macos: boolean, home: string?, manifest: string, executable: (string) -> boolean)
 	local bins = { lute = "lute", rojo = "rojo", git = "git" }
 	if not macos then
@@ -45,7 +41,6 @@ function ToolBinaries.resolve(macos: boolean, home: string?, manifest: string, e
 	end
 	return bins
 end
-
 type Files = {
 	read exists: (string) -> boolean,
 	read type: (string) -> string,
@@ -55,7 +50,6 @@ type Process = {
 	read env: { [string]: string },
 	read run: ({ string }, nil) -> Command.Ended,
 }
-
 function ToolBinaries.project(macos: boolean, fs: Files, process: Process)
 	local manifest = if macos and fs.exists("rokit.toml") then fs.readFileToString("rokit.toml") else ""
 	return ToolBinaries.resolve(macos, process.env.HOME, manifest, function(path)
@@ -64,5 +58,4 @@ function ToolBinaries.project(macos: boolean, fs: Files, process: Process)
 			and Command.passed(process.run({ "/bin/test", "-x", path }, nil))
 	end)
 end
-
 return table.freeze(ToolBinaries)

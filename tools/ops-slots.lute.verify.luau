@@ -3,7 +3,6 @@ local spec = require("./spec")
 local Slots = require("./lib/ops-slots")
 local fs = require("@std/fs")
 local task = require("@std/task")
-
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"keeps slot 1 free while four range workers enter a five-slot pool together",
@@ -48,7 +47,6 @@ return spec(function(_, expect, _, inDirectory)
 			end
 		end
 	)
-
 	inDirectory(
 		"lets a later request take a free slot outside a waiting range and keeps range order",
 		"slot-range-order",
@@ -131,7 +129,6 @@ return spec(function(_, expect, _, inDirectory)
 			Slots.release(root, tickets.late)
 		end
 	)
-
 	inDirectory("isolates channels, acquires all slots safely and avoids priority deadlock", "slot-ops", function(root)
 		local pid = require("@std/process").pid()
 		local function id(p: number): string?

@@ -3,18 +3,15 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
 local RowMerge = require("./lib/row-merge")
-
 local function sh(cwd: string, command: { string }): process.ProcessResult
 	return process.run(command, { cwd = cwd })
 end
-
 local function table3(rows: { string }): string
 	return table.concat(
 		{ "# Title", "", "| ID | Need | Status |", "| --- | --- | --- |", table.concat(rows, "\n"), "", "Tail." },
 		"\n"
 	) .. "\n"
 end
-
 local function merged(root: string, base: string, ours: string, theirs: string): RowMerge.Result
 	return RowMerge.merge(base, ours, theirs, function(baseText, ourText, theirText, width)
 		fs.writeStringToFile(root .. "/base", baseText)
@@ -34,9 +31,7 @@ local function merged(root: string, base: string, ours: string, theirs: string):
 		return result.stdout
 	end)
 end
-
 local A1, A2, A3 = "| A-1 | one | pass |", "| A-2 | two | fail |", "| A-3 | three | fail |"
-
 return spec(function(_, expect, describe, inDirectory)
 	describe("row-keyed table merge", function()
 		inDirectory("merges edits to different adjacent rows", "rows", function(root)
@@ -105,7 +100,6 @@ return spec(function(_, expect, describe, inDirectory)
 			expect(clash.text):toBe("<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\nb\n")
 		end)
 	end)
-
 	describe("merge-rows driver", function()
 		inDirectory("lets git merge different rows and stop on the same row", "rows", function(root)
 			local repo = root .. "/repo"
@@ -131,14 +125,12 @@ return spec(function(_, expect, describe, inDirectory)
 			assert(git("checkout", "-q", "-b", "three", "main").ok)
 			fs.writeStringToFile(repo .. "/t.md", table3({ "| A-1 | one | partial |", A2, A3 }))
 			assert(git("commit", "-q", "-am", "three").ok)
-
 			assert(git("checkout", "-q", "two").ok)
 			local rebase = git("rebase", "one")
 			expect(rebase.ok):toBe(true)
 			expect(fs.readFileToString(repo .. "/t.md")):toBe(
 				table3({ "| A-1 | one | fail |", "| A-2 | two | pass |", A3 })
 			)
-
 			assert(git("checkout", "-q", "three").ok)
 			local clash = git("rebase", "one")
 			expect(clash.ok):toBe(false)

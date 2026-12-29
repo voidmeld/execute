@@ -1,27 +1,22 @@
 --!strict
-
 local Command = require("./command-result")
 local Checklist = require("./checklist")
 local Files = require("./ops-files")
 local fs = require("@std/fs")
 local process = require("@std/process")
-
 export type PinPolicy = {
 	ledger: string,
 	idPattern: string?,
 	registrations: { Checklist.Registration },
 	baseline: string,
 }
-
 local Host = {}
-
 local function reader(root: string): (path: string) -> string?
 	return function(path)
 		local full = root .. "/" .. path
 		return if fs.exists(full) and fs.type(full) == "file" then fs.readFileToString(full) else nil
 	end
 end
-
 function Host.burndown(ledger: string, rerun: string): number
 	local read = reader(".")
 	local lines: { string } = {}
@@ -36,7 +31,6 @@ function Host.burndown(ledger: string, rerun: string): number
 	end
 	return if ok then 0 else 1
 end
-
 function Host.featureMap(
 	root: string,
 	ledger: string,
@@ -76,7 +70,6 @@ function Host.featureMap(
 	map.findings = missing
 	return map
 end
-
 function Host.features(ledger: string, paths: { string }, columns: Checklist.FeatureColumns?, rerun: string): number
 	local lines: { string } = {}
 	local findings = 1
@@ -99,7 +92,6 @@ function Host.features(ledger: string, paths: { string }, columns: Checklist.Fea
 	end
 	return if findings > 0 then 1 else 0
 end
-
 function Host.evaluators(root: string, registrations: { Checklist.Registration }): Checklist.Known
 	local listed = process.run(
 		{ "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard" },
@@ -117,15 +109,12 @@ function Host.evaluators(root: string, registrations: { Checklist.Registration }
 	end
 	return Checklist.evaluators(files, registrations)
 end
-
 function Host.pins(root: string, policy: PinPolicy, write: boolean, rerun: string): number
 	local lines: { string } = {}
 	local ok, problem = pcall(function(): boolean
 		local read = reader(root)
-		local entry: Checklist.File = {
-			path = policy.ledger,
-			text = assert(read(policy.ledger), policy.ledger .. ":1: does not exist"),
-		}
+		local entry: Checklist.File =
+			{ path = policy.ledger, text = assert(read(policy.ledger), policy.ledger .. ":1: does not exist") }
 		local rows: { Checklist.Row } = {}
 		if policy.idPattern then
 			for _, file in Checklist.files(entry, read) do
@@ -170,5 +159,4 @@ function Host.pins(root: string, policy: PinPolicy, write: boolean, rerun: strin
 	end
 	return if passed then 0 else 1
 end
-
 return table.freeze(Host)

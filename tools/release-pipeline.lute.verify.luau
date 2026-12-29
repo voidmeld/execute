@@ -6,9 +6,7 @@ local spec = require("./spec")
 local Command = require("./lib/command-result")
 local Pipeline = require("./lib/release-pipeline")
 local Promotion = require("./lib/promotion")
-
 local ONE, TWO, TREE = string.rep("1", 40), string.rep("2", 40), string.rep("f", 40)
-
 type State = {
 	files: { [string]: string },
 	uploads: { string },
@@ -20,7 +18,6 @@ type State = {
 	unwritable: string?,
 	freezes: number,
 }
-
 local function fixture(): (State, Pipeline.Pipeline)
 	local files: { [string]: string } = {}
 	local uploads: { string }, log: { string } = {}, {}
@@ -84,11 +81,9 @@ local function fixture(): (State, Pipeline.Pipeline)
 	}
 	return state, pipeline
 end
-
 local function last(outcome: Promotion.Outcome): string
 	return outcome.lines[#outcome.lines]
 end
-
 return spec(function(it, expect, describe, inDirectory)
 	describe("release pipeline", function()
 		it("freezes once and promotes the same files through each channel", function()
@@ -106,7 +101,6 @@ return spec(function(it, expect, describe, inDirectory)
 			local again = Pipeline.run(pipeline, "production", ONE, "faster join")
 			expect(last(again)):toBe("release: production record HOLD pipeline_already_published " .. ONE)
 		end)
-
 		it("holds a partial upload and resumes only the missing targets", function()
 			local state, pipeline = fixture()
 			state.refuse.arena = "destination_unavailable"
@@ -123,7 +117,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(state.uploads):toEqual({ "staging/lobby", "staging/arena" })
 			expect(state.freezes):toBe(1)
 		end)
-
 		it("recovers an interrupted save and refuses divergent or repeated records", function()
 			local state, pipeline = fixture()
 			state.refuse.lobby = "offline"
@@ -148,7 +141,6 @@ return spec(function(it, expect, describe, inDirectory)
 			local _, invalid = Pipeline.resume(pipeline, "staging", TWO)
 			expect(invalid):toBe("pipeline_record_invalid")
 		end)
-
 		it("uploads nothing after a refused preflight, changed candidate or unsaved record", function()
 			local state, pipeline = fixture()
 			state.preflight = "dirty_tree"
@@ -166,7 +158,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Pipeline.run(pipeline, "unknown", ONE, "faster join").ok):toBe(false)
 			expect(Pipeline.run(pipeline, "staging", "main", "faster join").ok):toBe(false)
 		end)
-
 		it("does not call an unbanked upload published and never fails on retention", function()
 			local state, pipeline = fixture()
 			state.banked = "receipt_missing"
@@ -180,7 +171,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Pipeline.run(pipeline, "staging", TWO, "faster join").ok):toBe(true)
 			expect(state.log[#state.log]:find("retention INCOMPLETE", 1, true) ~= nil):toBe(true)
 		end)
-
 		it("finishes an uploaded release once its receipts are banked", function()
 			local state, pipeline = fixture()
 			state.banked = "receipt_missing"
@@ -189,7 +179,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Pipeline.run(pipeline, "staging", ONE, "faster join").ok):toBe(true)
 			expect(#state.uploads):toBe(2)
 		end)
-
 		it("finishes a release interrupted between its two final writes", function()
 			local state, pipeline = fixture()
 			state.banked = "receipt_missing"
@@ -203,7 +192,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Pipeline.published(pipeline, "staging", ONE)):toBe(true)
 			expect(#state.uploads):toBe(2)
 		end)
-
 		it("previews without writing, locking or uploading", function()
 			local state, pipeline = fixture()
 			expect(Pipeline.preview(pipeline, "staging", ONE)):toEqual({
@@ -226,7 +214,6 @@ return spec(function(it, expect, describe, inDirectory)
 			})
 		end)
 	end)
-
 	describe("extended release check", function()
 		it("stops the next stage on a known failure and always settles the check", function()
 			local failure: string? = nil
@@ -281,7 +268,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(events):toEqual({ "staging", "settle" })
 		end)
 	end)
-
 	describe("release checkout", function()
 		inDirectory("resets a detached worktree and refuses the primary checkout", "release-checkout", function(root)
 			local repo, frozen = root .. "/repo", root .. "/frozen"

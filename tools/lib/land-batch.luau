@@ -1,6 +1,5 @@
 --!strict
 local Failure = require("./land-failure")
-
 export type Entry = { name: string, reason: string? }
 export type Decision = { name: string, tip: string?, note: string?, failure: string? }
 export type Steps = {
@@ -19,7 +18,6 @@ export type Outcome = {
 	tips: { [string]: string },
 	notes: { [string]: string },
 }
-
 return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	local failed: { [string]: string } = {}
 	local tips: { [string]: string } = {}

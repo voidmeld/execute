@@ -1,12 +1,9 @@
 --!strict
-
 local Denylist = require("@verify/src/checks/denylist")
 export type Rule = Denylist.Rule
-
 local function identifier(name: string): string
 	return "%f[%w_]" .. name .. "%f[^%w_]"
 end
-
 local function rulesFor(names: { string }, why: string): { Rule }
 	local rules: { Rule } = {}
 	for _, name in names do
@@ -14,7 +11,6 @@ local function rulesFor(names: { string }, why: string): { Rule }
 	end
 	return rules
 end
-
 local function concat(...: { Rule }): { Rule }
 	local all: { Rule } = {}
 	for index = 1, select("#", ...) do
@@ -24,21 +20,15 @@ local function concat(...: { Rule }): { Rule }
 	end
 	return all
 end
-
 local boundary: { Rule } = concat(
 	{
 		{ pattern = "@std/", why = "modules take host operations by injection" },
 		{ pattern = "@lute/", why = "modules take host operations by injection" },
 	},
-	rulesFor({
-		"game",
-		"workspace",
-		"Instance",
-		"RBXScriptSignal",
-		"RBXScriptConnection",
-		"Enum",
-		"DataModel",
-	}, "core must not name a Roblox global"),
+	rulesFor(
+		{ "game", "workspace", "Instance", "RBXScriptSignal", "RBXScriptConnection", "Enum", "DataModel" },
+		"core must not name a Roblox global"
+	),
 	rulesFor({
 		"Vector2",
 		"Vector3",
@@ -101,17 +91,10 @@ local boundary: { Rule } = concat(
 		{ pattern = identifier("script"), why = "core must not assume a Roblox script instance" },
 	}
 )
-
 local productMaterial: { Rule } = {
 	{ pattern = "rbxassetid://", why = "product asset identifier" },
 	{ pattern = "rbxthumb://", why = "product asset identifier" },
-
 	{ pattern = "%f[%w_]placeId%s*=%s*[1-9]", why = "product place identifier" },
 	{ pattern = "%f[%w_]universeId%s*=%s*[1-9]", why = "product universe identifier" },
 }
-
-return {
-	boundary = boundary,
-	leakage = productMaterial,
-	selfPath = "tools/checks-policy.luau",
-}
+return { boundary = boundary, leakage = productMaterial, selfPath = "tools/checks-policy.luau" }

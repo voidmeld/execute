@@ -1,9 +1,7 @@
 --!strict
 local Impacted = require("../luau/impacted-groups")
 local json = require("@std/json")
-
 local ProjectLinks = {}
-
 local function within(base: string, rest: string): string?
 	local parts: { string } = {}
 	for part in (base .. "/" .. rest):gsub("\\", "/"):gmatch("[^/]+") do
@@ -17,11 +15,9 @@ local function within(base: string, rest: string): string?
 	end
 	return table.concat(parts, "/")
 end
-
 local function join(base: string, rest: string): string
 	return (assert(within(base, rest), "a project path leaves the repository: " .. rest))
 end
-
 local function pattern(glob: string): string
 	local out: { string } = { "^" }
 	local position = 1
@@ -44,7 +40,6 @@ local function pattern(glob: string): string
 	end
 	return table.concat(out) .. "$"
 end
-
 local function matches(path: string, glob: string): boolean
 	local before, after = glob:match("^(.-)\0(.*)$")
 	if not before or not after then
@@ -55,7 +50,6 @@ local function matches(path: string, glob: string): boolean
 	end
 	return matches(path, before .. ".*/" .. after)
 end
-
 function ProjectLinks.mounts(project: string, text: string, paths: { string }): { string }
 	local base = project:match("^(.*)/[^/]+$") or ""
 	local manifest = assert(json.asObject(json.deserialize(text)), project .. " is not a project")
@@ -108,7 +102,6 @@ function ProjectLinks.mounts(project: string, text: string, paths: { string }): 
 	end
 	return found
 end
-
 function ProjectLinks.links(read: (path: string) -> string?, paths: { string }): Impacted.Links
 	return function(path)
 		local project = path:match("%.project%.json$") ~= nil
@@ -131,5 +124,4 @@ function ProjectLinks.links(read: (path: string) -> string?, paths: { string }):
 		return found
 	end
 end
-
 return ProjectLinks

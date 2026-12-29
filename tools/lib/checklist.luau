@@ -1,5 +1,4 @@
 --!strict
-
 export type Row = {
 	id: string,
 	status: string,
@@ -25,7 +24,6 @@ export type Registration = {
 	reached: ((path: string) -> boolean)?,
 }
 export type Pins = { rows: number, unpinned: number, baseline: number, findings: { Finding } }
-
 local Checklist = {}
 
 Checklist.STATUSES = table.freeze({ "pass", "source-pass", "partial", "fail", "unmeasured" })
@@ -41,33 +39,9 @@ Checklist.FEATURE_COLUMNS = table.freeze({
 	check = "Covering check",
 	paths = table.freeze({ "Main source" }),
 })
-
-local function cells(line: string): ({ string }, boolean)
-	local out: { string } = {}
-	local start = 2
-	local escaped = false
-	for index = 2, #line do
-		local char = line:sub(index, index)
-		if char == "|" and not escaped then
-			local cell = line:sub(start, index - 1)
-			table.insert(out, (cell:gsub("^%s*(.-)%s*$", "%1")))
-			start = index + 1
-		end
-		escaped = char == "\\" and not escaped
-	end
-	return out, line:find("%S", start) == nil
-end
-
+local Markdown = require("./checklist-table")
+local cells, lines = Markdown.cells, Markdown.lines
 Checklist.cells = cells
-
-local function lines(text: string): { string }
-	local out: { string } = {}
-	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-		table.insert(out, (line:gsub("\r$", "")))
-	end
-	return out
-end
-
 local function resolve(from: string, destination: string): string?
 	local target = destination:gsub("^%s*<([^>]+)>%s*$", "%1"):match("^%s*([^%s#]+)") or ""
 	if target == "" or target:match("^%a[%w+.-]*:") or target:sub(1, 2) == "//" then
@@ -84,16 +58,13 @@ local function resolve(from: string, destination: string): string?
 	end
 	return table.concat(parts, "/")
 end
-
 local function inside(path: string): boolean
 	return path:sub(1, 2) ~= ".."
 end
-
 function Checklist.status(text: string): string
 	local label = text:lower():gsub("^source pass", "source-pass"):match("^([%a%-]+)") or ""
 	return if STATUS_SET[label] then label else "other"
 end
-
 function Checklist.files(entry: File, read: ((path: string) -> string?)?): { File }
 	if not read or ("\n" .. entry.text):find("\n%s*|") then
 		return { entry }
@@ -113,7 +84,6 @@ function Checklist.files(entry: File, read: ((path: string) -> string?)?): { Fil
 	end
 	return if #files > 0 then files else { entry }
 end
-
 function Checklist.ledger(source: string | Index): { Row }
 	local rows: { Row } = {}
 	local seen: { [string]: string } = {}
@@ -186,9 +156,7 @@ function Checklist.ledger(source: string | Index): { Row }
 	end
 	return rows
 end
-
 local CLAIMS: { [string]: boolean } = { pass = true, passed = true, passes = true, passing = true }
-
 local function mixed(cell: string, status: string): boolean
 	if status ~= "pass" then
 		local word = cell:lower():gsub("^%W*%[[ x]%]", ""):match("%w+")
@@ -416,7 +384,6 @@ local function unnamed(cell: string): boolean
 	local value = cell:lower()
 	return value == "" or value == "none" or value:match("^new:") ~= nil or cell:match("^%[[^%]]*%]$") ~= nil
 end
-
 local function tables(file: File, visit: (number, string, { string }, { [string]: number }) -> ())
 	local header: { [string]: number }? = nil
 	local fenced = false
@@ -440,7 +407,6 @@ local function tables(file: File, visit: (number, string, { string }, { [string]
 		end
 	end
 end
-
 function Checklist.featureMap(
 	ledgers: { File },
 	files: { File },
@@ -518,7 +484,6 @@ function Checklist.featureMap(
 	end
 	return map
 end
-
 function Checklist.featureLine(label: string, map: FeatureMap): string
 	return ("%s: %d features, without scenario %d, findings %d"):format(
 		label,
@@ -527,5 +492,4 @@ function Checklist.featureLine(label: string, map: FeatureMap): string
 		#map.findings
 	)
 end
-
 return table.freeze(Checklist)

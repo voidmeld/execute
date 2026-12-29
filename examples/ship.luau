@@ -1,5 +1,4 @@
 --!strict
-
 local Command = require("../tools/lib/command-result")
 local LaneProcess = require("../tools/lib/lane-process")
 local PhaseTiming = require("../tools/lib/phase-timing")
@@ -12,17 +11,14 @@ local ReleasePlan = require("../tools/lib/release-plan")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local process = require("@std/process")
-
 local SOURCE, UNPROVEN_LIMIT, SLOW_AFTER = string.rep("c", 40), 1, 20
 local child = process.args[2] == "stage"
 local root = if child then assert(process.args[4]) else ".lute/tmp/ship-example-" .. tostring(process.pid())
 local beatPath = root .. "/beat"
 local now = 1000
-
 local function clock(): number
 	return now
 end
-
 local store: ReleaseJournal.Store = {
 	read = function(path: string): string?
 		local file = root .. "/" .. path
@@ -34,12 +30,10 @@ local store: ReleaseJournal.Store = {
 		fs.writeStringToFile(file, bytes)
 	end,
 }
-
 local targets = assert(PublishTargets.matrix({
 	{ name = "staging", universeId = "1001", placeId = "2001", project = "default.project.json" },
 	{ name = "production", universeId = "1002", placeId = "2002", project = "default.project.json" },
 }))
-
 local function publish(target: PublishTargets.Target): (string, string, string?)
 	local canonical = "journal/" .. target.name .. ".json"
 	local function receipt(status: string, reason: string?, fields: { [string]: unknown }?): string
@@ -93,20 +87,16 @@ if child then
 	print(if unsettled then unsettled.status .. " " .. unsettled.reason else "published " .. selected[1].name)
 	process.exit(if unsettled then 1 else 0)
 end
-
 local timer = PhaseTiming.new({ clock = clock, log = print })
 local channels: { string } = {}
 local destinations: { ReleasePlan.Destination } = {}
 for _, target in targets do
 	table.insert(channels, target.name)
-	table.insert(destinations, {
-		name = target.name,
-		universeId = target.universeId,
-		placeId = target.placeId,
-		channel = target.name,
-	})
+	table.insert(
+		destinations,
+		{ name = target.name, universeId = target.universeId, placeId = target.placeId, channel = target.name }
+	)
 end
-
 local plan = assert(ReleasePlan.create({
 	commit = SOURCE,
 	summary = "Shorter first join",
@@ -124,14 +114,12 @@ assert(ReleasePlan.write(store, "journal/plan." .. SOURCE .. ".json", plan) == n
 for _, line in ReleasePlan.lines(plan) do
 	print(line)
 end
-
 local results: ReleasePlan.Results = {}
 local function gate(name: string, passed: boolean, detail: string)
 	local next, problem = ReleasePlan.gate(plan, results, name, passed, detail)
 	assert(problem == nil, problem)
 	results = next
 end
-
 local builds = timer.run("build", function(): { PublishTargets.Build }
 	return PublishTargets.build(targets, function(command: { string }): PublishTargets.CommandResult
 		now += 6
@@ -153,7 +141,6 @@ timer.run("scenario proof", function()
 	now += 31
 end)
 gate("scenario-proof", true, "frames and clips reviewed")
-
 local versions: { [string]: string } = {}
 local ledger: string? = nil
 local environment = table.clone(process.env)
@@ -178,7 +165,6 @@ local supervision: Promotion.Supervision = {
 		print("the stage may still be running; read the journal before retrying")
 	end,
 }
-
 local function stage(channel: string): Promotion.Outcome
 	local selected = assert(PublishTargets.select(targets, { channel }))
 	local result, stalled = timer.run("publish " .. channel, function(): (Promotion.Result, string?)
@@ -222,7 +208,6 @@ local function stage(channel: string): Promotion.Outcome
 	end
 	return { ok = true, lines = lines }
 end
-
 local outcome = Promotion.sequence({
 	channels = channels,
 	source = SOURCE,

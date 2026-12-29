@@ -6,9 +6,7 @@ local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
 local Command = require("./lib/command-result")
 local Twin = require("./lib/twin-checkout")
-
 local A, B, C, D = string.rep("a", 40), string.rep("b", 40), string.rep("c", 40), string.rep("d", 40)
-
 local function real(inUse: () -> string): Twin.Host
 	return {
 		run = function(command, cwd)
@@ -35,7 +33,6 @@ local function real(inUse: () -> string): Twin.Host
 		inUse = inUse,
 	}
 end
-
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	local describe, it, expect = test.describe, test.it, test.expect
@@ -53,7 +50,6 @@ return function(suite: Verify.Harness)
 			expect(Twin.stale(snapshots, held, 1)):toEqual({ B, C })
 			expect(Twin.stale(snapshots, held, 3)):toEqual({})
 		end)
-
 		it("prunes only stale snapshots and finishes an interrupted removal", function()
 			Temporary.run(Temporary.root(), "twin-prune", function(root)
 				for _, name in { A, B, C, D, "checkout", "discarded-" .. A, "discarded-notes" } do
@@ -76,7 +72,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("prepares an immutable snapshot of a real commit once", function()
 			Temporary.run(Temporary.root(), "twin-stage", function(root)
 				local repo = root .. "/repo"
@@ -124,7 +119,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("restarts a dead server once and accepts only the stamped commit", function()
 			local now, stamps, restarts = 0, 0, 0
 			local readings: { Twin.Reading } = {

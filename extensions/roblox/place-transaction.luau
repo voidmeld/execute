@@ -1,32 +1,17 @@
 --!strict
 local Fields = require("../../tools/lib/release-fields")
-
 local json = require("@std/json")
 local Candidate = require("../../tools/lib/release-candidate")
 local Evidence = require("./place-evidence")
 local Journal = require("../../tools/lib/release-journal")
 local Publication = require("./place-publication")
 local Retention = require("../../tools/lib/ops-retention")
-
 local Transaction = {}
-
 local SETTLE_SECONDS = 120
 local CLAIM_SECONDS = 1
-
-export type Place = {
-	name: string,
-	universeId: string,
-	placeId: string,
-	root: boolean,
-	artifact: string,
-}
+export type Place = { name: string, universeId: string, placeId: string, root: boolean, artifact: string }
 export type Plan = { id: string, commit: string, places: { Place }, candidate: Candidate.Candidate? }
-export type Contract = {
-	name: string,
-	directory: string,
-	uploadSeconds: number,
-	settleSeconds: number?,
-}
+export type Contract = { name: string, directory: string, uploadSeconds: number, settleSeconds: number? }
 export type Host = {
 	key: (place: string) -> string?,
 	now: () -> number,
@@ -40,12 +25,10 @@ export type PlaceState = { name: string, status: PlaceStatus, attempt: number, v
 export type Status = "missing" | "prepared" | "partial" | "uncertain" | "uploaded" | "complete"
 export type State = { status: Status, current: boolean, places: { PlaceState } }
 export type Outcome = { ok: boolean, reason: string, place: string?, versions: { [string]: string } }
-
 type Row = { [string]: unknown }
 type Target = { name: string, universeId: string, placeId: string, root: boolean, sha256: string }
 type Claim = { settled: number, version: number, place: string?, id: string? }
 type Manifest = { commit: string, places: { Target } }
-
 local function encode(value: unknown): json.Value
 	if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
 		return value
@@ -63,27 +46,22 @@ local function encode(value: unknown): json.Value
 	end
 	return if #list > 0 then list else json.object(object)
 end
-
 local function text(value: unknown): string?
 	return if type(value) == "string" then value else nil
 end
-
 local function plain(value: string): boolean
 	return value:match("^[%w_%-]+$") ~= nil
 end
-
 function Transaction.identify(_: string, file: string): (string?, string?)
 	local name, id = file:match("^([%w_%-]+@[%w_%-]+)%.([%w_%-]+)%.[^/]+$")
 	return name, id
 end
-
 function Transaction.new(contract: Contract, store: Journal.Store, digest: (string) -> string, liveVersion: LiveVersion)
 	assert(plain(contract.name), "name the transaction with letters, digits, _ or -")
 	local settle = contract.settleSeconds or SETTLE_SECONDS
 	assert(settle >= 0, "expected nonnegative settle seconds")
 	assert(contract.uploadSeconds > 0, "expected positive upload seconds")
 	local current = ("%s/transaction@%s.json"):format(contract.directory, contract.name)
-
 	local function own(id: string, suffix: string): string
 		return Journal.attemptPath(current, id, suffix)
 	end
@@ -131,7 +109,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			else "place_owned_by_transaction:" .. tostring(found.transaction)
 		return { settled = settled, version = version, place = text(found.place), id = text(found.id) }, foreign
 	end
-
 	local function manifest(id: string): Manifest?
 		local path = own(id, "plan")
 		local found = load(path)
@@ -145,13 +122,10 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 				local name, universeId, placeId = text(entry.name), text(entry.universeId), text(entry.placeId)
 				local sha256 = text(entry.sha256)
 				if name and universeId and placeId and sha256 and type(entry.root) == "boolean" then
-					table.insert(places, {
-						name = name,
-						universeId = universeId,
-						placeId = placeId,
-						root = entry.root,
-						sha256 = sha256,
-					})
+					table.insert(
+						places,
+						{ name = name, universeId = universeId, placeId = placeId, root = entry.root, sha256 = sha256 }
+					)
 				end
 			end
 		end
@@ -160,7 +134,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		assert(commit and #places > 0 and count == #places, "invalid transaction record: " .. path)
 		return { commit = commit, places = places }
 	end
-
 	local function bound(path: string, target: Target, id: string): Row
 		local found = assert(load(path))
 		assert(
@@ -174,7 +147,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		)
 		return found
 	end
-
 	local function examine(target: Target, id: string): PlaceState
 		local attempt = 0
 		while store.read(record(target.name, id, "attempt-" .. (attempt + 1))) ~= nil do
@@ -199,7 +171,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return state
 	end
-
 	local function describe(id: string): State
 		local plan = manifest(id)
 		local state: State = { status = "missing", current = pointer() == id, places = {} }
@@ -220,7 +191,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			else "partial"
 		return state
 	end
-
 	local function uploaded(place: string, id: string): (string?, number?, string?)
 		local plan = manifest(id)
 		for _, target in if plan then plan.places else {} do
@@ -233,7 +203,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return nil, nil, nil
 	end
-
 	local function accounted(target: Target): number
 		local last, foreign = claimed(target)
 		local answered: number? = nil
@@ -242,7 +211,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return math.max(last.version, answered or 0)
 	end
-
 	local function readLive(target: { placeId: string }): (number?, string)
 		local called, found, problem = pcall(liveVersion, target.placeId)
 		if not called then
@@ -252,7 +220,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return found, ""
 	end
-
 	local function prepare(plan: Plan, checkout: Candidate.Reader?): string?
 		if not plain(plan.id) then
 			return "transaction_id_invalid"
@@ -340,7 +307,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return Journal.writeOnceDocument(store, path, bytes)
 	end
-
 	local function ready(target: Target, id: string, host: Host): (string, string, string?)
 		local artifact = store.read(payload(target.name, id))
 		if artifact == nil or digest(artifact) ~= target.sha256 then
@@ -354,7 +320,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		local left = math.ceil(last.settled - host.now())
 		return artifact, key, foreign or (if left > 0 then ("publish_unsettled:%ds"):format(left) else nil)
 	end
-
 	local function live(target: Target, answered: number?): (number, string?)
 		local expected = answered or accounted(target)
 		local found, problem = readLive(target)
@@ -365,7 +330,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 		end
 		return 0, if answered then "unconfirmed:" .. problem else problem
 	end
-
 	local function upload(target: Target, id: string, host: Host, replaces: number?): string?
 		local artifact, key, unready = ready(target, id, host)
 		if unready then
@@ -435,7 +399,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			)
 		return problem or (if answered then nil else reason)
 	end
-
 	local function finish(id: string, host: Host, replaces: { [string]: number }): Outcome
 		local versions: { [string]: string } = {}
 		local function stop(reason: string, place: string?): Outcome
@@ -491,13 +454,11 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			or Journal.writeOnceDocument(store, own(id, "complete"), json.serialize({ id = id, commit = plan.commit }))
 		return if problem then stop(problem) else { ok = true, reason = "published", versions = versions }
 	end
-
 	local function run(id: string, host: Host, replaces: { [string]: number }?): Outcome
 		return host.lock(function()
 			return finish(id, host, replaces or {})
 		end)
 	end
-
 	local function retention(place: string): Retention.Target<string>
 		return {
 			name = contract.name .. "@" .. place,
@@ -516,8 +477,6 @@ function Transaction.new(contract: Contract, store: Journal.Store, digest: (stri
 			end,
 		}
 	end
-
 	return { prepare = prepare, run = run, state = describe, retention = retention }
 end
-
 return Transaction

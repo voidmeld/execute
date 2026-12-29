@@ -1,12 +1,10 @@
 --!strict
-
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("../../tools/spec")
 local TemporaryDirectory = require("@verify/src/checks").temporaryDirectory
 local GitBatch = require("./git-batch")
 local CommandResult = require("../../tools/lib/command-result")
-
 return spec(function(it, expect)
 	it("matches Git filters and unusual file names and fails atomically on missing files", function()
 		TemporaryDirectory.run(TemporaryDirectory.root(), "execute-hash", function(root)

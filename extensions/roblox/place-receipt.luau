@@ -1,8 +1,6 @@
 --!strict
-
 local json = require("@std/json")
 local Evidence = require("./place-evidence")
-
 type Row = json.Object
 export type Contract = {
 	name: string,
@@ -11,7 +9,6 @@ export type Contract = {
 	placeId: string,
 	validate: (Row, { [string]: boolean }) -> boolean,
 }
-
 local baseFields = {
 	contract = true,
 	status = true,
@@ -21,9 +18,7 @@ local baseFields = {
 	placeId = true,
 	attempt = true,
 }
-
 local publishedFields = { "placeVersionId", "openCloudPreflight", "publishResponse", "prePublishIdentity", "readback" }
-
 local function decode(bytes: string?, contract: Contract): (Row?, string?)
 	if bytes == nil then
 		return nil, nil
@@ -67,5 +62,4 @@ local function decode(bytes: string?, contract: Contract): (Row?, string?)
 	end
 	return value, nil
 end
-
 return { decode = decode }

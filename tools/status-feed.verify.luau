@@ -2,7 +2,6 @@
 local spec = require("./spec")
 local json = require("@std/json")
 local StatusFeed = require("./lib/status-feed")
-
 return spec(function(it, expect, describe)
 	describe("status snapshots and event webhooks", function()
 		it("formats honest text and JSON snapshots with acceptance, host pressure, stalls and blockers", function()
@@ -33,7 +32,6 @@ return spec(function(it, expect, describe)
 			expect(string.find(text, "Blockers: 1 - host-stall (2.0h: slow launches)", 1, true) ~= nil):toBe(true)
 			expect(string.find(text, "Waiting on owner: 1 - Confirm release scope", 1, true) ~= nil):toBe(true)
 			expect(string.find(text, "Note: batch 6 in preflight", 1, true) ~= nil):toBe(true)
-
 			local decoded = json.asObject(json.deserialize(StatusFeed.formatJson(snapshot)))
 			expect(decoded ~= nil):toBe(true)
 			if decoded then
@@ -42,7 +40,6 @@ return spec(function(it, expect, describe)
 				local acc = json.asObject(decoded.acceptance)
 				expect(acc ~= nil and acc.pass == 28 and acc.total == 416):toBe(true)
 			end
-
 			local idle = StatusFeed.formatText({ timestamp = 100 })
 			expect(string.find(idle, "Bloated", 1, true) == nil):toBe(true)
 			expect(string.find(idle, "Orphaned", 1, true) == nil):toBe(true)
@@ -50,7 +47,6 @@ return spec(function(it, expect, describe)
 			expect(string.find(idle, "Blockers: none", 1, true) ~= nil):toBe(true)
 			expect(string.find(idle, "Waiting on owner: none", 1, true) ~= nil):toBe(true)
 		end)
-
 		it("warns about bloated idle processes and orphaned daemons only when they were measured", function()
 			local snapshot: StatusFeed.Snapshot = {
 				timestamp = 100,
@@ -91,7 +87,6 @@ return spec(function(it, expect, describe)
 			expect(unmeasured.bloated):toBeNil()
 			expect(unmeasured.orphans):toBeNil()
 		end)
-
 		it("builds JSON and webhook payloads and reports partial delivery failures without throwing", function()
 			local event: StatusFeed.Event = {
 				kind = "ship",
@@ -103,11 +98,9 @@ return spec(function(it, expect, describe)
 			}
 			local rawJson = json.asObject(json.deserialize(StatusFeed.payload(event)))
 			expect(rawJson ~= nil and rawJson.kind == "ship" and rawJson.revision == "def5678"):toBe(true)
-
 			local webhook = json.asObject(json.deserialize(StatusFeed.payload(event, "webhook")))
 			expect(webhook ~= nil and webhook.content == "[ship] Wave 5 live"):toBe(true)
 			expect(pcall(StatusFeed.payload, event, "xml")):toBe(false)
-
 			local seen: { string } = {}
 			local delivery = StatusFeed.publish(
 				event,

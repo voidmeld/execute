@@ -1,8 +1,6 @@
 --!strict
 local Impacted = require("./impacted-groups")
-
 local PinLinks = {}
-
 function PinLinks.values(lock: string): { [string]: string }
 	if lock:match("^%s*$") then
 		return {}
@@ -35,7 +33,6 @@ function PinLinks.values(lock: string): { [string]: string }
 	end
 	return values
 end
-
 function PinLinks.changed(before: string, after: string): { string }
 	local old, new = PinLinks.values(before), PinLinks.values(after)
 	local found: { string } = {}
@@ -52,7 +49,6 @@ function PinLinks.changed(before: string, after: string): { string }
 	table.sort(found)
 	return found
 end
-
 function PinLinks.source(source: Impacted.Source, lock: string, folders: { [string]: string }?): Impacted.Source
 	local values = PinLinks.values(lock)
 	local linked = Impacted.linked(source, {
@@ -78,5 +74,4 @@ function PinLinks.source(source: Impacted.Source, lock: string, folders: { [stri
 	end
 	return linked
 end
-
 return PinLinks

@@ -9,7 +9,6 @@ local READBACK_FIELDS: { string } =
 local function placeUrl(universeId: string, placeId: string): string
 	return API_BASE .. "/cloud/v2/universes/" .. universeId .. "/places/" .. placeId
 end
-
 local function placePath(universeId: string, placeId: string): string
 	return "universes/" .. universeId .. "/places/" .. placeId
 end
@@ -26,7 +25,6 @@ local function exactKeys(value: unknown, allowed: { [string]: boolean }): boolea
 	end
 	return true
 end
-
 local function positiveVersion(value: unknown): string?
 	if type(value) == "number" then
 		if value < 1 or value > MAX_SAFE_INTEGER or value % 1 ~= 0 then
@@ -44,7 +42,6 @@ local function positiveVersion(value: unknown): string?
 	end
 	return value
 end
-
 local function validPublishResponse(raw: unknown, version: string): boolean
 	if type(raw) ~= "table" then
 		return false
@@ -83,10 +80,8 @@ local function readback(
 	return selected, nil
 end
 Evidence.exactKeys = exactKeys
-
 export type PreparedPaths = { read buildOutput: string, read projectFile: string, read identityFile: string }
 export type PreparedBytes = { read artifact: string, read projectBytes: string, read identityBytes: string }
-
 function Evidence.prepared(paths: PreparedPaths, bytes: PreparedBytes, hash: (string) -> string)
 	return {
 		artifactPath = paths.buildOutput,
@@ -98,7 +93,6 @@ function Evidence.prepared(paths: PreparedPaths, bytes: PreparedBytes, hash: (st
 		buildIdentitySha256 = hash(bytes.identityBytes),
 	}
 end
-
 function Evidence.matchesPrepared(raw: unknown, paths: PreparedPaths, isDigest: (unknown) -> boolean): boolean
 	if
 		not exactKeys(raw, {

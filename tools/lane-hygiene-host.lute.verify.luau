@@ -4,13 +4,11 @@ local spec = require("./spec")
 local fs = require("@std/fs")
 local hygiene = require("./lib/lane-hygiene-host")
 local process = require("@std/process")
-
 local function git(cwd: string, ...: string): string
 	local result = process.run({ "git", ... }, { cwd = cwd })
 	assert(result.ok, result.stderr)
 	return result.stdout
 end
-
 local function base(root: string): (string, string)
 	local repo = root .. "/primary"
 	git(root, "init", "-qb", "main", repo)
@@ -18,7 +16,6 @@ local function base(root: string): (string, string)
 	git(repo, "config", "user.email", "test@example.com")
 	return repo, repo .. "-worktrees"
 end
-
 return spec(function(_, expect, describe, inDirectory)
 	describe("lane hygiene on a real repository", function()
 		inDirectory(
@@ -62,7 +59,6 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(fs.readFileToString(conflict .. "/setting")):toBe("lane edit\n")
 			end
 		)
-
 		inDirectory(
 			"keeps a lane while a helper works in it or names it through a symlink",
 			"execute-live-lanes",

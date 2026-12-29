@@ -1,10 +1,8 @@
 --!strict
-
 local Brief = require("./operator-brief")
 local Checklist = require("./checklist")
 local Process = require("./operator-process")
 local Reports = require("./lane-reports")
-
 export type Host = {
 	brief: Brief.Host,
 	reports: Reports.Store,
@@ -12,9 +10,7 @@ export type Host = {
 	mode: (() -> string)?,
 	features: (() -> Checklist.FeatureMap)?,
 }
-
 local Seat = {}
-
 local function acceptance(read: (path: string) -> string): { Brief.Item }
 	local rows = Checklist.ledger({
 		path = "ACCEPTANCE.md",
@@ -38,7 +34,6 @@ local function acceptance(read: (path: string) -> string): { Brief.Item }
 	end
 	return items
 end
-
 function Seat.sources(lanes: Brief.Lanes, host: Host, inbox: string?): { Brief.Source }
 	local cached: { Brief.Branch }? = nil
 	local function branches(): { Brief.Branch }
@@ -128,5 +123,4 @@ function Seat.sources(lanes: Brief.Lanes, host: Host, inbox: string?): { Brief.S
 	end
 	return sources
 end
-
 return table.freeze(Seat)

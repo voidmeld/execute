@@ -1,7 +1,6 @@
 --!strict
 local json = require("@std/json")
 local PlaceJobs = require("./place-jobs")
-
 export type Target = { name: string, universeId: string, placeId: string, version: string, commit: string? }
 export type Verdict = {
 	target: string,
@@ -16,9 +15,7 @@ export type Quota = { seconds: number, delay: number, maxDelay: number }
 export type Group = { id: string, paths: { string } }
 export type Report = { passed: number, total: number }
 export type Groups = { passed: { string }, failed: { string }, unavailable: { string } }
-
 local CloudSelfTest = {}
-
 function CloudSelfTest.code(template: string, values: { [string]: string | number }): string
 	local used: { [string]: boolean } = {}
 	local code = template:gsub("{{([%w_]+)}}", function(name: string): string
@@ -32,7 +29,6 @@ function CloudSelfTest.code(template: string, values: { [string]: string | numbe
 	end
 	return code
 end
-
 function CloudSelfTest.decode(target: Target, marker: string, results: { unknown }): Verdict
 	assert(marker ~= "", "expected a self-test marker")
 	local first = results[1]
@@ -75,7 +71,6 @@ function CloudSelfTest.decode(target: Target, marker: string, results: { unknown
 	end
 	return verdict(found:find("|ok=true|", 1, true) ~= nil, found)
 end
-
 function CloudSelfTest.resolve(stored: Verdict?, fresh: () -> Verdict): Verdict
 	if stored ~= nil and stored.passed then
 		local reused = table.clone(stored)
@@ -86,7 +81,6 @@ function CloudSelfTest.resolve(stored: Verdict?, fresh: () -> Verdict): Verdict
 	verdict.source = "fresh"
 	return verdict
 end
-
 function CloudSelfTest.all(targets: { Target }, limit: number, boot: (Target) -> Verdict): { Verdict }
 	local verdicts: { Verdict } = {}
 	for index, job in PlaceJobs.run(targets, limit, boot) do
@@ -101,7 +95,6 @@ function CloudSelfTest.all(targets: { Target }, limit: number, boot: (Target) ->
 	end
 	return verdicts
 end
-
 function CloudSelfTest.unproven(verdicts: { Verdict }): string?
 	if #verdicts == 0 then
 		return "self_test_targets_missing"
@@ -113,7 +106,6 @@ function CloudSelfTest.unproven(verdicts: { Verdict }): string?
 	end
 	return nil
 end
-
 function CloudSelfTest.line(verdict: Verdict): string
 	return ("%s %s version=%s source=%s %s"):format(
 		verdict.target,
@@ -123,7 +115,6 @@ function CloudSelfTest.line(verdict: Verdict): string
 		verdict.detail
 	)
 end
-
 function CloudSelfTest.submit<T>(send: (seconds: number) -> T, busy: (T) -> boolean, quota: Quota, clock: Clock): T?
 	assert(quota.seconds > 0 and quota.delay > 0 and quota.maxDelay >= quota.delay, "invalid submission quota")
 	local deadline = clock.now() + quota.seconds
@@ -143,7 +134,6 @@ function CloudSelfTest.submit<T>(send: (seconds: number) -> T, busy: (T) -> bool
 	end
 	return last
 end
-
 function CloudSelfTest.groups(
 	groups: { Group },
 	limit: number,
@@ -177,5 +167,4 @@ function CloudSelfTest.groups(
 	end
 	return result
 end
-
 return table.freeze(CloudSelfTest)

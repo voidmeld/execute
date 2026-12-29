@@ -8,12 +8,9 @@ local Verify = require("@verify/src/core")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local LaneProcess = require("./lib/lane-process")
 local Promotion = require("./lib/promotion")
-
 local SOURCE = string.rep("a", 40)
 local OTHER = string.rep("b", 40)
-
 type Fixture = { head: string, remote: string, dirty: boolean, staged: { string }, published: { [string]: boolean } }
-
 local function sequence(fixture: Fixture, logs: { string }): Promotion.Sequence
 	return {
 		channels = { "development", "staging", "production" },
@@ -46,15 +43,12 @@ local function sequence(fixture: Fixture, logs: { string }): Promotion.Sequence
 		end,
 	}
 end
-
 local function fixture(): Fixture
 	return { head = SOURCE, remote = SOURCE, dirty = false, staged = {}, published = {} }
 end
-
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	local describe, it, expect = test.describe, test.it, test.expect
-
 	describe("channel promotion sequence", function()
 		it("promotes one source through every channel in order and proves each publication", function()
 			local logs: { string } = {}
@@ -68,7 +62,6 @@ return function(suite: Verify.Harness)
 			expect(logs[1]):toBe("ship: sequence START source-check development source=" .. SOURCE)
 			expect(logs[2]):toBe("ship: sequence START development source=" .. SOURCE)
 		end)
-
 		it("holds before the next channel when the checkout or the remote moves away from the source", function()
 			local logs: { string } = {}
 			local state = fixture()
@@ -83,7 +76,6 @@ return function(suite: Verify.Harness)
 			expect(state.staged):toEqual({ "development" })
 			expect(outcome.lines[#outcome.lines]):toBe("staging HOLD sequence_source_changed " .. SOURCE)
 		end)
-
 		it("continues while the remote moves ahead but still contains the source", function()
 			local AHEAD = string.rep("c", 40)
 			local function contains(ancestor: string, descendant: string): boolean
@@ -114,7 +106,6 @@ return function(suite: Verify.Harness)
 			end, contains)
 			expect(select(2, unread())):toBe("remote unreadable")
 		end)
-
 		it("stops at an unproven publication and refuses to start from a dirty checkout", function()
 			local state = fixture()
 			state.published.staging = false
@@ -122,7 +113,6 @@ return function(suite: Verify.Harness)
 			expect(state.staged):toEqual({ "development", "staging" })
 			expect(outcome.lines[#outcome.lines]):toBe("staging HOLD sequence_publication_unproven " .. SOURCE)
 		end)
-
 		it("holds a channel the product does not admit before staging it", function()
 			local state = fixture()
 			local spec = sequence(state, {})
@@ -140,7 +130,6 @@ return function(suite: Verify.Harness)
 			expect(#dirty.staged):toBe(0)
 		end)
 	end)
-
 	describe("supervised stage", function()
 		it("encodes heartbeats and reports a phase that stayed silent past its budget", function()
 			local beat = { pid = 42, at = 100, phase = "build START", budget = 30 }
@@ -149,7 +138,6 @@ return function(suite: Verify.Harness)
 			expect(Promotion.stalled(beat, 130)):toBeNil()
 			expect(Promotion.stalled(beat, 131)):toBe('phase="build START" silent for 31s (limit 30s)')
 		end)
-
 		it("kills the process tree named by a stale heartbeat and returns the stall with the result", function()
 			Temporary.run(Temporary.root(), "promotion-supervise", function(root)
 				local killed: { number } = {}
@@ -187,7 +175,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		local function supervision(root: string): Promotion.Supervision
 			return {
 				stopPath = root .. "/stop",
@@ -205,7 +192,6 @@ return function(suite: Verify.Harness)
 				interrupted = function() end,
 			}
 		end
-
 		it("ends a silent stage that never wrote a heartbeat, after sampling it, and keeps its output", function()
 			Temporary.run(Temporary.root(), "promotion-silent", function(root)
 				local stage = supervision(root)
@@ -234,7 +220,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("keeps the runner's reason when a captured stage times out or cannot start", function()
 			Temporary.run(Temporary.root(), "promotion-reason", function(root)
 				for code, expected in { [124] = "warn\nrunner reason", [127] = "warn\nrunner reason", [1] = "warn\n" } do
@@ -250,7 +235,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("returns when the stage ends, even while a child that left its tree holds the output open", function()
 			Temporary.run(Temporary.root(), "promotion-pipe", function(root)
 				local stage = supervision(root)
@@ -267,7 +251,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("finishes killing the tree after the stage itself has died", function()
 			Temporary.run(Temporary.root(), "promotion-kill", function(root)
 				local stage = supervision(root)
@@ -283,7 +266,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it(
 			"ends a silent phase whose stage finishes during the callback, and does not call the stage passed",
 			function()
@@ -311,7 +293,6 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
-
 		it("ends the stage when its parent is gone and keeps it while the parent's state is unknown", function()
 			Temporary.run(Temporary.root(), "promotion-parent", function(root)
 				local stage = supervision(root)
@@ -334,7 +315,6 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("tries again after a failed kill and ends a later phase that goes silent too", function()
 			Temporary.run(Temporary.root(), "promotion-retry", function(root)
 				local stage = supervision(root)
@@ -373,11 +353,8 @@ return function(suite: Verify.Harness)
 				return true
 			end)
 		end)
-
 		it("bounds a call that never returns, reports progress and stops its later steps", function()
-			local value, problem = Promotion.bounded(function(): number
-				return 7
-			end, 5)
+			local value, problem = Promotion.bounded(Double.returns(7), 5)
 			expect(value):toBe(7)
 			expect(problem):toBeNil()
 			local none, thrown = Promotion.bounded(function(): number
@@ -398,11 +375,8 @@ return function(suite: Verify.Harness)
 			released = true
 			task.wait(0.1)
 			expect(later):toBe(false)
-			expect(pcall(Promotion.bounded, function(): number
-				return 1
-			end, 0)):toBe(false)
+			expect(pcall(Promotion.bounded, Double.returns(1), 0)):toBe(false)
 		end)
-
 		it("retries a read that returns nothing and names the stall after the last attempt", function()
 			local logs: { string } = {}
 			local clock = 0
@@ -441,7 +415,6 @@ return function(suite: Verify.Harness)
 				"release: read RETRY attempt=2/2 path=plan.json returned nothing for 2s",
 			})
 		end)
-
 		it("runs commands together and keeps a failed runner as a result in its place", function()
 			local results = Promotion.parallel({ { "one" }, { "two" } }, function(command: { string }): Promotion.Result
 				if command[1] == "two" then
@@ -453,7 +426,6 @@ return function(suite: Verify.Harness)
 			expect(results[2]):toEqual({ exitcode = 127, stdout = "", stderr = "spawn failed" })
 		end)
 	end)
-
 	describe("release checkouts and frozen sources", function()
 		it("removes all but the newest stale release checkout and never the one in use", function()
 			local prefix = "/repo/.release/"
@@ -494,7 +466,6 @@ return function(suite: Verify.Harness)
 				prune = function() end,
 			}, prefix, "HEAD")):toEqual({})
 		end)
-
 		it("splits batch object output into blobs, missing objects and other kinds", function()
 			local output = "aa blob 3\nabc\nbb missing\ncc tree 2\nxy\n"
 			expect(Promotion.sourceEntries(output, 3)):toEqual({
@@ -505,7 +476,6 @@ return function(suite: Verify.Harness)
 			expect(Promotion.sourceEntries(output, 2)):toBeNil()
 			expect(Promotion.sourceEntries("aa blob 9\nabc\n", 1)):toBeNil()
 		end)
-
 		it("replaces a large-file pointer with its verified local object", function()
 			local object = "payload"
 			local oid = string.rep("c", 64)
@@ -516,9 +486,7 @@ return function(suite: Verify.Harness)
 			local function digest(bytes: string): string
 				return if bytes == object then oid else "other"
 			end
-			expect(Promotion.resolveLfs("plain", function(): string?
-				return nil
-			end, digest)):toBe("plain")
+			expect(Promotion.resolveLfs("plain", Double.returns(nil), digest)):toBe("plain")
 			expect(Promotion.resolveLfs(pointer, function(id: string): string?
 				return if id == oid then object else nil
 			end, digest)):toBe(object)
