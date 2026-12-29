@@ -4,6 +4,10 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.69.1
+
+- Fixed `ResearchGate` (`tools/lib/research-gate.luau` and `tools/research-gate.luau`) to pass `--ignore=**/.lute/**` to `luau-lsp analyze` and skip the nested `cleanClone` when `CI=true`.
+
 ## 0.69.0
 
 - Added the packaged `ResearchGate` command ([command](tools/research-gate.luau), [module](tools/lib/research-gate.luau)) and [`YardsticksHost`](tools/lib/yardsticks-host.luau), which checks a yardstick map against its shelf and acceptance ledgers.
