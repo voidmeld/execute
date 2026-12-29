@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
 type FileSystem = typeof(fs)
 local Skills = {}
@@ -173,7 +174,6 @@ function Skills.sync(
 ): { string }
 	local skills = discover(host, lock, store)
 	local changes: { [string]: string } = {}
-	local paths = {}
 	for _, root in ROOTS do
 		local present: { [string]: string } = {}
 		for _, entry in entries(host, root) do
@@ -202,10 +202,7 @@ function Skills.sync(
 			changes[directory] = if present[name] == body .. MARK then nil else body .. MARK
 		end
 	end
-	for directory in changes do
-		table.insert(paths, directory)
-	end
-	table.sort(paths)
+	local paths = Ops.sortedKeys(changes)
 	if not check then
 		for _, directory in paths do
 			local path = directory .. "/SKILL.md"

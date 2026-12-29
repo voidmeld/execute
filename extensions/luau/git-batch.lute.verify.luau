@@ -3,8 +3,16 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("../../tools/spec")
 local TemporaryDirectory = require("@verify/src/checks").temporaryDirectory
+local Extensions = require("../../tools/test-extensions")
 local GitBatch = require("./git-batch")
 local CommandResult = require("../../tools/lib/command-result")
+local function batch(argv: { string }): (string?, string?)
+	local result = process.run(argv)
+	if not CommandResult.passed(result) then
+		return nil, result.stderr
+	end
+	return result.stdout, nil
+end
 return spec(function(it, expect)
 	it("matches Git filters and unusual file names and fails atomically on missing files", function()
 		TemporaryDirectory.run(TemporaryDirectory.root(), "execute-hash", function(root)
@@ -23,11 +31,7 @@ return spec(function(it, expect)
 				batch = function(argv, input)
 					local file = root .. "/input"
 					fs.writeStringToFile(file, input)
-					local result = process.run({ "sh", "-c", 'exec "$@" < "$0"', file, table.unpack(argv) })
-					if not CommandResult.passed(result) then
-						return nil, result.stderr
-					end
-					return result.stdout, nil
+					return batch({ "sh", "-c", 'exec "$@" < "$0"', file, table.unpack(argv) })
 				end,
 			}
 			local hashes = assert(GitBatch.hashWorkingTreeFiles(source, root, names))
@@ -46,34 +50,19 @@ return spec(function(it, expect)
 			end
 			local remote = root .. "/remote"
 			run({ "git", "init", "-q", "-b", "main", remote })
-			local identity = { "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid" }
+			run({ "git", "-C", remote, "config", "user.name", "Fixture" })
+			run({ "git", "-C", remote, "config", "user.email", "fixture@example.invalid" })
 			local function commit(message: string): string
-				local argv = { "git", "-C", remote }
-				table.move(identity, 1, #identity, #argv + 1, argv)
-				for _, part in { "commit", "-q", "--allow-empty", "-m", message } do
-					table.insert(argv, part)
-				end
-				run(argv)
+				run({ "git", "-C", remote, "commit", "-q", "--allow-empty", "-m", message })
 				return run({ "git", "-C", remote, "rev-parse", "HEAD" })
 			end
 			local first = commit("first")
 			run({ "git", "-C", remote, "branch", "feature/main" })
 			local second = commit("second")
-			local source: GitBatch.Host = {
-				git = "git",
-				batch = function(argv)
-					local result = process.run(argv)
-					if not CommandResult.passed(result) then
-						return nil, result.stderr
-					end
-					return result.stdout, nil
-				end,
-			}
+			local source: GitBatch.Host = { git = "git", batch = batch }
 			expect((GitBatch.remoteRef(source, remote, "main"))):toBe(second)
 			expect((GitBatch.remoteRef(source, remote, "feature/main"))):toBe(first)
-			local missing, reason = GitBatch.remoteRef(source, remote, "absent")
-			expect(missing == nil):toBe(true)
-			expect(reason):toBe("remote_ref_missing:absent")
+			Extensions.expectRefusal("remote_ref_missing:absent", GitBatch.remoteRef(source, remote, "absent"))
 			local failed, failure = GitBatch.remoteRef(source, root .. "/absent", "main")
 			expect(failed == nil):toBe(true)
 			expect(failure):toContain("remote_batch_failed:")

@@ -1,5 +1,6 @@
 --!strict
 local Command = require("./command-result")
+local Ops = require("./ops-util")
 local PlaceJobs = require("../../extensions/roblox/place-jobs")
 export type Unit = {
 	key: string,
@@ -148,10 +149,7 @@ local function store(host: Host, cache: Cache, unit: Unit, digest: string)
 	Derived.trim(host, cache, unit)
 end
 local function tail(text: string): string
-	local lines: { string } = {}
-	for line in text:gmatch("[^\r\n]+") do
-		table.insert(lines, line)
-	end
+	local lines = Ops.matches(text, "[^\r\n]+")
 	return table.concat(lines, "\n", math.max(1, #lines - FAILURE_LINES + 1), #lines)
 end
 local function generate(host: Host, unit: Unit): string?

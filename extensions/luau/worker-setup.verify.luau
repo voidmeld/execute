@@ -1,6 +1,7 @@
 --!strict
 local Double = require("../../tools/test-double")
 local WorkerSetup = require("./worker-setup")
+local ended = require("../../tools/test-extensions").ended
 local spec = require("../../tools/spec")
 local function warning(paths: string): string
 	return "dirty: " .. paths
@@ -13,72 +14,59 @@ return spec(function(it, expect, describe)
 			expect(WorkerSetup.firstLine("")):toBe("")
 		end)
 		it("passes a command step", function()
-			local seen: { string }? = nil
+			local seen: { { string } } = {}
 			local outcome = WorkerSetup.commandStep("sync", { "tool", "sync" }, function(command: { string })
-				seen = command
-				return { exitcode = 0, stdout = "synced\nextra", stderr = "" }
+				table.insert(seen, command)
+				return ended(0, "synced\nextra", "")
 			end)
 			assert(outcome.status == "PASS")
 			expect(outcome.detail):toBe("synced")
-			assert(seen)
-			expect((assert(seen))[2]):toBe("sync")
+			expect(seen):toEqual({ { "tool", "sync" } })
 		end)
 		it("fails a command step with stderr", function()
-			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function()
-				return { exitcode = 3, stdout = "out", stderr = "boom\ndetail" }
-			end)
+			local outcome = WorkerSetup.commandStep("sync", { "tool" }, Double.returns(ended(3, "out", "boom\ndetail")))
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toBe("exit 3: boom")
 		end)
 		it("fails a command step with stdout fallback", function()
-			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function()
-				return { exitcode = 3, stdout = "fallback", stderr = "" }
-			end)
+			local outcome = WorkerSetup.commandStep("sync", { "tool" }, Double.returns(ended(3, "fallback", "")))
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toBe("exit 3: fallback")
 		end)
 		it("fails a command step that throws", function()
-			local outcome = WorkerSetup.commandStep("sync", { "tool" }, function(): WorkerSetup.CommandResult
-				error("spawn failed")
-			end)
+			local outcome = WorkerSetup.commandStep("sync", { "tool" }, Double.fail("spawn failed"))
 			assert(outcome.status == "FAIL")
 			expect(outcome.detail):toContain("spawn failed")
 		end)
 		it("skips an existing directory and creates a missing one", function()
 			local created: { string } = {}
-			local existing: { [string]: boolean } = { build = true }
-			local skipped = WorkerSetup.directoryStep("build", function(path: string): boolean
-				return existing[path] == true
-			end, Double.collect(created))
+			local function exists(path: string): boolean
+				return path == "build"
+			end
+			local skipped = WorkerSetup.directoryStep("build", exists, Double.collect(created))
 			assert(skipped.status == "SKIP")
 			expect(#created):toBe(0)
-			local made = WorkerSetup.directoryStep("build/generated", function(path: string): boolean
-				return existing[path] == true
-			end, Double.collect(created))
+			local made = WorkerSetup.directoryStep("build/generated", exists, Double.collect(created))
 			assert(made.status == "PASS")
 			expect(created[1]):toBe("build/generated")
 		end)
 		it("fails a directory step that throws", function()
-			local failed = WorkerSetup.directoryStep("build", function(): boolean
-				return false
-			end, Double.reject("read-only filesystem"))
+			local failed =
+				WorkerSetup.directoryStep("build", Double.returns(false), Double.reject("read-only filesystem"))
 			assert(failed.status == "FAIL")
 			expect(failed.detail):toContain("read-only filesystem")
 		end)
 		it("parses dirty paths", function()
 			local paths = WorkerSetup.dirtyPaths(" M src/main.luau\n?? new.txt\ngarbage\n")
-			expect(#paths):toBe(2)
-			expect(paths[1]):toBe("src/main.luau")
-			expect(paths[2]):toBe("new.txt")
+			expect(paths):toEqual({ "src/main.luau", "new.txt" })
 		end)
 		it("passes a clean tree", function()
-			local clean = WorkerSetup.cleanTreeStep("tree", { exitcode = 0, stdout = "", stderr = "" }, warning)
+			local clean = WorkerSetup.cleanTreeStep("tree", ended(0, "", ""), warning)
 			assert(clean.status == "PASS")
 			expect(clean.detail):toBe("clean")
 		end)
 		it("warns about dirty paths", function()
-			local dirty =
-				WorkerSetup.cleanTreeStep("tree", { exitcode = 0, stdout = " M a\n M b\n", stderr = "" }, warning)
+			local dirty = WorkerSetup.cleanTreeStep("tree", ended(0, " M a\n M b\n", ""), warning)
 			assert(dirty.status == "WARN")
 			expect(dirty.detail):toBe("dirty: a, b")
 		end)
@@ -87,18 +75,13 @@ return spec(function(it, expect, describe)
 			for index = 1, 12 do
 				table.insert(lines, (" M file%d"):format(index))
 			end
-			local many = WorkerSetup.cleanTreeStep(
-				"tree",
-				{ exitcode = 0, stdout = table.concat(lines, "\n"), stderr = "" },
-				warning
-			)
+			local many = WorkerSetup.cleanTreeStep("tree", ended(0, table.concat(lines, "\n"), ""), warning)
 			assert(many.status == "WARN")
 			expect(many.detail):toContain("and 2 more")
 			expect(many.detail).never:toContain("file11")
 		end)
 		it("warns when git is unavailable", function()
-			local unavailable =
-				WorkerSetup.cleanTreeStep("tree", { exitcode = 127, stdout = "", stderr = "git missing" }, warning)
+			local unavailable = WorkerSetup.cleanTreeStep("tree", ended(127, "", "git missing"), warning)
 			assert(unavailable.status == "WARN")
 			expect(unavailable.detail):toContain("git missing")
 		end)
@@ -106,7 +89,7 @@ return spec(function(it, expect, describe)
 			local host: WorkerSetup.Host = {
 				run = function(command: { string }): WorkerSetup.CommandResult
 					if command[2] == "rev-list" then
-						return { exitcode = 0, stdout = "0\n", stderr = "" }
+						return ended(0, "0\n", "")
 					end
 					return { exitcode = 0, stdout = "", stderr = "", signal = "9" }
 				end,

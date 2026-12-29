@@ -1,6 +1,7 @@
 --!strict
 local Host = require("./lib/checklist-host")
 local Temporary = require("@verify/src/checks").temporaryDirectory
+local Fixtures = require("./test-fixtures")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
@@ -10,16 +11,11 @@ return spec(function(it, expect)
 	local header = "| ID | Requirement | Measure | Scenario | Status |\n| --- | --- | --- | --- | --- |\n"
 	local function fixture(body: (
 		root: string,
-		write: (path: string, text: string) -> (),
+		write: (path: string, text: string) -> string,
 		run: (...string) -> process.ProcessResult
 	) -> ())
 		Temporary.run(Temporary.root(), "checklist-host", function(root)
-			local function write(path: string, text: string)
-				local full = root .. "/" .. path
-				fs.createDirectory(assert(full:match("^(.*)/")), { makeParents = true })
-				fs.writeStringToFile(full, text)
-			end
-			body(root, write, function(...: string): process.ProcessResult
+			body(root, Fixtures.writer(root), function(...: string): process.ProcessResult
 				return process.run({ lute, "run", ... }, { cwd = root })
 			end)
 			return true

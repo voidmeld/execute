@@ -1,5 +1,6 @@
 --!strict
 local json = require("@std/json")
+local Extensions = require("../../tools/test-extensions")
 local RojoEndpoint = require("./rojo-endpoint")
 local spec = require("../../tools/spec")
 local PROJECT = '{"name":"example-scenarios","servePort":34874,"servePlaceIds":[132560041350108]}'
@@ -31,12 +32,8 @@ return spec(function(it, expect, describe)
 		end)
 		it("rejects invalid IDs and extra protocol fields in either position", function()
 			for _, id in { "", "0", "01", "-1", "1.2", " 3", "1+task:EditFile", "4%20", "5\n" } do
-				local place, placeError = RojoEndpoint.macEditPlace(id, "2")
-				local universe, universeError = RojoEndpoint.macEditPlace("1", id)
-				expect(place):toBe(nil)
-				expect(placeError):toBe("place_id_invalid")
-				expect(universe):toBe(nil)
-				expect(universeError):toBe("universe_id_invalid")
+				Extensions.expectRefusal("place_id_invalid", RojoEndpoint.macEditPlace(id, "2"))
+				Extensions.expectRefusal("universe_id_invalid", RojoEndpoint.macEditPlace("1", id))
 			end
 		end)
 		it("reads the open place from a Studio command line in either launch form", function()

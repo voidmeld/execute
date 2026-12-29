@@ -1,9 +1,9 @@
 --!strict
 local Double = require("./test-double")
+local Host = require("./test-host")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
-local Command = require("./lib/command-result")
 local Pipeline = require("./lib/release-pipeline")
 local Promotion = require("./lib/promotion")
 local ONE, TWO, TREE = string.rep("1", 40), string.rep("2", 40), string.rep("f", 40)
@@ -273,20 +273,14 @@ return spec(function(it, expect, describe, inDirectory)
 			local repo, frozen = root .. "/repo", root .. "/frozen"
 			fs.createDirectory(repo)
 			local function git(arguments: { string }): process.ProcessResult
-				local command = { "git", "-c", "user.name=Spec", "-c", "user.email=spec@example.invalid" }
-				table.move(arguments, 1, #arguments, #command + 1, command)
-				return process.run(command, { cwd = repo })
+				return process.run({ "git", table.unpack(arguments) }, { cwd = repo })
 			end
-			local function ok(...: string): string
-				local result = git({ ... })
-				assert(Command.passed(result), result.stderr)
-				return (result.stdout:gsub("%s+$", ""))
-			end
-			ok("init", "--quiet")
+			local author = Host.author(process.run)
+			author(repo, "init", "--quiet")
 			fs.writeStringToFile(repo .. "/value", "one")
-			ok("add", "value")
-			ok("commit", "--quiet", "-m", "one")
-			local commit = ok("rev-parse", "HEAD")
+			author(repo, "add", "value")
+			author(repo, "commit", "--quiet", "-m", "one")
+			local commit = author(repo, "rev-parse", "HEAD")
 			expect(Pipeline.checkout(git, fs.exists, frozen, commit)):toBe(nil)
 			local clean = Pipeline.fingerprint(git, frozen, tostring)
 			fs.writeStringToFile(frozen .. "/value", "edited")

@@ -14,19 +14,16 @@ return spec(function(it, expect, describe)
 				dynamic: boolean,
 				minimum: number?
 			)
-				local swap = HostLoad.parseSwap(source)
-				expect(swap ~= nil):toBe(true)
-				if swap then
-					expect(swap.totalMiB):toBe(total)
-					expect(swap.usedMiB):toBe(used)
-					expect(swap.freeMiB):toBe(free)
-					if minimum then
-						expect(swap.ratio > minimum):toBe(true)
-					else
-						expect(swap.ratio):toBe(0.25)
-					end
-					expect(swap.dynamic):toBe(dynamic)
+				local swap = assert(HostLoad.parseSwap(source))
+				expect(swap.totalMiB):toBe(total)
+				expect(swap.usedMiB):toBe(used)
+				expect(swap.freeMiB):toBe(free)
+				if minimum then
+					expect(swap.ratio > minimum):toBe(true)
+				else
+					expect(swap.ratio):toBe(0.25)
 				end
+				expect(swap.dynamic):toBe(dynamic)
 			end
 			checkSwap(
 				"total = 24576.00M  used = 23200.00M  free = 1376.00M  (encrypted)\n",
@@ -150,30 +147,21 @@ return spec(function(it, expect, describe)
 					sample = { average = 6, cores = 12 },
 					swap = { totalMiB = 0, usedMiB = 0, freeMiB = 0, ratio = 0 },
 				})):toBeNil()
-				local loadHit = HostLoad.overloaded({ sample = { average = 24, cores = 12 } })
-				expect(loadHit ~= nil and string.find(loadHit, "load 24.00 on 12 cores", 1, true) ~= nil):toBe(true)
-				local criticalHit = HostLoad.overloaded({ memoryPressure = 4 })
-				expect(
-					criticalHit ~= nil and string.find(criticalHit, "memory pressure level 4 exceeds 2", 1, true) ~= nil
-				):toBe(true)
-				local warnHit = HostLoad.overloaded({ memoryPressure = 2 }, { maxMemoryPressure = 1 })
-				expect(warnHit ~= nil and string.find(warnHit, "memory pressure level 2 exceeds 1", 1, true) ~= nil):toBe(
-					true
-				)
-				local usedHit = HostLoad.overloaded({
+				local function exceeds(reason: string, reading: HostLoad.Pressure, limits: HostLoad.PressureLimits?)
+					expect(assert(HostLoad.overloaded(reading, limits))):toContain(reason)
+				end
+				exceeds("load 24.00 on 12 cores", { sample = { average = 24, cores = 12 } })
+				exceeds("memory pressure level 4 exceeds 2", { memoryPressure = 4 })
+				exceeds("memory pressure level 2 exceeds 1", { memoryPressure = 2 }, { maxMemoryPressure = 1 })
+				exceeds("swap used 28277 MiB exceeds 24576", {
 					swap = { totalMiB = 29696, usedMiB = 28277, freeMiB = 1419, ratio = 28277 / 29696, dynamic = true },
 				}, { maxUsedSwapMiB = 24576 })
-				expect(usedHit ~= nil and string.find(usedHit, "swap used 28277 MiB exceeds 24576", 1, true) ~= nil):toBe(
-					true
-				)
-				local swapHit = HostLoad.overloaded({
+				exceeds("swap 97%", {
 					swap = { totalMiB = 30720, usedMiB = 29696, freeMiB = 1024, ratio = 29696 / 30720 },
 				})
-				expect(swapHit ~= nil and string.find(swapHit, "swap 97%", 1, true) ~= nil):toBe(true)
-				local floorHit = HostLoad.overloaded({
+				exceeds("free swap 512 MiB", {
 					swap = { totalMiB = 2048, usedMiB = 1536, freeMiB = 512, ratio = 0.75 },
 				})
-				expect(floorHit ~= nil and string.find(floorHit, "free swap 512 MiB", 1, true) ~= nil):toBe(true)
 				expect(HostLoad.overloaded({ sample = { average = 24, cores = 12 } }, { maxLoadRatio = 2.5 })):toBeNil()
 			end
 		)

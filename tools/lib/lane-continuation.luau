@@ -4,41 +4,25 @@ local fs = require("@std/fs")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
-local Objectives = require("./lane-objectives")
 local Rules = require("./lane-rules")
-type Policy = Rules.Policy
-type Deps = Rules.Deps
+type Context = Rules.Context
 type Run = Rules.Run
 local Briefs = require("./lane-briefs")
 local Runs = require("./lane-runs")
 local Owners = require("./lane-owners")
-local function requestContinuation(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	name: string,
-	note: string,
-	deps: Deps
-)
+local function requestContinuation(lanes: Context, name: string, note: string)
+	local trees, root, deps = lanes.trees, lanes.root, lanes.deps
 	assert(name:match(Ops.LANE_NAME), "invalid lane name")
 	assert(note:find("%S") and not note:find("%c"), "supply a one-line operator note")
-	local runs = Runs.readRuns(root, policy.legacyHarness or deps.primary.engine)
-	local latest: Run? = nil
-	for _, run in runs do
-		if run.lane.name == name then
-			latest = run
-		end
-	end
+	local runs = Runs.readRuns(lanes)
+	local latest: Run? = Runs.latest(runs)[name]
 	local brief = root .. "/queue/" .. name .. ".txt"
-	local markers = Owners.markerDirectory(policy, root)
+	local markers = Owners.markerDirectory(lanes)
 	local marker = if markers and Owners.marked(markers, name) then markers .. "/" .. name .. ".txt" else nil
 	local report = root .. "/reports/" .. name .. ".txt"
 	assert(LaneProcess.reported(report) and fs.metadata(report).size > 0, "lane has no report")
 	if not latest then
-		local parsed, problem = Briefs.parseBrief(policy, name, marker or brief, function()
-			return Objectives.anchors(Files.readFile(repo .. "/" .. assert(policy.objectives)) or "")
-		end, repo, deps, true)
+		local parsed, problem = Briefs.parseBrief(lanes, name, marker or brief, true)
 		local original = assert(parsed, problem)
 		local native: Run = {
 			lane = { name = name, startedAt = deps.now(), report = report, status = "reported" },
@@ -87,7 +71,7 @@ local function requestContinuation(
 		end
 		run.requested = true
 		Runs.saveRuns(root, runs)
-		local saved = Runs.readRuns(root, policy.legacyHarness or deps.primary.engine)
+		local saved = Runs.readRuns(lanes)
 		local recorded = saved[assert(table.find(runs, run))]
 		assert(
 			recorded and recorded.lane.name == name and recorded.requested,
@@ -112,21 +96,14 @@ end
 local function releaseReasonNote(reason: string): string
 	return ('Keep the release reason in your report for the reviewer: "%s".'):format(reason)
 end
-local function restackAfterConflict(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	name: string,
-	deps: Deps,
-	reason: string?
-)
-	local rule = assert(policy.restack)
+local function restackAfterConflict(lanes: Context, name: string, reason: string?)
+	local deps = lanes.deps
+	local rule = assert(lanes.policy.restack)
 	local ok, problem = pcall(function()
-		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, trees .. "/" .. name)
+		local status = deps.run({ "git", "status", "--porcelain", "--untracked-files=all" }, lanes.trees .. "/" .. name)
 		assert(status == "", "its worktree has changes")
 		local note = if reason then rule.note .. " " .. releaseReasonNote(reason) else rule.note
-		requestContinuation(policy, repo, trees, root, name, note, deps)
+		requestContinuation(lanes, name, note)
 	end)
 	deps.print(
 		if ok
@@ -137,7 +114,8 @@ local function restackAfterConflict(
 			)
 	)
 end
-local function relane(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps): string
+local function relane(lanes: Context, name: string): string
+	local policy, repo, trees, root, deps = lanes.policy, lanes.repo, lanes.trees, lanes.root, lanes.deps
 	local rule = assert(policy.relane, "relane not configured")
 	assert(name:match(Ops.LANE_NAME), "invalid lane name")
 	local claimed = assert(policy.owners and policy.owners.markers, "native claims not configured")
@@ -161,10 +139,8 @@ local function relane(policy: Policy, repo: string, trees: string, root: string,
 	local parked = root .. "/" .. rule.hold .. "/" .. name .. ".txt"
 	assert(not fs.exists(parked), name .. " is already held at " .. parked)
 	assert(deps.helpers(trees)[name] == nil, name .. " has a live helper")
-	for _, run in Runs.readRuns(root, policy.legacyHarness or deps.primary.engine) do
-		local pid = run.lane.pid
-		local live = run.lane.name == name and pid ~= nil and run.identity ~= nil and deps.identity(pid) == run.identity
-		assert(not live, name .. " has a live worker")
+	for _, run in Runs.readRuns(lanes) do
+		assert(run.lane.name ~= name or not Runs.live(run, deps), name .. " has a live worker")
 	end
 	local land = root .. "/land-queue"
 	assert(not LandQueue.laneState(land, name).running, name .. " is landing now; relane it after its batch is decided")

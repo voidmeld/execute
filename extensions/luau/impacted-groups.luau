@@ -1,24 +1,9 @@
 --!strict
+local PathText = require("./path-text")
 export type Group = { name: string, entries: { string }, reads: { string }? }
 export type Links = (path: string) -> { string }
 export type Source = { read: (string) -> string?, aliases: { [string]: string }, links: Links? }
-local function normalize(path: string): string?
-	local parts: { string } = {}
-	for part in path:gmatch("[^/]+") do
-		if part == ".." then
-			if #parts == 0 then
-				return nil
-			end
-			table.remove(parts)
-		elseif part ~= "." then
-			table.insert(parts, part)
-		end
-	end
-	return table.concat(parts, "/")
-end
-local function parent(path: string): string
-	return path:match("^(.*)/[^/]*$") or ""
-end
+local normalize, parent = PathText.normalize, PathText.parent
 local function isInit(path: string): boolean
 	local name = path:match("[^/]+$") or path
 	return name == "init.luau" or name == "init.lua"
@@ -107,23 +92,7 @@ function Impacted.linked(source: Source, links: { Links }): Source
 end
 function Impacted.select(paths: { string }, groups: { Group }, source: Source): ({ string }, { [string]: string })
 	local folded = aliases(source)
-	local texts: { [string]: string } = {}
-	local missing: { [string]: boolean } = {}
-	local function read(path: string): string?
-		if missing[path] then
-			return nil
-		end
-		local cached = texts[path]
-		if cached == nil then
-			cached = source.read(path)
-			if cached then
-				texts[path] = cached
-			else
-				missing[path] = true
-			end
-		end
-		return cached
-	end
+	local read = PathText.cached(source.read)
 	local function exists(path: string): boolean
 		return read(path) ~= nil
 	end
@@ -149,10 +118,7 @@ function Impacted.select(paths: { string }, groups: { Group }, source: Source): 
 		edges[path] = found
 		return found
 	end
-	local changed: { [string]: boolean } = {}
-	for _, path in paths do
-		changed[path] = true
-	end
+	local changed = PathText.set(paths)
 	local dirs = changedDirectories(paths)
 	local selected: { string } = {}
 	local causes: { [string]: string } = {}

@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
@@ -6,40 +7,29 @@ local LaneProcess = require("./lane-process")
 local Objectives = require("./lane-objectives")
 local Reports = require("./lane-reports")
 local Rules = require("./lane-rules")
+local State = require("./lane-state")
 type Harness = Rules.Harness
-type Policy = Rules.Policy
-type Deps = Rules.Deps
+type Context = Rules.Context
 type Exhaustion = Rules.Exhaustion
 type Brief = Rules.Brief
 type Run = Rules.Run
 local Briefs = require("./lane-briefs")
 local Runs = require("./lane-runs")
 local Owners = require("./lane-owners")
-local function resumeClaims(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	runs: { Run },
-	anchors: () -> { [string]: boolean },
-	deps: Deps
-)
-	local markers = Owners.markerDirectory(policy, root)
+local function resumeClaims(lanes: Context, runs: { Run })
+	local policy, trees, root, deps = lanes.policy, lanes.trees, lanes.root, lanes.deps
+	local markers = Owners.markerDirectory(lanes)
 	local boot = if deps.bootTime then deps.bootTime() else nil
 	local modified = deps.modified
 	if not policy.owners or not policy.owners.nativeClaims or not markers or not boot or not modified then
 		return
 	end
-	if not fs.exists(markers) then
-		return
-	end
 	local held = LandQueue.held(root .. "/land-queue")
 	local live: { [string]: boolean }? = nil
-	for _, entry in fs.listDirectory(markers) do
-		local name = entry.name:match("^([%w][%w_%.%-]*)%.txt$")
-		local marker = markers .. "/" .. entry.name
-		local claimed = if name and entry.type == "file" then modified(marker) else nil
-		if not name or not claimed or claimed >= boot then
+	for _, name in State.names(markers, Ops.LANE_NAME) do
+		local marker = markers .. "/" .. name .. ".txt"
+		local claimed = modified(marker)
+		if not claimed or claimed >= boot then
 			continue
 		end
 		local report = root .. "/reports/" .. name .. ".txt"
@@ -49,16 +39,13 @@ local function resumeClaims(
 		end
 		local running = false
 		for _, run in runs do
-			local pid = run.lane.pid
-			if run.lane.name == name and pid and run.identity and deps.identity(pid) == run.identity then
-				running = true
-			end
+			running = running or (run.lane.name == name and Runs.live(run, deps))
 		end
 		live = live or deps.helpers(trees)
 		if running or assert(live)[name] ~= nil then
 			continue
 		end
-		local parsed, problem = Briefs.parseBrief(policy, name, marker, anchors, repo, deps, true)
+		local parsed, problem = Briefs.parseBrief(lanes, name, marker, true)
 		if not parsed then
 			deps.print(
 				("HELD %s: claimed before the host restarted, but its brief cannot resume: %s"):format(
@@ -91,7 +78,6 @@ type Snapshot = {
 	tick: boolean,
 	solo: boolean,
 	runs: { Run },
-	anchors: () -> Flags,
 	latest: { [string]: Run },
 	deadlines: { [string]: number },
 	known: Flags,
@@ -105,27 +91,15 @@ type Snapshot = {
 	helpers: () -> Flags,
 	doing: string?,
 }
-local function observe(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	action: string,
-	deps: Deps,
-	claim: string?
-): Snapshot?
+local function observe(lanes: Context, action: string, claim: string?): Snapshot?
+	local policy, repo, trees, root, deps = lanes.policy, lanes.repo, lanes.trees, lanes.root, lanes.deps
 	local tick = action == "tick"
 	local mode = Rules.api.dispatchMode(root, policy.defaultMode)
 	local solo = mode == "solo" or mode == "hands"
-	local runs = Runs.readRuns(root, policy.legacyHarness or deps.primary.engine)
-	local backlog: { [string]: boolean }? = nil
-	local function anchors(): { [string]: boolean }
-		backlog = backlog or Objectives.anchors(Files.readFile(repo .. "/" .. assert(policy.objectives)) or "")
-		return assert(backlog)
-	end
+	local runs = Runs.readRuns(lanes)
 	if tick then
-		resumeClaims(policy, repo, trees, root, runs, anchors, deps)
-		Runs.pruneContinuations(policy, trees, root, runs, deps)
+		resumeClaims(lanes, runs)
+		Runs.pruneContinuations(lanes, runs)
 	end
 	local latest: { [string]: Run } = {}
 	local deadlines: { [string]: number } = {}
@@ -174,7 +148,7 @@ local function observe(
 		if latest[lane.name] ~= run then
 			continue
 		end
-		local alive = lane.pid ~= nil and run.identity ~= nil and deps.identity(lane.pid) == run.identity
+		local alive = Runs.live(run, deps)
 		local cli = byEngine[run.engine]
 		local lastMessage = if cli and cli.engine == "codex" then Reports.lastMessagePath(lane.report) else nil
 		local hasReport = (not alive or (cli ~= nil and not cli.reportOnStdout))
@@ -189,8 +163,8 @@ local function observe(
 			run.cap
 		)
 		if tick and alive and lane.pid and status == "reported" and policy.reportedIdleSeconds then
-			Runs.reapReported(policy, root, run, policy.reportedIdleSeconds, deps)
-			alive = deps.identity(lane.pid) == run.identity
+			Runs.reapReported(lanes, run, policy.reportedIdleSeconds)
+			alive = Runs.live(run, deps)
 		end
 		if
 			tick
@@ -258,7 +232,7 @@ local function observe(
 		if (run.requested and not alive and not fs.exists(lane.report)) or (retry and now < deadlines[lane.name]) then
 			local brief = root .. "/queue/" .. lane.name .. ".txt"
 			if fs.exists(brief) and fs.exists(trees .. "/" .. lane.name) then
-				local parsed = Briefs.parseBrief(policy, lane.name, brief, anchors, repo, deps, true)
+				local parsed = Briefs.parseBrief(lanes, lane.name, brief, true)
 				resumes[lane.name] = {
 					name = lane.name,
 					brief = brief,
@@ -332,12 +306,12 @@ local function observe(
 			end, deps.print)
 		end
 	end
-	local doing = Owners.markerDirectory(policy, root)
-	if policy.owners and policy.owners.nativeClaims and doing and fs.exists(doing) then
-		for _, entry in fs.listDirectory(doing) do
-			local name = entry.name:match("^(.+)%.txt$")
-			if entry.type == "file" and name and known[name] ~= true then
-				local body = fs.readFileToString(doing .. "/" .. entry.name)
+	local doing = Owners.markerDirectory(lanes)
+	if policy.owners and policy.owners.nativeClaims and doing then
+		for _, name in State.names(doing, ".") do
+			if known[name] ~= true then
+				local file = doing .. "/" .. name .. ".txt"
+				local body = fs.readFileToString(file)
 				local heavy = body:match("^" .. policy.resource .. ":%s*yes%s") ~= nil
 				known[name] = true
 				if heavy then
@@ -345,7 +319,7 @@ local function observe(
 				else
 					light[name] = true
 				end
-				table.insert(listing, name .. "\trunning natively\t" .. doing .. "/" .. entry.name)
+				table.insert(listing, name .. "\trunning natively\t" .. file)
 			end
 		end
 	end
@@ -353,7 +327,6 @@ local function observe(
 		tick = tick,
 		solo = solo,
 		runs = runs,
-		anchors = anchors,
 		latest = latest,
 		deadlines = deadlines,
 		known = known,

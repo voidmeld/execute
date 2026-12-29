@@ -1,11 +1,14 @@
 --!strict
-local Double = require("./test-double")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Antigravity = require("./lib/antigravity-harness")
 local CliHarnesses = require("./lib/cli-harnesses")
+local Lanes = require("./test-lanes")
 local Queue = require("./lib/lane-operations")
 local MODELS = { heavy = "deep", medium = "mid", light = "quick" }
+local function arguments(harness: Queue.Harness, model: string, effort: string?): { string }
+	return harness.args("/trees/a", "/ops/reports/a.txt", model, effort)
+end
 return spec(function(it, expect, describe, inDirectory)
 	describe("cli harnesses", function()
 		it("runs codex in the lane's worktree and writes the last message beside the report", function()
@@ -17,7 +20,7 @@ return spec(function(it, expect, describe, inDirectory)
 			})
 			expect(harness.engine):toBe("codex")
 			expect(harness.reportOnStdout):toBe(false)
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", nil)):toEqual({
+			expect(arguments(harness, "deep")):toEqual({
 				"exec",
 				"--dangerously-bypass-approvals-and-sandbox",
 				"-m",
@@ -28,56 +31,30 @@ return spec(function(it, expect, describe, inDirectory)
 				"/ops/reports/a.last-message",
 				"-",
 			})
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[5]):toBe("-c")
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[6]):toBe(
-				"model_reasoning_effort=high"
-			)
+			local effortful = arguments(harness, "deep", "high")
+			expect(effortful[5]):toBe("-c")
+			expect(effortful[6]):toBe("model_reasoning_effort=high")
 		end)
 		inDirectory(
 			"identifies missing and incomplete Codex reports at exit while preserving the evidence",
 			"codex-reports",
 			function(repo)
-				local root = repo .. "/ops"
-				local reports = root .. "/reports/"
-				local trees = repo .. "/trees"
-				fs.createDirectory(reports, { makeParents = true })
+				local lane = Lanes.open(repo, 1)
+				local reports = lane.root .. "/reports/"
 				local valid =
 					"Verdict: ready\nCommits: none\nChecks: none\nFrames: none\nUnproven: none\nNext: review\n"
-				fs.writeStringToFile(reports .. "incomplete.txt", "Verdict: ready\n")
-				fs.writeStringToFile(reports .. "complete.txt", valid)
+				lane.put("reports/incomplete.txt", "Verdict: ready\n")
+				lane.put("reports/complete.txt", valid)
 				local runs = {}
 				for index, name in { "missing", "incomplete", "complete" } do
 					table.insert(runs, ("%s\tno\t600\t900\t%d\tworker\trunning\tcodex\n"):format(name, index + 10))
 					fs.writeStringToFile(reports .. name .. ".last-message", "Final chat")
 				end
-				fs.writeStringToFile(root .. "/runs.tsv", table.concat(runs))
-				local printed: { string } = {}
-				local deps: Queue.Deps = {
-					primary = { engine = "native", models = MODELS, native = true },
-					secondary = CliHarnesses.codex({ models = MODELS }),
-					now = Double.returns(1000),
-					identity = Double.returns(nil),
-					helpers = function()
-						return {}
-					end,
-					hygiene = function() end,
-					executable = Double.returns(nil),
-					land = Double.fail("unexpected landing"),
-					run = Double.fail("unexpected command"),
-					print = Double.collect(printed),
-				}
-				local policy: Queue.Policy = {
-					stateDir = "ops",
-					resource = "editor",
-					slots = Double.returns(1),
-					caps = { minimum = 60, maximum = 3600 },
-					main = "trunk",
-					branchPrefix = "work/",
-				}
+				lane.put("runs.tsv", table.concat(runs))
+				lane.clock.now = 1000
+				lane.deps.secondary = CliHarnesses.codex({ models = MODELS })
 				for _, action in { "tick", "status" } do
-					table.clear(printed)
-					Queue.run(policy, action, repo, trees, deps)
-					local output = table.concat(printed, "\n")
+					local output = lane.show(action)
 					expect(output):toContain(
 						"missing\texited without a report\t"
 							.. reports
@@ -107,7 +84,7 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(harness.engine):toBe("claude-cli")
 			expect(harness.command):toBe("claude")
 			expect(harness.reportOnStdout):toBe(true)
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "mid", "high")):toEqual({
+			expect(arguments(harness, "mid", "high")):toEqual({
 				"-p",
 				"--model",
 				"mid",
@@ -126,7 +103,7 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(harness.command):toBe("agy")
 			expect(harness.reportOnStdout):toBe(true)
 			expect(harness.promptFlag):toBe("--print")
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", nil)):toEqual({
+			expect(arguments(harness, "deep")):toEqual({
 				"--model",
 				"deep",
 				"--output-format",
@@ -135,10 +112,10 @@ return spec(function(it, expect, describe, inDirectory)
 				"--add-dir",
 				"/trees/a",
 			})
-			expect(harness.args("/trees/a", "/ops/reports/a.txt", "deep", "high")[7]):toBe("high")
+			expect(arguments(harness, "deep", "high")[7]):toBe("high")
 			expect(CliHarnesses.antigravity({ models = MODELS }).engine):toBe("antigravity-cli")
 			local suffixed = CliHarnesses.antigravity({ effortInModel = true, models = MODELS })
-			expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", "low")):toEqual({
+			expect(arguments(suffixed, "deep", "low")):toEqual({
 				"--model",
 				"deep-low",
 				"--output-format",
@@ -147,7 +124,7 @@ return spec(function(it, expect, describe, inDirectory)
 				"--add-dir",
 				"/trees/a",
 			})
-			expect(suffixed.args("/trees/a", "/ops/reports/a.txt", "deep", nil)[2]):toBe("deep-medium")
+			expect(arguments(suffixed, "deep")[2]):toBe("deep-medium")
 			expect(harness.exhaustedUntil("error: RESOURCE_EXHAUSTED for model\n", 1000)):toBe(4600)
 			expect(harness.exhaustedUntil("error: unknown flag\n", 1000)):toBeNil()
 		end)

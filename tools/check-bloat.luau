@@ -1,7 +1,7 @@
 --!strict
 local BloatCheck = require("./lib/bloat-check")
-local Command = require("./lib/command-result")
 local Files = require("./lib/ops-files")
+local Ops = require("./lib/ops-util")
 local fs = require("@std/fs")
 local json = require("@std/json")
 local luau = require("@lute/luau")
@@ -17,11 +17,6 @@ local loaded, policy = pcall(function(): BloatCheck.Policy
 end)
 if not loaded then
 	error(`{path}: {tostring(policy)}`, 0)
-end
-local function git(args: { string }): string
-	local result = process.run(args)
-	assert(Command.passed(result), result.stderr)
-	return result.stdout
 end
 local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 	local function arr(v: unknown): { unknown }
@@ -62,7 +57,7 @@ local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 end
 local dirty: { [string]: boolean }, paths: { string }, keys: { [string]: string }, seen: { [string]: boolean } =
 	{}, {}, {}, {}
-for file in git({ "git", "diff-files", "--name-only", "-z" }):gmatch("[^%z]+") do
+for file in Ops.gitRun(process.run, ".", "diff-files", "--name-only", "-z"):gmatch("[^%z]+") do
 	dirty[file] = true
 end
 local function addFile(file: string, blob: string?)
@@ -75,18 +70,18 @@ local function addFile(file: string, blob: string?)
 		end
 	end
 end
-for entry in git({ "git", "ls-files", "-z", "--stage" }):gmatch("[^%z]+") do
+for entry in Ops.gitRun(process.run, ".", "ls-files", "-z", "--stage"):gmatch("[^%z]+") do
 	local mode, sha, stage, file = entry:match("^(%d+) (%x+) (%d)\t(.+)$")
 	if file then
 		addFile(file, if (mode == "100644" or mode == "100755") and stage == "0" then sha else nil)
 	end
 end
-for file in git({ "git", "ls-files", "-z", "--others", "--exclude-standard" }):gmatch("[^%z]+") do
+for file in Ops.gitRun(process.run, ".", "ls-files", "-z", "--others", "--exclude-standard"):gmatch("[^%z]+") do
 	addFile(file, nil)
 end
 local gitDir = if process.env.EXECUTE_BLOAT_FRESH == "1"
 	then nil
-	else git({ "git", "rev-parse", "--git-dir" }):match("^%s*(.-)%s*$")
+	else Ops.gitRun(process.run, ".", "rev-parse", "--git-dir"):match("^%s*(.-)%s*$")
 local cachePath = if gitDir and gitDir ~= "" then gitDir .. "/execute-bloat-cache.json" else nil
 local prior, priorCount = decodeCache((if cachePath then Files.readFile(cachePath) else nil) or "")
 local reads, nextCount = 0, 0

@@ -7,52 +7,19 @@ local LandQueue = require("./lib/land-queue")
 local quota = require("./lib/lane-quota")
 local verdict = require("./lib/release-verdict")
 local Fixtures = require("./test-fixtures")
-local lanePolicy = Fixtures.lanePolicy
-local laneHost = Fixtures.laneWorld
-local extraHarness = Fixtures.extraHarness
+local Lanes = require("./test-lanes")
 return spec(function(it, expect, describe, inDirectory)
 	describe("configured lane operations", function()
-		local function scheduler(repo: string)
-			local root = repo .. "/ops"
-			fs.createDirectory(root .. "/queue", { makeParents = true })
-			local starts: { string } = {}
-			local printed: { string } = {}
-			local deps = laneHost("m", "s", printed, true)
-			deps.now = Double.returns(100)
-			deps.identity = Double.returns("live")
-			deps.secondary = extraHarness()
-			deps.run = function(argv: { string }, cwd: string)
-				if argv[1] == "git" then
-					fs.createDirectory(argv[#argv - 1], { makeParents = true })
-					return ""
-				end
-				table.insert(starts, assert(cwd:match("([^/]+)$")))
-				return tostring(#starts + 1)
-			end
-			local policy = lanePolicy(2)
-			policy.checkBrief = function(body: string)
+		local function scheduler(repo: string): Lanes.Lane
+			local lane = Lanes.open(repo, 2, true)
+			lane.clock.now = 100
+			lane.deps.identity = Double.returns("live")
+			lane.deps.secondary = Lanes.harness("extra")
+			lane.launch()
+			lane.policy.checkBrief = function(body: string)
 				return if body:find("Shards: nope", 1, true) then "unknown shard nope" else nil
 			end
-			local function brief(name: string, resource: string, extra: string)
-				fs.writeStringToFile(
-					root .. "/queue/" .. name .. ".txt",
-					"editor: " .. resource .. "\ncap: 1h\nmodel: heavy\n" .. extra .. "\nWork.\n"
-				)
-			end
-			local function run(action: string, target: string?, note: string?): string
-				table.clear(printed)
-				Queue.run(policy, action, repo, repo .. "/trees", deps, target, note)
-				return table.concat(printed, "\n")
-			end
-			return {
-				root = root,
-				starts = starts,
-				printed = printed,
-				deps = deps,
-				policy = policy,
-				brief = brief,
-				run = run,
-			}
+			return lane
 		end
 		inDirectory(
 			"holds fresh starts for unread and unresolved reports and warns at admission except for urgent work",
@@ -65,32 +32,30 @@ return spec(function(it, expect, describe, inDirectory)
 				f.deps.modified = function()
 					return 100 - age
 				end
-				f.brief("a", "no", "")
-				f.brief("fix", "yes", "Production fix: restore access")
-				f.brief("ship", "no", "blocks: ship")
-				fs.createDirectory(f.root .. "/reports")
-				fs.writeStringToFile(f.root .. "/reports/z.txt", "Ready")
-				fs.writeStringToFile(f.root .. "/reports/z.1.txt", "Archived")
-				local file = f.root .. "/queue/a.txt"
-				expect(f.run("admit", file)):toBe("")
+				local file = f.brief("a")
+				local urgent = f.brief("fix", { resource = "yes", extra = "Production fix: restore access\n" })
+				f.brief("ship", { extra = "blocks: ship\n" })
+				f.put("reports/z.txt", "Ready")
+				f.put("reports/z.1.txt", "Archived")
+				expect(f.show("admit", file)):toBe("")
 				age += 1
-				expect(f.run("status"):sub(1, 23)):toBe("BLOCKED z\tunread report")
-				expect(f.run("admit", file)):toContain("WARN a held by z")
-				expect(f.run("admit", f.root .. "/queue/fix.txt")):toBe("")
-				expect(f.run("tick")):toContain("HELD a: z")
+				expect(f.show("status"):sub(1, 23)):toBe("BLOCKED z\tunread report")
+				expect(f.show("admit", file)):toContain("WARN a held by z")
+				expect(f.show("admit", urgent)):toBe("")
+				expect(f.show("tick")):toContain("HELD a: z")
 				expect(f.starts):toEqual({ "fix", "ship" })
-				expect(f.run("read", "z")):toBe("Ready")
-				expect(f.run("admit", file)):toBe("")
+				expect(f.show("read", "z")):toBe("Ready")
+				expect(f.show("admit", file)):toBe("")
 				age = 14401
-				expect(f.run("tick")):toContain("enqueue or continue z")
+				expect(f.show("tick")):toContain("enqueue or continue z")
 				f.policy.unresolvedSeconds = age
-				expect(f.run("admit", file)):toBe("")
-				fs.writeStringToFile(f.root .. "/reports/z.txt", "Changed")
-				expect(f.run("admit", file)):toContain("unread report")
+				expect(f.show("admit", file)):toBe("")
+				f.put("reports/z.txt", "Changed")
+				expect(f.show("admit", file)):toContain("unread report")
 				reports.acknowledge(store, "z")
 				f.policy.unresolvedSeconds = 60
 				LandQueue.enqueue(f.root .. "/land-queue", "z")
-				expect(f.run("admit", file)):toBe("")
+				expect(f.show("admit", file)):toBe("")
 			end
 		)
 		inDirectory(
@@ -99,12 +64,12 @@ return spec(function(it, expect, describe, inDirectory)
 			function(repo)
 				local f = scheduler(repo)
 				f.policy.helperSlots = Double.returns(1)
-				f.brief("a", "yes", "rank: 2")
-				f.brief("b", "yes", "rank: 3")
-				f.brief("z", "no", "rank: 2\neffort: high")
-				fs.createDirectory(repo .. "/trees/z", { makeParents = true })
-				fs.writeStringToFile(f.root .. "/runs.tsv", "z\tno\t3600\t1\t-\t-\treported\textra\tcontinue\n")
-				f.run("tick")
+				f.brief("a", { resource = "yes", extra = "rank: 2\n" })
+				f.brief("b", { resource = "yes", extra = "rank: 3\n" })
+				f.brief("z", { extra = "rank: 2\neffort: high\n" })
+				Lanes.directories(f.trees .. "/z")
+				f.put("runs.tsv", "z\tno\t3600\t1\t-\t-\treported\textra\tcontinue\n")
+				f.tick()
 				expect(f.starts):toEqual({ "z" })
 			end
 		)
@@ -113,10 +78,7 @@ return spec(function(it, expect, describe, inDirectory)
 			"busy-seat",
 			function(repo)
 				local f = scheduler(repo)
-				local clock, load, releasing = 100, 13, true
-				f.deps.now = function()
-					return clock
-				end
+				local load, releasing = 13, true
 				f.deps.load = function()
 					return { average = load, cores = 12 }
 				end
@@ -124,24 +86,24 @@ return spec(function(it, expect, describe, inDirectory)
 					return releasing
 				end
 				f.policy.startInterval = 30
-				f.brief("a", "no", "")
-				f.brief("b", "yes", "")
-				f.brief("c", "no", "")
-				expect(f.run("tick")):toContain("release running, load 13.00")
+				f.brief("a")
+				f.brief("b", { resource = "yes" })
+				f.brief("c")
+				expect(f.show("tick")):toContain("release running, load 13.00")
 				releasing = false
 				f.deps.land = Double.returns(99)
 				LandQueue.enqueue(f.root .. "/land-queue", "landing")
-				expect(f.run("tick")):toContain("landing running, load 13.00")
+				expect(f.show("tick")):toContain("landing running, load 13.00")
 				expect(#f.starts):toBe(0)
 				load = 12
-				f.run("tick")
+				f.tick()
 				expect(f.starts):toEqual({ "a" })
-				clock += 29
-				expect(f.run("tick")):toContain("helper start interval")
+				f.clock.now += 29
+				expect(f.show("tick")):toContain("helper start interval")
 				load = 20
 				f.policy.landingFirst = false
-				clock += 1
-				f.run("tick")
+				f.clock.now += 1
+				f.tick()
 				expect(f.starts):toEqual({ "a", "b" })
 			end
 		)
@@ -173,7 +135,7 @@ return spec(function(it, expect, describe, inDirectory)
 							return if i == 6 then 3661 else 3601
 						end
 					)
-					local status = f.run("status")
+					local status = f.show("status")
 					expect(status:find("fix landing first", 1, true) ~= nil):toBe(i == 6)
 					if i == 6 then
 						expect(status):toContain("work6 queued to landed: 61.0 min")
@@ -188,27 +150,20 @@ return spec(function(it, expect, describe, inDirectory)
 			"blocking",
 			function(repo)
 				local f = scheduler(repo)
-				local root = f.root
-				for _, dir in { "land-queue", "reports", "release" } do
-					fs.createDirectory(root .. "/" .. dir)
-				end
-				fs.writeStringToFile(root .. "/reports/old.txt", "old")
-				fs.writeStringToFile(root .. "/land-queue/results", "old result\n")
-				local clock = 0
-				f.deps.now = function()
-					return clock
-				end
+				f.put("reports/old.txt", "old")
+				f.put("land-queue/results", "old result\n")
+				f.clock.now = 0
 				local action, target, note = Queue.action({ "lanes", "wait", "--block", "--timeout", "3" })
 				local function wait(write: () -> ()): string
 					f.deps.wait = function(seconds: number)
-						clock += seconds
+						f.clock.now += seconds
 						write()
 					end
-					return f.run(action, target, note)
+					return f.show(action, target, note)
 				end
 				expect(wait(function() end)):toBe("")
-				expect(clock):toBe(3)
-				fs.writeStringToFile(root .. "/runs.tsv", "gone\tno\t60\t1\t41\tlive\trunning\textra\n")
+				expect(f.clock.now):toBe(3)
+				f.put("runs.tsv", "gone\tno\t60\t1\t41\tlive\trunning\textra\n")
 				local identity = "live"
 				f.deps.identity = function()
 					return identity
@@ -218,7 +173,7 @@ return spec(function(it, expect, describe, inDirectory)
 				end)):toBe("gone\texited without a report")
 				local function event(path: string, body: string): string
 					return wait(function()
-						fs.writeStringToFile(root .. "/" .. path, body)
+						f.put(path, body)
 					end)
 				end
 				expect(event("reports/new.txt", "ready")):toBe("reports/new.txt\tready")
@@ -232,7 +187,7 @@ return spec(function(it, expect, describe, inDirectory)
 				)
 				expect(event("release/releases", "STARTED abc\n")):toBe("")
 				expect(event("release/releases", "STARTED abc\nRELEASED abc\n")):toBe("release/releases\tRELEASED abc")
-				expect(fs.exists(root .. "/wait-snapshot.json")):toBe(false)
+				expect(f.has("wait-snapshot.json")):toBe(false)
 			end
 		)
 		it("reads the one minute host load and skips unavailable samples", function()
@@ -250,44 +205,40 @@ return spec(function(it, expect, describe, inDirectory)
 		inDirectory("paces delegated launches one minute apart by default", "default-spacing", function(repo)
 			local f = scheduler(repo)
 			f.policy.startInterval = nil
-			f.brief("a", "no", "")
-			f.brief("b", "no", "")
-			f.run("tick")
+			f.brief("a")
+			f.brief("b")
+			f.tick()
 			expect(f.starts):toEqual({ "a" })
-			f.deps.now = Double.returns(159)
-			f.run("tick")
+			f.clock.now = 159
+			f.tick()
 			expect(#f.starts):toBe(1)
-			f.deps.now = Double.returns(160)
-			f.run("tick")
+			f.clock.now = 160
+			f.tick()
 			expect(f.starts):toEqual({ "a", "b" })
 		end)
 		inDirectory("starts ranked judge findings ahead of other held briefs", "lane-ranks", function(repo)
 			local f = scheduler(repo)
-			local root, starts, printed, deps, policy = f.root, f.starts, f.printed, f.deps, f.policy
+			local starts, deps, policy = f.starts, f.deps, f.policy
 			local headers: { [string]: string } =
 				{ a = "", b = "rank: 2\n", c = "rank: 1\n", d = "rank: 0\n", g = "Shards: nope\n" }
 			for name, header in headers do
-				fs.writeStringToFile(
-					root .. "/queue/" .. name .. ".txt",
-					"editor: yes\ncap: 1h\nmodel: heavy\n" .. header .. "Work.\n"
-				)
+				f.brief(name, { resource = "yes", cap = "1h", extra = header })
 			end
 			policy.memory = { minimumBytes = 4, maximumSwap = 0.7 }
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(#starts):toBe(0)
-			expect(table.concat(printed, "\n")):toContain("host memory unknown")
+			local function held(reason: string)
+				expect(f.show("tick")):toContain(reason)
+				expect(#starts):toBe(0)
+			end
+			held("host memory unknown")
+			Fixtures.expectContains(f.output(), "INVALID d.txt: use one rank", "INVALID g.txt: unknown shard nope")
 			local sample: Queue.Memory = { availableBytes = 8, swapFraction = 0.71 }
 			deps.memory = function(): Queue.Memory?
 				return sample
 			end
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(#starts):toBe(0)
-			expect(table.concat(printed, "\n")):toContain("swap 71.0%")
+			held("swap 71.0%")
 			sample.swapFraction = 0.7
 			sample.availableBytes = 3
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(#starts):toBe(0)
-			expect(table.concat(printed, "\n")):toContain("available memory 3 bytes below 4")
+			held("available memory 3 bytes below 4")
 			policy.resourceKeys = function(body: string): { string }
 				return { if body:find("rank: 2", 1, true) then "second" else "first" }
 			end
@@ -297,93 +248,75 @@ return spec(function(it, expect, describe, inDirectory)
 				return { first = true, second = true }, owners
 			end
 			sample.availableBytes = 4
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(#starts):toBe(0)
-			expect(table.concat(printed, "\n")):toContain("HELD c: first held by session")
+			held("HELD c: first held by session")
 			table.clear(owners)
-			Queue.run(policy, "mode", repo, repo .. "/trees", deps)
-			expect(printed[#printed]):toBe("delegated")
+			expect(f.show("mode")):toBe("delegated")
 			policy.defaultMode = "hands"
-			Queue.run(policy, "mode", repo, repo .. "/trees", deps)
-			expect(printed[#printed]):toBe("hands")
-			expect(Queue.dispatchMode(root, "solo")):toBe("solo")
-			expect(pcall(Queue.dispatchMode, root, "alone")):toBe(false)
-			Queue.run(policy, "mode", repo, repo .. "/trees", deps, "solo")
-			expect(Queue.dispatchMode(root, "delegated")):toBe("solo")
+			expect(f.show("mode")):toBe("hands")
+			expect(Queue.dispatchMode(f.root, "solo")):toBe("solo")
+			expect(pcall(Queue.dispatchMode, f.root, "alone")):toBe(false)
+			f.run("mode", "solo")
+			expect(Queue.dispatchMode(f.root, "delegated")):toBe("solo")
 			policy.defaultMode = nil
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			held("claim directly")
+			expect(f.output()):toContain("HELD a: first held by c")
+			f.run("claim", "a")
+			expect(f.has("doing/a.txt")):toBe(true)
+			f.run("mode", "hands")
+			expect(f.printed[#f.printed]):toBe("hands")
+			f.tick()
 			expect(#starts):toBe(0)
-			expect(table.concat(printed, "\n")):toContain("claim directly")
-			Queue.run(policy, "claim", repo, repo .. "/trees", deps, "a")
-			expect(fs.exists(root .. "/doing/a.txt")):toBe(true)
-			Queue.run(policy, "mode", repo, repo .. "/trees", deps, "hands")
-			expect(printed[#printed]):toBe("hands")
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(#starts):toBe(0)
-			Queue.run(policy, "mode", repo, repo .. "/trees", deps, "delegated")
-			expect(fs.exists(root .. "/doing/a.txt")):toBe(true)
-			expect(pcall(Queue.run, policy, "claim", repo, repo .. "/trees", deps, "c", nil)):toBe(false)
-			expect(fs.exists(root .. "/queue/c.txt")):toBe(true)
-			fs.move(root .. "/doing/a.txt", root .. "/queue/a.txt")
-			fs.writeStringToFile(root .. "/queue/e.txt", "editor: no\ncap: 1h\nmodel: heavy\nWork.\n")
+			f.run("mode", "delegated")
+			expect(f.has("doing/a.txt")):toBe(true)
+			f.refused("claim", "c")
+			expect(f.has("queue/c.txt")):toBe(true)
+			fs.move(f.root .. "/doing/a.txt", f.root .. "/queue/a.txt")
+			f.brief("e", { cap = "1h" })
 			policy.helperSlots = Double.returns(2)
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			expect(f.show("tick")):toContain("HELD e: total helper cap (2)")
 			expect(starts):toEqual({ "c", "b" })
-			expect(table.concat(printed, "\n")):toContain("HELD a: first held by c")
-			expect(table.concat(printed, "\n")):toContain("HELD e: total helper cap (2)")
-			expect(table.concat(printed, "\n")):toContain("INVALID d.txt: use one rank")
-			expect(table.concat(printed, "\n")):toContain("INVALID g.txt: unknown shard nope")
-			local light: { [string]: string } = { e = "", f = "rank: 1\n" }
-			for name, rank in light do
-				fs.writeStringToFile(
-					root .. "/queue/" .. name .. ".txt",
-					"editor: no\ncap: 1h\nmodel: heavy\n" .. rank .. "Work.\n"
-				)
-			end
+			f.brief("f", { cap = "1h", extra = "rank: 1\n" })
 			policy.lightSlots = Double.returns(1)
 			policy.helperSlots = nil
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			f.tick()
 			expect(starts):toEqual({ "c", "b", "f" })
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			f.tick()
 			expect(starts):toEqual({ "c", "b", "f" })
 			policy.lightSlots = nil
 			policy.helperSlots = Double.returns(2)
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			expect(f.show("tick")):toContain("HELD e: total helper cap (2)")
 			expect(starts):toEqual({ "c", "b", "f" })
-			expect(table.concat(printed, "\n")):toContain("HELD e: total helper cap (2)")
 			policy.helperSlots = Double.returns(4)
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			f.tick()
 			expect(starts):toEqual({ "c", "b", "f", "e" })
-			fs.writeStringToFile(root .. "/reports/b.txt", "ready")
+			f.put("reports/b.txt", "ready")
 			local live = true
-			local now = 100
-			deps.now = function()
-				return now
-			end
 			deps.identity = function(pid)
-				return if pid == 3 and not live then nil else "live"
+				return if pid == 12 and not live then nil else "live"
 			end
 			deps.cpuTime = Double.returns("0:01")
 			deps.signal = function(pid, signal)
-				assert(pid == 3 and signal == "TERM")
+				assert(pid == 12 and signal == "TERM")
 				live = false
 				return true
 			end
 			policy.reportedIdleSeconds = 300
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			now += 299
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			f.tick()
+			f.clock.now += 299
+			f.tick()
 			expect(live):toBe(true)
-			now += 1
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
+			f.clock.now += 1
+			f.tick()
 			expect(live):toBe(false)
 			deps.hygiene = function(_, active)
 				expect(active("b")):toBe(true)
 			end
-			fs.removeDirectory(repo .. "/trees/b")
-			Queue.run(policy, "tick", repo, repo .. "/trees", deps)
-			expect(table.concat(printed, "\n")):toContain("HELD b: queued brief has a report but no worktree")
-			expect(table.concat(printed, "\n")):toContain("HELD b: brief remains in queue")
+			fs.removeDirectory(f.trees .. "/b")
+			Fixtures.expectContains(
+				f.show("tick"),
+				"HELD b: queued brief has a report but no worktree",
+				"HELD b: brief remains in queue"
+			)
 		end)
 		it("accepts only a finished release verdict bound to the released version with every required check", function()
 			local release = { target = "site", version = "7", commit = "abc" }

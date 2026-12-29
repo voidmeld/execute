@@ -1,25 +1,12 @@
 --!strict
+local Extensions = require("../../tools/test-extensions")
 local SourceScan = require("./source-scan")
 local spec = require("../../tools/spec")
-local TREE: { [string]: { string } } = {
+local host = Extensions.treeHost({
 	src = { "b.luau", "a.luau", "notes.md", "deep" },
 	["src/deep"] = { "c.luau" },
 	other = { "d.luau" },
-}
-local host: SourceScan.Host = {
-	exists = function(path: string): boolean
-		return TREE[path] ~= nil or string.match(path, "%.%a+$") ~= nil
-	end,
-	kind = function(path: string): string
-		if TREE[path] ~= nil then
-			return "dir"
-		end
-		return if string.match(path, "%.%a+$") ~= nil then "file" else "other"
-	end,
-	children = function(path: string): { string }
-		return TREE[path] or {}
-	end,
-}
+})
 return spec(function(it, expect, describe)
 	describe("source scan", function()
 		it("collects matching files depth first in name order and skips absent roots", function()

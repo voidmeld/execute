@@ -6,13 +6,13 @@ local API_BASE = "https://apis.roblox.com"
 local MAX_SAFE_INTEGER = 9007199254740991
 local READBACK_FIELDS: { string } =
 	{ "path", "createTime", "updateTime", "displayName", "serverSize", "root", "universeRuntimeCreation" }
-local function placeUrl(universeId: string, placeId: string): string
+function Evidence.url(universeId: string, placeId: string): string
 	return API_BASE .. "/cloud/v2/universes/" .. universeId .. "/places/" .. placeId
 end
-local function placePath(universeId: string, placeId: string): string
+function Evidence.path(universeId: string, placeId: string): string
 	return "universes/" .. universeId .. "/places/" .. placeId
 end
-local function exactKeys(value: unknown, allowed: { [string]: boolean }): boolean
+function Evidence.exactKeys(value: unknown, allowed: { [string]: boolean }): boolean
 	if type(value) ~= "table" or getmetatable(value) ~= nil then
 		return false
 	end
@@ -25,7 +25,7 @@ local function exactKeys(value: unknown, allowed: { [string]: boolean }): boolea
 	end
 	return true
 end
-local function positiveVersion(value: unknown): string?
+function Evidence.version(value: unknown): string?
 	if type(value) == "number" then
 		if value < 1 or value > MAX_SAFE_INTEGER or value % 1 ~= 0 then
 			return nil
@@ -42,16 +42,13 @@ local function positiveVersion(value: unknown): string?
 	end
 	return value
 end
-local function validPublishResponse(raw: unknown, version: string): boolean
-	if type(raw) ~= "table" then
-		return false
-	end
+function Evidence.matchesResponse(raw: unknown, version: string): boolean
 	local response = Fields.row(raw)
-	return exactKeys(raw, { status = true, versionNumber = true })
+	return Evidence.exactKeys(raw, { status = true, versionNumber = true })
 		and response.status == 200
-		and positiveVersion(response.versionNumber) == version
+		and Evidence.version(response.versionNumber) == version
 end
-local function readback(
+function Evidence.readback(
 	readPlace: (string, string, string) -> unknown,
 	key: string,
 	universeId: string,
@@ -71,7 +68,7 @@ local function readback(
 		end
 	end
 	if
-		selected.path ~= placePath(universeId, placeId)
+		selected.path ~= Evidence.path(universeId, placeId)
 		or type(selected.root) ~= "boolean"
 		or selected.root ~= expectedRoot
 	then
@@ -79,7 +76,6 @@ local function readback(
 	end
 	return selected, nil
 end
-Evidence.exactKeys = exactKeys
 export type PreparedPaths = { read buildOutput: string, read projectFile: string, read identityFile: string }
 export type PreparedBytes = { read artifact: string, read projectBytes: string, read identityBytes: string }
 function Evidence.prepared(paths: PreparedPaths, bytes: PreparedBytes, hash: (string) -> string)
@@ -95,7 +91,7 @@ function Evidence.prepared(paths: PreparedPaths, bytes: PreparedBytes, hash: (st
 end
 function Evidence.matchesPrepared(raw: unknown, paths: PreparedPaths, isDigest: (unknown) -> boolean): boolean
 	if
-		not exactKeys(raw, {
+		not Evidence.exactKeys(raw, {
 			artifactPath = true,
 			artifactSha256 = true,
 			artifactBytes = true,
@@ -118,9 +114,4 @@ function Evidence.matchesPrepared(raw: unknown, paths: PreparedPaths, isDigest: 
 		and value.artifactBytes >= 1
 		and value.artifactBytes % 1 == 0
 end
-Evidence.version = positiveVersion
-Evidence.path = placePath
-Evidence.url = placeUrl
-Evidence.matchesResponse = validPublishResponse
-Evidence.readback = readback
 return Evidence

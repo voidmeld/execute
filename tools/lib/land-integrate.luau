@@ -2,6 +2,7 @@
 local Runner = require("./check-runner")
 local Batch = require("./land-batch")
 local Failure = require("./land-failure")
+local Ops = require("./ops-util")
 local Peers = require("./lane-peers")
 local Precheck = require("./land-precheck")
 local fs = require("@std/fs")
@@ -50,9 +51,7 @@ local function landBatch(
 	local base = run({ "git", "rev-parse", "--verify", "refs/execute/landing/trunk^{commit}" }, first.repo)
 	local queued: { string } = {}
 	for _, entry in entries do
-		if not table.find(queued, entry.name) then
-			table.insert(queued, entry.name)
-		end
+		Ops.addUnique(queued, entry.name)
 	end
 	progress(("landing %s onto %s %s"):format(table.concat(queued, ", "), first.main, Base.short(base)))
 	local function apply(name: string, tip: string): string
@@ -92,9 +91,7 @@ local function landBatch(
 		local selected: { string } = {}
 		local function add(found: { string })
 			for _, name in found do
-				if not table.find(selected, name) then
-					table.insert(selected, name)
-				end
+				Ops.addUnique(selected, name)
 			end
 		end
 		for _, name in names do

@@ -11,39 +11,43 @@ local fs = require("@std/fs")
 return function(suite: Verify.Harness)
 	local test = Bdd.create(suite)
 	local expect = test.expect
-	test.it("pins the package, alias and shared guides while linking local documents", function()
+	local function planned(ecosystem: boolean): { [string]: string }
 		local files: { [string]: string } = {}
-		for _, file in Scaffold.plan("v9.9.9", fs.readFileToString) do
+		for _, file in Scaffold.plan("v9.9.9", fs.readFileToString, ecosystem) do
 			expect(files[file.path]):toBe(nil)
 			files[file.path] = file.text
 		end
+		return files
+	end
+	test.it("pins the package, alias and shared guides while linking local documents", function()
+		local files = planned(false)
 		local policy = files["tools/agentic.policy"]
 		for _, name in { "STATE", "STRATEGY", "OPERATOR", "FEATURES", "OWNER", "BACKLOG", "ACCEPTANCE" } do
 			expect(files[name .. ".md"] ~= nil):toBe(true)
-			expect(policy:find("\ndoc " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
-			expect(policy:find("\ntarget " .. name .. ".md\n", 1, true) ~= nil):toBe(true)
+			expect(policy):toContain("\ndoc " .. name .. ".md\n")
+			expect(policy):toContain("\ntarget " .. name .. ".md\n")
 		end
-		expect(policy:find("\nroot AGENTS.md\ncold CLAUDE.md\n", 1, true) ~= nil):toBe(true)
+		expect(policy):toContain("\nroot AGENTS.md\ncold CLAUDE.md\n")
 		expect(files["CLAUDE.md"]):toBe("@AGENTS.md\n")
 		expect(files[".gitignore"]):toBe(".lpm/\n.lute/\n.ops/\n!/.claude/\n/.claude/*\n!/.claude/skills/\n")
 		for _, text in { "`.ops/evidence/<run>/`", "`checkpoints/`", "`motion/`", "cite that run name" } do
-			expect(files["ACCEPTANCE.md"]:find(text, 1, true) ~= nil):toBe(true)
+			expect(files["ACCEPTANCE.md"]):toContain(text)
 		end
 		expect(policy:match("^budget %d+\n") ~= nil):toBe(true)
-		expect(files["AGENTS.md"]:find("\n## Where things are\n", 1, true) ~= nil):toBe(true)
+		expect(files["AGENTS.md"]):toContain("\n## Where things are\n")
 		local check = files["tools/check.luau"]
-		expect(check:find('tools .. "check-agentic.luau", "tools/agentic.policy" }', 1, true) ~= nil):toBe(true)
+		expect(check):toContain('tools .. "check-agentic.luau", "tools/agentic.policy" }')
 		Fixtures.expectContains(
 			check,
 			'tools .. "check-bloat.luau", "tools/bloat.policy" }',
 			'tools .. "check-features.luau", "ACCEPTANCE.md", "FEATURES.md", "features/" }'
 		)
-		expect(files["AGENTS.md"]:find("lute run tools/seat.luau", 1, true) ~= nil):toBe(true)
-		expect(files["AGENTS.md"]:find("lute run tools/check.luau", 1, true) ~= nil):toBe(true)
+		expect(files["AGENTS.md"]):toContain("lute run tools/seat.luau")
+		expect(files["AGENTS.md"]):toContain("lute run tools/check.luau")
 		local verify = Packages.directory("verify")
-		expect(files[".config.luau"]:find(verify, 1, true) ~= nil):toBe(true)
+		expect(files[".config.luau"]):toContain(verify)
 		for _, setting in { 'languagemode = "strict"', "typeerrors = true", "linterrors = true" } do
-			expect(files[".config.luau"]:find(setting, 1, true) ~= nil):toBe(true)
+			expect(files[".config.luau"]):toContain(setting)
 		end
 		expect(files[".config.luau"]:match("%l%u%l+ = ")):toBeNil()
 		local settings = {
@@ -55,39 +59,39 @@ return function(suite: Verify.Harness)
 			"[sort_requires]\nenabled = true",
 		}
 		for _, setting in settings do
-			expect(files["stylua.toml"]:find(setting, 1, true) ~= nil):toBe(true)
+			expect(files["stylua.toml"]):toContain(setting)
 		end
 		local rules = verify .. "/src/checks/lint-rules/"
 		for _, entry in fs.listDirectory(rules) do
 			if entry.name:match("%.luau$") then
-				expect(files["lint.config.luau"]:find(rules .. entry.name, 1, true) ~= nil):toBe(true)
+				expect(files["lint.config.luau"]):toContain(rules .. entry.name)
 			end
 		end
-		expect(files["STATE.md"]:find("](STRATEGY.md)", 1, true) ~= nil):toBe(true)
-		expect(files["OPERATOR.md"]:find("/blob/v9.9.9/docs/api/operator.md#operator-brief", 1, true) ~= nil):toBe(true)
+		expect(files["STATE.md"]):toContain("](STRATEGY.md)")
+		expect(files["OPERATOR.md"]):toContain("/blob/v9.9.9/docs/api/operator.md#operator-brief")
 		for _, name in { "OPERATOR", "STATE" } do
-			expect(files[name .. ".md"]:find("/blob/v9.9.9/docs/quality-loop.md#solo-mode)", 1, true) ~= nil):toBe(true)
+			expect(files[name .. ".md"]):toContain("/blob/v9.9.9/docs/quality-loop.md#solo-mode)")
 		end
-		expect(files["STATE.md"]:find("Implementation: [solo, hands or delegated]", 1, true) ~= nil):toBe(true)
-		expect(files["STATE.md"]:find("`lute run tools/lanes.luau mode`", 1, true) ~= nil):toBe(true)
-		expect(policy:find("\ntarget tools/land.luau\n", 1, true) ~= nil):toBe(true)
-		expect(files["tools/land.luau"]:find("Evidence.report", 1, true) ~= nil):toBe(true)
+		expect(files["STATE.md"]):toContain("Implementation: [solo, hands or delegated]")
+		expect(files["STATE.md"]):toContain("`lute run tools/lanes.luau mode`")
+		expect(policy):toContain("\ntarget tools/land.luau\n")
+		expect(files["tools/land.luau"]):toContain("Evidence.report")
 		expect(files["lint.config.luau"]:find("ecosystem", 1, true)):toBeNil()
 		local features = files["FEATURES.md"]
-		expect(features:find("| Main source | Acceptance rows | Covering check |", 1, true) ~= nil):toBe(true)
-		expect(features:find("| P-01 |", 1, true) ~= nil):toBe(true)
-		expect(features:find("](ACCEPTANCE.md)", 1, true) ~= nil):toBe(true)
-		expect(features:find("/blob/v9.9.9/docs/api/product-kit.md#feature-map)", 1, true) ~= nil):toBe(true)
-		expect(files["ACCEPTANCE.md"]:find("Priority then runs in link order", 1, true) ~= nil):toBe(true)
-		expect(files["tools/lanes.luau"]:find('defaultMode = "solo"', 1, true) ~= nil):toBe(true)
-		expect(files["pkg.luau"]:find('rev = "v9.9.9"', 1, true) ~= nil):toBe(true)
-		expect(files[".config.luau"]:find("./.lpm/execute@v9.9.9", 1, true) ~= nil):toBe(true)
+		expect(features):toContain("| Main source | Acceptance rows | Covering check |")
+		expect(features):toContain("| P-01 |")
+		expect(features):toContain("](ACCEPTANCE.md)")
+		expect(features):toContain("/blob/v9.9.9/docs/api/product-kit.md#feature-map)")
+		expect(files["ACCEPTANCE.md"]):toContain("Priority then runs in link order")
+		expect(files["tools/lanes.luau"]):toContain('defaultMode = "solo"')
+		expect(files["pkg.luau"]):toContain('rev = "v9.9.9"')
+		expect(files[".config.luau"]):toContain("./.lpm/execute@v9.9.9")
 		expect(files["rokit.toml"]:find(fs.readFileToString("rokit.toml"), 1, true)):toBe(1)
-		expect(files["rokit.toml"]:find("rojo-rbx/rojo@", 1, true) ~= nil):toBe(true)
+		expect(files["rokit.toml"]):toContain("rojo-rbx/rojo@")
 		expect(files[".github/pull_request_template.md"]):toBe(fs.readFileToString(".github/pull_request_template.md"))
 		expect(pcall(Scaffold.plan, "main", fs.readFileToString, nil)):toBe(false)
 		expect(files[".github/workflows/ci.yml"]):toContain("lute run tools/check.luau")
-		expect(check:find('tools .. "check-links.luau" }', 1, true) ~= nil):toBe(true)
+		expect(check):toContain('tools .. "check-links.luau" }')
 		expect(check:find("execute@", 1, true)):toBe(nil)
 		expect(files["default.project.json"]):toBe(nil)
 		expect(files["OPERATOR.md"]):toContain(
@@ -119,11 +123,7 @@ return function(suite: Verify.Harness)
 		end
 	end)
 	test.it("plans an ecosystem project with one pin source, a place, proof, assets and routed docs", function()
-		local files: { [string]: string } = {}
-		for _, file in Scaffold.plan("v9.9.9", fs.readFileToString, true) do
-			expect(files[file.path]):toBe(nil)
-			files[file.path] = file.text
-		end
+		local files = planned(true)
 		local manifest = Repin.pins(files["pkg.luau"])
 		local runtime = assert(files["pkg.luau"]:match("\n\t\tdependencies = {(.-)\n\t\t},"))
 		for name, pin in Pins do

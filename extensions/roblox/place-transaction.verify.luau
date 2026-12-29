@@ -16,6 +16,11 @@ local release = Base.release
 local live = Base.live
 local simulate = Base.simulate
 local SETTLE = Base.SETTLE
+local function failing(failed: string, fault: string): (placeId: string) -> string?
+	return function(placeId)
+		return if placeId == failed then fault else nil
+	end
+end
 return spec(function(it, expect, describe)
 	describe("a transaction of several places", function()
 		it("publishes every place once and proves a repeated run without another upload", function()
@@ -112,9 +117,7 @@ return spec(function(it, expect, describe)
 		end)
 		it("sends nothing after an upload that landed without an answer until told what it replaces", function()
 			local at = world()
-			at.fault = function(placeId)
-				return if placeId == "12" then "timeout" else nil
-			end
+			at.fault = failing("12", "timeout")
 			expect(release(at, "one").reason):toBe("publish_ambiguous")
 			at.fault = Double.returns(nil)
 			at.settle(SETTLE)
@@ -224,9 +227,7 @@ return spec(function(it, expect, describe)
 		end)
 		it("waits for any sent upload to settle, counted from its end or from its time limit", function()
 			local at = world()
-			at.fault = function(placeId)
-				return if placeId == "12" then "lost" else nil
-			end
+			at.fault = failing("12", "lost")
 			local first = release(at, "one")
 			expect(first.reason):toBe("publish_ambiguous")
 			expect(first.place):toBe("arena")
@@ -259,9 +260,7 @@ return spec(function(it, expect, describe)
 		end)
 		it("retries a refused upload at once and checks every place before the first upload", function()
 			local at = world()
-			at.fault = function(placeId)
-				return if placeId == "11" then "refuse" else nil
-			end
+			at.fault = failing("11", "refuse")
 			expect(release(at, "one").reason):toBe("destination_preflight_failed")
 			expect(open(at).state("one").status):toBe("prepared")
 			expect(open(at).state("one").places[1]):toEqual({ name = "lobby", status = "waiting", attempt = 1 })
@@ -276,9 +275,7 @@ return spec(function(it, expect, describe)
 			expect(release(at, "one").reason):toBe("credential_missing")
 			expect(#at.places["11"]):toBe(1)
 			at.host.key = Double.returns("key")
-			at.fault = function(placeId)
-				return if placeId == "13" then "blind" else nil
-			end
+			at.fault = failing("13", "blind")
 			expect(release(at, "one").ok):toBe(true)
 		end)
 		it("stops before the next upload when a newer transaction was prepared", function()

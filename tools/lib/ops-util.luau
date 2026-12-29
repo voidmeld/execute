@@ -1,4 +1,5 @@
 --!strict
+local fs = require("@std/fs")
 local json = require("@std/json")
 local Command = require("./command-result")
 local process = require("@std/process")
@@ -11,6 +12,22 @@ function Ops.sortedKeys<T>(map: { read [string]: T }): { string }
 	end
 	table.sort(keys)
 	return keys
+end
+function Ops.matches(text: string, pattern: string): { string }
+	local found: { string } = {}
+	for match in text:gmatch(pattern) do
+		table.insert(found, match)
+	end
+	return found
+end
+function Ops.addUnique<T>(list: { T }, value: T)
+	if not table.find(list, value) then
+		table.insert(list, value)
+	end
+end
+function Ops.removeFile(path: string)
+	local removed, problem = pcall(fs.remove, path)
+	assert(removed or not fs.exists(path), tostring(problem))
 end
 function Ops.flags(args: { string }, usage: string, allowed: { [string]: boolean })
 	local index = 1
@@ -32,11 +49,7 @@ function Ops.gitRun(run: Run, cwd: string, ...: string): string
 	return (result.stdout:gsub("%s+$", ""))
 end
 function Ops.gitLines(run: Run, cwd: string, ...: string): { string }
-	local lines: { string } = {}
-	for line in Ops.gitRun(run, cwd, ...):gmatch("[^\r\n]+") do
-		table.insert(lines, line)
-	end
-	return lines
+	return Ops.matches(Ops.gitRun(run, cwd, ...), "[^\r\n]+")
 end
 function Ops.gitRev(run: Run, cwd: string, ref: string): string
 	return Ops.gitRun(run, cwd, "rev-parse", "--verify", ref)

@@ -4,7 +4,6 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 local spec = require("./spec")
-local Temporary = require("@verify/src/checks").temporaryDirectory
 local LaneProcess = require("./lib/lane-process")
 local Promotion = require("./lib/promotion")
 local SOURCE = string.rep("a", 40)
@@ -133,44 +132,6 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(Promotion.stalled(beat, 130)):toBeNil()
 			expect(Promotion.stalled(beat, 131)):toBe('phase="build START" silent for 31s (limit 30s)')
 		end)
-		inDirectory(
-			"kills the process tree named by a stale heartbeat and returns the stall with the result",
-			"promotion-supervise",
-			function(root)
-				local killed: { number } = {}
-				local beatPath = root .. "/beat.txt"
-				local result, stalled = Promotion.supervise({ "stage" }, {
-					stopPath = root .. "/stop",
-					beatPath = beatPath,
-					budget = 60,
-					env = { STAGE_BEAT = beatPath },
-					timeout = nil,
-					terminate = false,
-					run = function(command: { string }, options: process.ProcessRunOptions): Promotion.Result
-						expect(command):toEqual({ "stage" })
-						local env: { [string]: string } = options.env or {}
-						expect(env.STAGE_BEAT):toBe(beatPath)
-						fs.writeStringToFile(
-							beatPath,
-							Promotion.encodeBeat({ pid = 4242, at = os.time() - 100, phase = "upload", budget = 10 })
-						)
-						local waited = os.clock()
-						while #killed == 0 and os.clock() - waited < 10 do
-							task.wait(0.05)
-						end
-						return { exitcode = 137, stdout = "", stderr = "" }
-					end,
-					killTree = function(pid: number)
-						table.insert(killed, pid)
-					end,
-					interrupted = function() end,
-				})
-				expect(killed):toEqual({ 4242 })
-				expect(result.exitcode):toBe(137)
-				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
-				expect(fs.exists(beatPath)):toBe(false)
-			end
-		)
 		local function supervision(root: string): Promotion.Supervision
 			return {
 				stopPath = root .. "/stop",
@@ -188,6 +149,45 @@ return spec(function(it, expect, describe, inDirectory)
 				interrupted = function() end,
 			}
 		end
+		local function writeUpload(path: string, pid: number)
+			local beat = { pid = pid, at = os.time() - 100, phase = "upload", budget = 10 }
+			fs.writeStringToFile(path, Promotion.encodeBeat(beat))
+		end
+		local function expectEnded(pid: number)
+			local limit = os.clock() + 5
+			while #LaneProcess.processes(pid) > 0 and os.clock() < limit do
+				task.wait(0.1)
+			end
+			expect(#LaneProcess.processes(pid)):toBe(0)
+		end
+		inDirectory(
+			"kills the process tree named by a stale heartbeat and returns the stall with the result",
+			"promotion-supervise",
+			function(root)
+				local killed: { number } = {}
+				local beatPath = root .. "/beat.txt"
+				local stage = supervision(root)
+				stage.beatPath, stage.pidPath, stage.capture = beatPath, nil, nil
+				stage.env = { STAGE_BEAT = beatPath }
+				stage.killTree = Double.collect(killed)
+				stage.run = function(command: { string }, options: process.ProcessRunOptions): Promotion.Result
+					expect(command):toEqual({ "stage" })
+					local env: { [string]: string } = options.env or {}
+					expect(env.STAGE_BEAT):toBe(beatPath)
+					writeUpload(beatPath, 4242)
+					local waited = os.clock()
+					while #killed == 0 and os.clock() - waited < 10 do
+						task.wait(0.05)
+					end
+					return { exitcode = 137, stdout = "", stderr = "" }
+				end
+				local result, stalled = Promotion.supervise({ "stage" }, stage)
+				expect(killed):toEqual({ 4242 })
+				expect(result.exitcode):toBe(137)
+				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
+				expect(fs.exists(beatPath)):toBe(false)
+			end
+		)
 		inDirectory(
 			"ends a silent stage that never wrote a heartbeat, after sampling it, and keeps its output",
 			"promotion-silent",
@@ -209,11 +209,7 @@ return spec(function(it, expect, describe, inDirectory)
 				expect(#seen):toBe(2)
 				expect(seen[2]):toContain("sleep 41")
 				local child = assert(tonumber(result.stdout:match("^child (%d+)")))
-				local limit = os.clock() + 5
-				while #LaneProcess.processes(child) > 0 and os.clock() < limit do
-					task.wait(0.1)
-				end
-				expect(#LaneProcess.processes(child)):toBe(0)
+				expectEnded(child)
 				expect(fs.exists(root .. "/stage.pid")):toBe(false)
 			end
 		)
@@ -262,31 +258,25 @@ return spec(function(it, expect, describe, inDirectory)
 			expect((Promotion.supervise({ "sleep", "43" }, stage)).exitcode):toBe(137)
 			expect(finished):toBe(true)
 		end)
-		it(
+		inDirectory(
 			"ends a silent phase whose stage finishes during the callback, and does not call the stage passed",
-			function()
-				Temporary.run(Temporary.root(), "promotion-callback", function(root)
-					local stage = supervision(root)
-					local phase = 0
-					stage.onStall = function(pid: number)
-						phase = assert(Promotion.decodeBeat(fs.readFileToString(stage.beatPath))).pid
-						process.run({ "kill", "-USR1", tostring(pid) })
-						task.wait(1)
-					end
-					local script = [[trap 'exit 0' USR1; sleep 44 & printf %s "$! $1 0 upload" >"$0"; wait]]
-					local silent = tostring(os.time() - 100)
-					local command = { "/bin/sh", "-c", script, stage.beatPath, silent }
-					local result, stalled = Promotion.supervise(command, stage)
-					expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
-					expect(result.exitcode):toBe(137)
-					expect(phase > 0):toBe(true)
-					local limit = os.clock() + 5
-					while #LaneProcess.processes(phase) > 0 and os.clock() < limit do
-						task.wait(0.1)
-					end
-					expect(#LaneProcess.processes(phase)):toBe(0)
-					return true
-				end)
+			"promotion-callback",
+			function(root)
+				local stage = supervision(root)
+				local phase = 0
+				stage.onStall = function(pid: number)
+					phase = assert(Promotion.decodeBeat(fs.readFileToString(stage.beatPath))).pid
+					process.run({ "kill", "-USR1", tostring(pid) })
+					task.wait(1)
+				end
+				local script = [[trap 'exit 0' USR1; sleep 44 & printf %s "$! $1 0 upload" >"$0"; wait]]
+				local silent = tostring(os.time() - 100)
+				local command = { "/bin/sh", "-c", script, stage.beatPath, silent }
+				local result, stalled = Promotion.supervise(command, stage)
+				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
+				expect(result.exitcode):toBe(137)
+				expect(phase > 0):toBe(true)
+				expectEnded(phase)
 			end
 		)
 		inDirectory(
@@ -320,25 +310,17 @@ return spec(function(it, expect, describe, inDirectory)
 				stage.pidPath, stage.capture = nil, nil
 				local attempts: { number } = {}
 				local samples: { number } = {}
-				local function beat(pid: number)
-					fs.writeStringToFile(
-						stage.beatPath,
-						Promotion.encodeBeat({ pid = pid, at = os.time() - 100, phase = "upload", budget = 10 })
-					)
-				end
-				stage.onStall = function(pid: number)
-					table.insert(samples, pid)
-				end
+				stage.onStall = Double.collect(samples)
 				stage.killTree = function(pid: number)
 					table.insert(attempts, pid)
 					assert(#attempts > 1, "kill refused")
 					if pid == 71 then
-						beat(72)
+						writeUpload(stage.beatPath, 72)
 					end
 				end
 				stage.run = function(command: { string }): Promotion.Result
 					expect(command):toEqual({ "stage" })
-					beat(71)
+					writeUpload(stage.beatPath, 71)
 					local waited = os.clock()
 					while #attempts < 3 and os.clock() - waited < 20 do
 						task.wait(0.05)

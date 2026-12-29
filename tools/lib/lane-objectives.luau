@@ -1,8 +1,8 @@
 --!strict
 local Ops = require("./ops-util")
 local fs = require("@std/fs")
+local State = require("./lane-state")
 local Objectives = {}
-local NAME = Ops.LANE_NAME
 function Objectives.anchors(markdown: string): { [string]: boolean }
 	local found: { [string]: boolean } = {}
 	for anchor in markdown:gmatch('<a name="([^"]+)"') do
@@ -37,17 +37,12 @@ function Objectives.promote(
 	taken: (string) -> boolean,
 	print: (string) -> ()
 )
-	if not fs.exists(next) then
-		return
-	end
 	local names: { string } = {}
-	for _, entry in fs.listDirectory(next) do
-		local lane = entry.name:match("^(.*)%.txt$")
-		if entry.type == "file" and lane and lane:match(NAME) and enqueued(lane) then
+	for _, lane in State.names(next, Ops.LANE_NAME) do
+		if enqueued(lane) then
 			table.insert(names, lane)
 		end
 	end
-	table.sort(names)
 	for _, lane in names do
 		local successor = Objectives.successor(lane, function(candidate)
 			return taken(candidate) or fs.exists(queue .. "/" .. candidate .. ".txt")

@@ -22,7 +22,7 @@ local function decimal(value: string?): boolean
 	return value == nil or Fields.decimal(value)
 end
 function ReleasePlan.create(plan: Plan): (Plan?, string?)
-	if #plan.commit ~= 40 or plan.commit:match("^[0-9a-f]+$") == nil then
+	if not Fields.sha1(plan.commit) then
 		return nil, "release_plan_commit_invalid"
 	elseif blank(plan.summary) then
 		return nil, "release_plan_summary_missing"

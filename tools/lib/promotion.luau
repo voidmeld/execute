@@ -3,6 +3,7 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 local Command = require("./command-result")
+local Fields = require("./release-fields")
 local Promotion = {}
 local PROGRESS_SECONDS = 30
 local ON_STALL_SECONDS = 60
@@ -163,10 +164,9 @@ local function removeIfPresent(path: string)
 		fs.remove(path)
 	end
 end
-function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: string) -> ())?): (T?, string?)
-	assert(seconds > 0, "expected a positive bound in seconds")
-	local state: { done: boolean, value: T?, problem: string? } = { done = false, value = nil, problem = nil }
-	local started = os.clock()
+type Attempt<T> = { done: boolean, value: T?, problem: string? }
+local function attemptOf<T>(call: () -> T): (Attempt<T>, thread)
+	local state: Attempt<T> = { done = false, value = nil, problem = nil }
 	local worker = task.spawn(function()
 		local ok, value = pcall(call)
 		if ok then
@@ -176,6 +176,12 @@ function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: strin
 		end
 		state.done = true
 	end)
+	return state, worker
+end
+function Promotion.bounded<T>(call: () -> T, seconds: number, log: ((line: string) -> ())?): (T?, string?)
+	assert(seconds > 0, "expected a positive bound in seconds")
+	local started = os.clock()
+	local state, worker = attemptOf(call)
 	local reported = started
 	while not state.done do
 		local now = os.clock()
@@ -333,15 +339,8 @@ function Promotion.supervise(command: { string }, supervision: Supervision): (Re
 end
 function Promotion.boundedRead(read: (string) -> string?, path: string, host: ReadHost): string?
 	for attempt = 1, host.attempts do
-		local state: { done: boolean, value: string?, problem: string? } = { done = false, value = nil, problem = nil }
-		task.spawn(function()
-			local ok, value = pcall(read, path)
-			if ok then
-				state.value = value
-			else
-				state.problem = tostring(value)
-			end
-			state.done = true
+		local state = attemptOf(function(): string?
+			return read(path)
 		end)
 		local started = host.clock()
 		while not state.done and host.clock() - started < host.stallSeconds do
@@ -391,9 +390,6 @@ function Promotion.parallel(commands: { { string } }, run: ({ string }) -> Resul
 	end
 	return results
 end
-local function commitName(value: string): boolean
-	return #value == 40 and value:match("^[0-9a-f]+$") ~= nil
-end
 function Promotion.staleCheckouts(
 	listing: string,
 	prefix: string,
@@ -405,7 +401,7 @@ function Promotion.staleCheckouts(
 		local path = line:match("^worktree (.+)$")
 		if path ~= nil and path:sub(1, #prefix) == prefix then
 			local name = path:sub(#prefix + 1)
-			if commitName(name) and name ~= keep then
+			if Fields.sha1(name) and name ~= keep then
 				table.insert(found, path)
 			end
 		end
@@ -426,7 +422,7 @@ function Promotion.staleCheckouts(
 end
 function Promotion.pruneCheckouts(host: CheckoutHost, prefix: string, keep: string): { string }
 	local removed: { string } = {}
-	if not commitName(keep) then
+	if not Fields.sha1(keep) then
 		return removed
 	end
 	for _, path in Promotion.staleCheckouts(host.listing(), prefix, keep, host.modified) do

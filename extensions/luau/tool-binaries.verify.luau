@@ -12,9 +12,7 @@ local GIT = "/Applications/Xcode.app/Contents/Developer/usr/bin/git"
 return spec(function(it, expect, describe)
 	describe("tool binaries", function()
 		it("selects the exact pinned binaries and Xcode Git on macOS", function()
-			local bins = Tools.resolve(true, HOME, PINS, function()
-				return true
-			end)
+			local bins = Tools.resolve(true, HOME, PINS, Double.returns(true))
 			expect(bins.lute):toBe(ROOT .. "luau-lang/lute/1.0.1-nightly.20261120/lute")
 			expect(bins.rojo):toBe(ROOT .. "rojo-rbx/rojo/7.8.1/rojo")
 			expect(bins.git):toBe(GIT)
@@ -25,9 +23,8 @@ return spec(function(it, expect, describe)
 				return path == GIT
 			end)
 			expect(bins):toEqual({ git = GIT, lute = "lute", rojo = "rojo" })
-			expect(Tools.resolve(true, nil, PINS, function()
-				return false
-			end)):toEqual({ git = "git", lute = "lute", rojo = "rojo" })
+			local homeless = Tools.resolve(true, nil, PINS, Double.returns(false))
+			expect(homeless):toEqual({ git = "git", lute = "lute", rojo = "rojo" })
 		end)
 
 		it("leaves PATH alone outside macOS", function()

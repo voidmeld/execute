@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("../tools/lib/ops-util")
 local PlacePublication = require("../extensions/roblox/place-publication")
 local ReleaseJournal = require("../tools/lib/release-journal")
 local ReleaseOutcome = require("../tools/lib/release-outcome")
@@ -68,12 +69,7 @@ local status, reason, fields, version = PlacePublication.run(
 	}
 )
 print("publication:", status, reason, version)
-local evidence: { string } = {}
-for name in fields do
-	table.insert(evidence, name)
-end
-table.sort(evidence)
-print("evidence fields:", table.concat(evidence, ", "))
+print("evidence fields:", table.concat(Ops.sortedKeys(fields), ", "))
 local immutable, problem =
 	ReleaseJournal.record(store, CANONICAL, COMMIT, status, receipt(status, reason, version), false, digest)
 print("journal record:", immutable or problem)
@@ -102,12 +98,7 @@ local result = ReleaseOutcome.classify(12, SLOW_AFTER)
 ledger = ReleaseOutcome.record(ledger, published, { result = result, value = 12 })
 print("outcome after the probe:", (ledger:gsub("\t", " "):gsub("\n", "; ")))
 print("next release:", ReleaseOutcome.refusal(ledger, UNPROVEN_LIMIT, "New search") or "admitted")
-local paths: { string } = {}
-for path in files do
-	table.insert(paths, path)
-end
-table.sort(paths)
-for _, path in paths do
+for _, path in Ops.sortedKeys(files) do
 	print("journal file:", path)
 end
 assert(status == "PUBLISHED" and result == "pass", "the example release must finish proven")

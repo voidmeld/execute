@@ -1,8 +1,9 @@
 --!strict
 local Impacted = require("./impacted-groups")
 local UnitReuse = require("./unit-reuse")
-local Fixtures = require("../../tools/test-fixtures")
-local memory = Fixtures.memoryStore
+local Extensions = require("../../tools/test-extensions")
+local PathText = require("./path-text")
+local set = PathText.set
 local function source(files: { [string]: string }): Impacted.Source
 	return {
 		read = function(path: string): string?
@@ -40,9 +41,12 @@ export type Checkout = {
 	unlisted: boolean?,
 	aliases: { [string]: string }?,
 }
+local function records(clock: { now: number }): UnitReuse.Records
+	return { store = (Extensions.memoryStore(clock)), root = "/reuse", keep = 4, keepSeconds = 3600 }
+end
 local function rerun(before: Checkout, changed: string?, after: Checkout?): string?
 	local clock = { now = 1000 }
-	local records: UnitReuse.Records = { store = memory(clock), root = "/reuse", keep = 4, keepSeconds = 3600 }
+	local store = records(clock)
 	local function plan(at: Checkout): UnitReuse.Plan
 		local others: { [string]: string } = at.others or {}
 		local known: { [string]: string } = {}
@@ -68,7 +72,7 @@ local function rerun(before: Checkout, changed: string?, after: Checkout?): stri
 			return at.files[path] or others[path]
 		end
 		return UnitReuse.plan({
-			records = records,
+			records = store,
 			group = "group",
 			runtime = "runtime",
 			commit = "beef01",
@@ -85,16 +89,9 @@ local function rerun(before: Checkout, changed: string?, after: Checkout?): stri
 	if not first.stamps[1] then
 		return first.causes[1]
 	end
-	UnitReuse.record(records, "group", "unit", "aaa111", first.stamps[1], clock.now)
+	UnitReuse.record(store, "group", "unit", "aaa111", first.stamps[1], clock.now)
 	local second = plan(after or before)
 	return if second.skips[1] then nil else second.causes[1]
-end
-local function set(paths: { string }): { [string]: boolean }
-	local found: { [string]: boolean } = {}
-	for _, path in paths do
-		found[path] = true
-	end
-	return found
 end
 local unit = "checks/ui/01-buttons.check"
 local spec = "src/ui.verify.luau"
@@ -123,7 +120,7 @@ local known: { [string]: string } = {
 local vendored: UnitReuse.Vendored = { prefix = "vendor/", pins = { "deps.lock" } }
 local tracked = set({ unit, spec, "src/ui.luau", "docs/GUIDE.md", "docs/STATE.md", "deps.lock" })
 return {
-	memory = memory,
+	records = records,
 	git = git,
 	rerun = rerun,
 	set = set,

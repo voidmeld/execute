@@ -4,32 +4,25 @@ local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local Rules = require("./lane-rules")
 type Harness = Rules.Harness
-type Policy = Rules.Policy
+type Context = Rules.Context
 type ResourceProcess = Rules.ResourceProcess
-type Deps = Rules.Deps
 type Brief = Rules.Brief
 local Briefs = require("./lane-briefs")
 local Runs = require("./lane-runs")
 local Owners = require("./lane-owners")
 local Observe = require("./lane-observe")
 local Capacity = require("./lane-capacity")
-local function cycle(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	action: string,
-	deps: Deps,
-	claim: string?
-)
-	local state = Observe.observe(policy, repo, trees, root, action, deps, claim)
+local State = require("./lane-state")
+local function cycle(lanes: Context, action: string, claim: string?)
+	local policy, repo, trees, root, deps = lanes.policy, lanes.repo, lanes.trees, lanes.root, lanes.deps
+	local state = Observe.observe(lanes, action, claim)
 	if not state then
 		return
 	end
 	local resource = state.resource
 	local light = state.light
 	local now = state.now
-	local queued, invalid = Briefs.briefs(policy, root .. "/queue", state.known, state.anchors, repo, deps)
+	local queued, invalid = Briefs.briefs(lanes, state.known)
 	local pending: { Brief } = {}
 	local continuing: { [string]: boolean } = {}
 	for _, brief in queued do
@@ -56,17 +49,12 @@ local function cycle(
 			table.insert(state.listing, name .. "\theld\t" .. brief.brief)
 		end
 	end
-	if policy.premise and state.doing and fs.exists(state.doing) then
-		for _, entry in fs.listDirectory(state.doing) do
-			if entry.type == "file" and entry.name:match("%.txt$") then
-				local problem =
-					Briefs.premise(policy, repo, fs.readFileToString(state.doing .. "/" .. entry.name), true, deps)
-				if problem then
-					table.insert(
-						invalid,
-						("INVALID %s/%s: %s"):format(state.doing:match("[^/]+$") or "", entry.name, problem)
-					)
-				end
+	if policy.premise and state.doing then
+		for _, name in State.names(state.doing) do
+			local file = state.doing .. "/" .. name .. ".txt"
+			local problem = Briefs.premise(lanes, fs.readFileToString(file), true)
+			if problem then
+				table.insert(invalid, ("INVALID %s: %s"):format(file:match("[^/]+/[^/]+$") or "", problem))
 			end
 		end
 		table.sort(invalid)
@@ -104,7 +92,7 @@ local function cycle(
 	else
 		table.move(invalid, 1, #invalid, #state.listing + 1, state.listing)
 	end
-	local unfinished = Capacity.blockers(policy, root, deps)
+	local unfinished = Capacity.blockers(lanes)
 	if not state.tick and not claim then
 		for _, line in unfinished do
 			deps.print("BLOCKED " .. line)
@@ -153,13 +141,8 @@ local function cycle(
 		for name, count in paused do
 			table.insert(state.listing, ("%s\tpaused for a landing\t%d stopped"):format(name, count))
 		end
-		if fs.exists(root .. "/next") then
-			for _, entry in fs.listDirectory(root .. "/next") do
-				local lane = entry.name:match("^(.*)%.txt$")
-				if lane and entry.type == "file" then
-					table.insert(state.listing, lane .. "\tfollow-up\t" .. root .. "/next/" .. entry.name)
-				end
-			end
+		for _, lane in State.names(root .. "/next") do
+			table.insert(state.listing, lane .. "\tfollow-up\t" .. root .. "/next/" .. lane .. ".txt")
 		end
 		table.sort(state.listing)
 		for _, line in state.listing do
@@ -182,10 +165,10 @@ local function cycle(
 			end
 		end
 	end
-	local markers = Owners.markerDirectory(policy, root)
-	local holding = Owners.closeOrphans(policy, trees, function(name)
+	local markers = Owners.markerDirectory(lanes)
+	local holding = Owners.closeOrphans(lanes, function(name)
 		return state.known[name] == true or state.helpers()[name] ~= nil or Owners.marked(markers, name)
-	end, deps, claim ~= nil)
+	end, claim ~= nil)
 	for name in holding do
 		resource[name] = true
 	end
@@ -270,7 +253,7 @@ local function cycle(
 	end
 	local interval = policy.startInterval or (if policy.landingFirst == false then 0 else 60)
 	local last = tonumber(Files.readFile(root .. "/last-start") or "") or -math.huge
-	local busy: string? = if #pending > 0 and not state.solo then Capacity.pressure(policy, repo, root, deps) else nil
+	local busy: string? = if #pending > 0 and not state.solo then Capacity.pressure(lanes) else nil
 	for _, brief in pending do
 		local name = brief.name
 		if
@@ -353,8 +336,7 @@ local function cycle(
 		local directory = assert(state.doing)
 		local tree = trees .. "/" .. claim
 		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
-		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. claim, "--", tree, policy.main }
-		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
+		Runs.addWorktree(lanes, claim)
 		fs.createDirectory(directory, { makeParents = true })
 		local claimed = directory .. "/" .. claim .. ".txt"
 		fs.move(root .. "/queue/" .. claim .. ".txt", claimed)
@@ -376,7 +358,7 @@ local function cycle(
 			if state.solo then
 				deps.print("SOLO " .. brief.name .. ": claim directly")
 			elseif secondary and binary then
-				local run = Runs.launch(policy, repo, trees, root, brief, secondary, binary, deadline, deps)
+				local run = Runs.launch(lanes, brief, secondary, binary, deadline)
 				table.insert(state.runs, run)
 				Runs.saveRuns(root, state.runs)
 				fs.remove(root .. "/tick.lock/starting")

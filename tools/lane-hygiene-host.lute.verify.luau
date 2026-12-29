@@ -1,15 +1,12 @@
 --!strict
 local Double = require("./test-double")
+local Host = require("./test-host")
 local LaneProcess = require("./lib/lane-process")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local hygiene = require("./lib/lane-hygiene-host")
 local process = require("@std/process")
-local function git(cwd: string, ...: string): string
-	local result = process.run({ "git", ... }, { cwd = cwd })
-	assert(result.ok, result.stderr)
-	return result.stdout
-end
+local git = Host.git(process.run)
 local function base(root: string): (string, string)
 	local repo = root .. "/primary"
 	git(root, "init", "-qb", "main", repo)

@@ -57,39 +57,27 @@ local function mergeRows(base: { string }, ours: { string }, theirs: { string })
 				return nil
 			end
 			if not original then
-				local bucket = insertedAfter[lastAnchor]
-				if bucket == nil then
-					bucket = { id }
-					insertedAfter[lastAnchor] = bucket
-				else
-					table.insert(bucket, id)
-				end
+				local bucket = insertedAfter[lastAnchor] or {}
+				table.insert(bucket, id)
+				insertedAfter[lastAnchor] = bucket
 				keep[id] = theirRows[id]
 			end
 		end
 	end
 	local out: { string } = {}
-	local leading = insertedAfter[""]
-	if leading then
-		for _, id in leading do
+	local function addInserted(anchor: string)
+		for _, id in insertedAfter[anchor] or {} do
 			table.insert(out, keep[id])
 		end
 	end
+	addInserted("")
 	for _, id in order do
 		if keep[id] then
 			table.insert(out, keep[id])
 		end
-		local bucket = insertedAfter[id]
-		if bucket then
-			for _, added in bucket do
-				table.insert(out, keep[added])
-			end
-		end
+		addInserted(id)
 	end
 	return out
-end
-local function marker(width: number, character: string): string
-	return string.rep(character, width)
 end
 local function startsWith(line: string, prefix: string): boolean
 	if string.sub(line, 1, #prefix) ~= prefix then
@@ -106,7 +94,7 @@ function RowMerge.merge(base: string, ours: string, theirs: string, threeWay: Th
 		end
 	end
 	local opening, middle, closing, divider =
-		marker(width, "<"), marker(width, "|"), marker(width, ">"), marker(width, "=")
+		string.rep("<", width), string.rep("|", width), string.rep(">", width), string.rep("=", width)
 	local out: { string } = {}
 	local conflicts = 0
 	local section: "text" | "ours" | "base" | "theirs" = "text"

@@ -2,6 +2,7 @@
 local fs = require("@std/fs")
 local json = require("@std/json")
 local Files = require("./ops-files")
+local State = require("./lane-state")
 type Snapshot = { [string]: string }
 export type Block = { timeout: number?, release: string, identity: (number) -> string?, now: () -> number }
 local function snapshot(root: string, block: Block?): Snapshot
@@ -15,15 +16,9 @@ local function snapshot(root: string, block: Block?): Snapshot
 		end
 	end
 	for _, dir in if block then { "reports" } else { "reports", "next" } do
-		if fs.exists(root .. "/" .. dir) then
-			for _, entry in fs.listDirectory(root .. "/" .. dir) do
-				if
-					entry.type == "file"
-					and entry.name:match("%.txt$")
-					and not (block and entry.name:match("%.%d+%.txt$"))
-				then
-					observe(dir .. "/" .. entry.name)
-				end
+		for _, name in State.names(root .. "/" .. dir) do
+			if not (block and name:match("%.%d+$")) then
+				observe(dir .. "/" .. name .. ".txt")
 			end
 		end
 	end

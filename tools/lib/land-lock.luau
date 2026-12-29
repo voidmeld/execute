@@ -1,5 +1,6 @@
 --!strict
 local Files = require("./ops-files")
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local system = require("@std/system")
@@ -30,9 +31,7 @@ function Lock.occupied(path: string, identity: Identity?): boolean
 		if Lock.alive(entry.name, identity) then
 			occupied = true
 		else
-			local marker = path .. "/" .. entry.name
-			local removed, problem = pcall(fs.remove, marker)
-			assert(removed or not fs.exists(marker), tostring(problem))
+			Ops.removeFile(path .. "/" .. entry.name)
 		end
 	end
 	return occupied

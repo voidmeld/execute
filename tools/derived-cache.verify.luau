@@ -106,7 +106,7 @@ return spec(function(it, expect, describe)
 			state.failing = true
 			local failed = only(state, "ensure", "a1")
 			expect(failed.status):toBe("failed")
-			expect(failed.detail:find("compiler refused", 1, true) ~= nil):toBe(true)
+			expect(failed.detail):toContain("compiler refused")
 			state.failing, state.silent = false, true
 			expect(only(state, "ensure", "a1").detail):toBe("out/ids.luau was not generated")
 			expect(next(state.files)):toBe(nil)

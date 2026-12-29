@@ -36,6 +36,9 @@ export type RunOptions = { failFast: boolean?, onFinish: ((Finished) -> ())? }
 export type Outcome = { passed: { string }, failed: { Failure }, durations: { [string]: number } }
 export type PassPlan = { read hits: { string }, read pending: { string }, read passed: (completed: { string }) -> () }
 export type Reuse = { run: { string }, reused: { string }, record: (passed: { string }) -> () }
+local function finite(value: number?, name: string)
+	assert(value == nil or (value >= 0 and value < math.huge), name .. " must be finite and non-negative")
+end
 function CheckPool.limits(options: LimitOptions?): Limits
 	local opts: LimitOptions = options or {}
 	local total = OpsSlots.limit(opts.total, opts.defaultTotal or CheckPool.DEFAULT_TOTAL)
@@ -53,15 +56,9 @@ function CheckPool.pressureGuard(
 ): Admission
 	local opts: PressureGuardOptions = options or {}
 	local sampleSeconds = if opts.sampleSeconds ~= nil then opts.sampleSeconds else CheckPool.DEFAULT_SAMPLE_SECONDS
-	assert(
-		sampleSeconds >= 0 and sampleSeconds < math.huge,
-		"pressureGuard sampleSeconds must be finite and non-negative"
-	)
+	finite(sampleSeconds, "pressureGuard sampleSeconds")
 	local patience = opts.patienceSeconds
-	assert(
-		patience == nil or (patience >= 0 and patience < math.huge),
-		"pressureGuard patienceSeconds must be finite and non-negative"
-	)
+	finite(patience, "pressureGuard patienceSeconds")
 	local now = opts.clock or os.clock
 	local sampledAt: number? = nil
 	local sampledPressure: HostLoad.Pressure? = nil
@@ -275,7 +272,7 @@ function CheckPool.reuse(
 end
 function CheckPool.orderByWeight(jobs: { Job }, weights: { [string]: number }, fastThreshold: number?): { Job }
 	local threshold = if fastThreshold ~= nil then fastThreshold else 5
-	assert(threshold >= 0 and threshold < math.huge, "fastThreshold must be finite and non-negative")
+	finite(threshold, "fastThreshold")
 	local order: { number } = {}
 	for i = 1, #jobs do
 		order[i] = i

@@ -1,5 +1,7 @@
 --!strict
 local Double = require("./test-double")
+local Host = require("./test-host")
+local Landings = require("./test-landing")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
@@ -20,6 +22,11 @@ local function conflictRepo(execute: typeof(process.run), dir: string, branch: s
 	git("config", "user.name", "Fixture")
 	git("config", "user.email", "fixture@example.invalid")
 	return run, git
+end
+local function inventory(policy: Peers.Policy, listing: string, cwd: (number) -> string?, physicalRoot: string?)
+	return Peers.source(policy, "/work", 3, Double.returns(listing), cwd, function()
+		return nil, nil
+	end, Double.fail("unexpected signal"), physicalRoot)
 end
 return spec(function(it, expect, describe, inDirectory)
 	describe("reviewed landings", function()
@@ -77,16 +84,17 @@ return spec(function(it, expect, describe, inDirectory)
 			expect(fs.readFileToString(dir .. "/queue.md")):toBe("trunk\nlane\nshared\n")
 		end)
 		it("recognizes the physical checkout root and excludes neighboring sessions", function()
-			local source = Peers.source({ helpers = { "^worker " }, resources = {} }, "/work", 3, function()
-				return "3 1 S Fri Nov 27 01:02:03 2026 coordinator\n"
+			local source = inventory(
+				{ helpers = { "^worker " }, resources = {} },
+				"3 1 S Fri Nov 27 01:02:03 2026 coordinator\n"
 					.. "4 1 S Fri Nov 27 01:02:03 2026 worker local\n"
 					.. "5 1 S Fri Nov 27 01:02:03 2026 worker neighbor\n"
-					.. "6 1 S Fri Nov 27 01:02:03 2026 worker physical\n"
-			end, function(pid)
-				return if pid == 4 then "/work/a" elseif pid == 5 then "/workers/b" else "/physical/c"
-			end, function()
-				return nil, nil
-			end, Double.fail("unexpected signal"), "/physical")
+					.. "6 1 S Fri Nov 27 01:02:03 2026 worker physical\n",
+				function(pid)
+					return if pid == 4 then "/work/a" elseif pid == 5 then "/workers/b" else "/physical/c"
+				end,
+				"/physical"
+			)
 			expect(source.helpers()):toEqual({ a = true, c = true })
 			local peers = source.processes()
 			expect(#peers):toBe(2)
@@ -96,18 +104,18 @@ return spec(function(it, expect, describe, inDirectory)
 		end)
 		it("pauses configured workers in a lane worktree whatever session started them", function()
 			local policy: Peers.Policy = { helpers = { "^helper " }, resources = {}, workers = { "^lute " } }
-			local source = Peers.source(policy, "/work", 3, function()
-				return "3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
+			local source = inventory(
+				policy,
+				"3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
 					.. "10 1 S Fri Nov 27 01:02:03 2026 session\n"
 					.. "11 10 S Fri Nov 27 01:02:03 2026 lute checks\n"
 					.. "12 10 S Fri Nov 27 01:02:03 2026 lute elsewhere\n"
 					.. "13 11 S Fri Nov 27 01:02:03 2026 git status\n"
-					.. "14 3 S Fri Nov 27 01:02:03 2026 lute own check\n"
-			end, function(pid)
-				return if pid == 12 then "/home" else "/work/a"
-			end, function()
-				return nil, nil
-			end, Double.fail("unexpected signal"))
+					.. "14 3 S Fri Nov 27 01:02:03 2026 lute own check\n",
+				function(pid)
+					return if pid == 12 then "/home" else "/work/a"
+				end
+			)
 			expect(source.helpers()):toEqual({})
 			local paused: { number } = {}
 			for _, peer in source.processes() do
@@ -116,14 +124,9 @@ return spec(function(it, expect, describe, inDirectory)
 			table.sort(paused)
 			expect(paused):toEqual({ 11, 13 })
 			policy.workers = nil
-			expect(#Peers.source(policy, "/work", 3, function()
-				return "3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
-					.. "11 1 S Fri Nov 27 01:02:03 2026 lute checks\n"
-			end, function()
-				return "/work/a"
-			end, function()
-				return nil, nil
-			end, Double.fail("unexpected signal")).processes()):toBe(0)
+			local unconfigured = "3 1 S Fri Nov 27 01:02:03 2026 lute coordinator\n"
+				.. "11 1 S Fri Nov 27 01:02:03 2026 lute checks\n"
+			expect(#inventory(policy, unconfigured, Double.returns("/work/a")).processes()):toBe(0)
 		end)
 		it("resumes acquired peers in reverse order after a failed check", function()
 			local order: { number } = {}
@@ -150,34 +153,14 @@ return spec(function(it, expect, describe, inDirectory)
 			"landing-report",
 			function(dir)
 				local reports: { [string]: string } = {}
-				local policy: Landing.Policy = {
-					config = function()
-						return {
-							repo = dir,
-							worktree = dir,
-							branch = "work/x",
-							main = "main",
-							remote = "origin",
-							setup = {},
-							check = {},
-						}
-					end,
-					lock = function()
-						return dir .. "/lock"
-					end,
-					queue = function()
-						return dir .. "/queue"
-					end,
-					commands = Double.fail("unexpected host"),
-					peers = Double.fail("unexpected peers"),
-					report = function(_, lane)
-						return reports[lane]
-					end,
-					markers = function(repo)
-						return { claimed = repo .. "/doing", landing = repo .. "/landing" }
-					end,
-					progress = function() end,
-				}
+				local policy = Host.landing(dir, "lock", dir, dir, dir)
+				policy.report = function(_, lane: string)
+					return reports[lane]
+				end
+				policy.markers = function(repo)
+					return { claimed = repo .. "/doing", landing = repo .. "/landing" }
+				end
+				policy.progress = function() end
 				local function enqueue(lane: string): (boolean, string)
 					return Landing.command(policy, dir, { "land", "enqueue", lane })
 				end
@@ -247,28 +230,8 @@ return spec(function(it, expect, describe, inDirectory)
 				fs.writeStringToFile(tree .. "/src/a.luau-e", "return 0\n")
 				fs.writeStringToFile(tree .. "/src/new-e", "unrelated\n")
 				expect(Landing.strays(git, tree)):toEqual({ "docs/b.md-e", "src/a.luau-e" })
-				local policy: Landing.Policy = {
-					config = function()
-						return {
-							repo = dir,
-							worktree = tree,
-							branch = "main",
-							main = "main",
-							remote = "origin",
-							setup = {},
-							check = {},
-						}
-					end,
-					lock = function()
-						return dir .. "/lock"
-					end,
-					queue = function()
-						return dir .. "/queue"
-					end,
-					commands = Double.fail("unexpected host"),
-					peers = Double.fail("unexpected peers"),
-					git = git,
-				}
+				local policy = Host.landing(dir, "lock", dir, dir, tree)
+				policy.git = git
 				local ok, message = Landing.command(policy, dir, { "land", "enqueue", "lane" })
 				expect(ok):toBe(false)
 				expect(message):toBe(
@@ -331,43 +294,10 @@ return spec(function(it, expect, describe, inDirectory)
 		end)
 		inDirectory("keeps the full failed output in a log the result line names", "failure-log", function(dir)
 			local output = "guardrail noise\n✗ the failing case (2.00ms)\nShard home-tools failed: exit 1\n"
-			local quiet: Peers.Source = {
-				processes = function()
-					return {}
-				end,
-				pause = Double.returns(nil),
-			}
-			local policy: Landing.Policy = {
-				config = function()
-					return {
-						repo = dir,
-						worktree = dir,
-						branch = "work/x",
-						main = "main",
-						remote = "origin",
-						setup = {},
-						check = {},
-					}
-				end,
-				lock = function()
-					return dir .. "/lock"
-				end,
-				queue = function()
-					return dir .. "/queue"
-				end,
-				commands = function()
-					return {
-						run = function(): Peers.Result
-							return { exitcode = 1, stdout = output, stderr = "waiting for slots" }
-						end,
-						releaseRunning = Double.returns(false),
-						waitForPoll = function() end,
-					}
-				end,
-				peers = function()
-					return quiet
-				end,
-			}
+			local policy = Host.landing(dir, "lock", dir, dir, dir)
+			Landings.connect(policy, function(): Peers.Result
+				return { exitcode = 1, stdout = output, stderr = "waiting for slots" }
+			end)
 			local written: { string } = {}
 			policy.progress = Double.collect(written)
 			local ok, message = Landing.command(policy, dir, { "land", "broken" })

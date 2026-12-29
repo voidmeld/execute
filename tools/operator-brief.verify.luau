@@ -2,6 +2,7 @@
 local Double = require("./test-double")
 local Brief = require("./lib/operator-brief")
 local Reports = require("./lib/lane-reports")
+local Lanes = require("./test-lanes")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local COMMITS: { [string]: { string } } = {
@@ -22,36 +23,18 @@ local function text(items: { Brief.Item }): string
 	end
 	return table.concat(lines, "\n")
 end
+local function source(name: string, items: { Brief.Item }): Brief.Source
+	return { name = name, read = Double.returns(items) }
+end
 local function fixture(dir: string)
-	local config: Brief.Lanes = {
-		repo = dir,
-		stateDir = "state",
-		trees = dir .. "/trees",
-		branchPrefix = "work/",
-		trunk = "origin/main",
-		markers = "doing",
-		quietAfter = 600,
-		evidence = function(lane)
-			return "evidence/" .. lane
-		end,
-		capSeconds = function(cap)
-			return tonumber(cap)
-		end,
-		moves = {
-			continue = "continue {lane} with {worker}",
-			review = "review {lane}",
-			stop = "stop {lane}",
-			retry = "retry {lane}",
-			restack = "restack {lane}",
-			claim = "claim {lane}",
-			landing = "recover {lane}",
-			finish = "finish {lane}",
-			discard = "discard {lane}",
-		},
-	}
-	for _, name in { "doing", "hold", "reports", "land-queue" } do
-		fs.createDirectory(dir .. "/state/" .. name, { makeParents = true })
+	local config = Lanes.seat(dir)
+	config.evidence = function(lane)
+		return "evidence/" .. lane
 	end
+	config.capSeconds = function(cap)
+		return tonumber(cap)
+	end
+	Lanes.directories(dir .. "/state/doing", dir .. "/state/hold", dir .. "/state/reports", dir .. "/state/land-queue")
 	local times: { [string]: number } = {}
 	local host: Brief.Host = {
 		now = Double.returns(10000),
@@ -94,9 +77,7 @@ return spec(function(it, expect, describe, inDirectory)
 			local files = { alpha = "first", beta = "second", empty = "" }
 			local markers: { [string]: string } = {}
 			local store: Reports.Store = {
-				names = function()
-					return { "beta", "alpha", "empty" }
-				end,
+				names = Double.returns({ "beta", "alpha", "empty" }),
 				report = function(name)
 					return files[name]
 				end,
@@ -118,24 +99,14 @@ return spec(function(it, expect, describe, inDirectory)
 		end)
 		it("puts what is broken before every other fact and never hides a failed source", function()
 			local brief = Brief.compose({
-				{
-					name = "Live",
-					read = function()
-						return { { text = "v2 proven" }, { text = "v1", move = "compare" } }
-					end,
-				},
+				source("Live", { { text = "v2 proven" }, { text = "v1", move = "compare" } }),
 				{
 					name = "Reports",
 					read = function(): { Brief.Item }
 						error("offline", 0)
 					end,
 				},
-				{
-					name = "Work",
-					read = function()
-						return { { text = "one" }, { text = "two" }, { text = "three" } }
-					end,
-				},
+				source("Work", { { text = "one" }, { text = "two" }, { text = "three" } }),
 			}, "pick the worst thing a user meets", 2)
 			expect(brief):toContain("Next\n  Reports unknown: offline -> repair the reader of Reports\nBroken\n")
 			expect(brief):toContain("Reports\n  see Broken\n")
@@ -157,16 +128,7 @@ return spec(function(it, expect, describe, inDirectory)
 				items,
 				{ text = "d: restack", broken = true, move = "restack d", kind = "restack", lane = "d" }
 			)
-			local brief = Brief.compose(
-				{ {
-					name = "Landings",
-					read = function()
-						return items
-					end,
-				} },
-				"idle",
-				5
-			)
+			local brief = Brief.compose({ source("Landings", items) }, "idle", 5)
 			expect(brief):toContain("  landing failed (3): a, b, c\n    -> retry a; likewise for the other 2")
 			expect(brief):toContain("  d: restack\n    -> restack d")
 			expect(brief):toContain(

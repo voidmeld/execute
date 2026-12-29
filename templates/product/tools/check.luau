@@ -60,6 +60,13 @@ local function run(argv: { string })
 	end
 end
 
+local function createParent(path: string)
+	local parent = path:match("^(.+)/[^/]+$")
+	if parent then
+		fs.createDirectory(parent, { makeParents = true })
+	end
+end
+
 local function analyze(files: { string }, ...: string)
 	local argv =
 		{ "luau-lsp", "analyze", "--flag:LuauSolverV2=true", "--ignore=**/.lute/**", "--ignore=**/.lpm/**", ... }
@@ -87,10 +94,7 @@ local function analyzeRuntime(runtime: { string })
 			return if fs.exists(userCache) then userCache else nil
 		end,
 		write = function(path: string, bytes: string)
-			local parent = path:match("^(.+)/[^/]+$")
-			if parent then
-				fs.createDirectory(parent, { makeParents = true })
-			end
+			createParent(path)
 			Files.writeFile(path, bytes)
 		end,
 		fetch = function(url: string, path: string): boolean
@@ -109,12 +113,7 @@ local function analyzeRuntime(runtime: { string })
 				url,
 			}))
 			if ok and not fs.exists(userCache) then
-				local parent = userCache:match("^(.+)/[^/]+$")
-				if parent then
-					pcall(function()
-						fs.createDirectory(parent, { makeParents = true })
-					end)
-				end
+				pcall(createParent, userCache)
 				pcall(function()
 					Files.writeFile(userCache, fs.readFileToString(path))
 				end)

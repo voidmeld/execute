@@ -2,6 +2,7 @@
 local Lock = require("./land-lock")
 local fs = require("@std/fs")
 local Files = require("./ops-files")
+local Ops = require("./ops-util")
 local LandQueue = {}
 type History = { failed: { [string]: string }, landed: { [string]: boolean } }
 local function history(dir: string): History
@@ -69,12 +70,12 @@ local function clear(path: string, keepLeader: boolean?)
 	end
 end
 type Queued = { id: string, lane: string, sequence: number, running: boolean }
-local function queued(dir: string): { Queued }
+local function filesOf(dir: string, extensions: { string }): { Queued }
 	local entries: { Queued } = {}
 	if fs.exists(dir) then
 		for _, file in fs.listDirectory(dir) do
 			local seq, lane, ext = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.(%a+)$")
-			if file.type == "file" and seq and lane and (ext == "txt" or ext == "running") then
+			if file.type == "file" and seq and lane and ext and table.find(extensions, ext) then
 				table.insert(entries, {
 					id = seq .. "-" .. lane,
 					lane = lane,
@@ -88,6 +89,9 @@ local function queued(dir: string): { Queued }
 		return a.sequence < b.sequence
 	end)
 	return entries
+end
+local function queued(dir: string): { Queued }
+	return filesOf(dir, { "txt", "running" })
 end
 function LandQueue.enqueuedOrLanded(dir: string): { [string]: string }
 	local resolved: { [string]: string } = {}
@@ -115,7 +119,7 @@ function LandQueue.recent(dir: string): { string }
 	return lines
 end
 function LandQueue.enqueue(dir: string, lane: string, reason: string?, now: (() -> number)?): string
-	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	assert(lane:match(Ops.LANE_NAME), "invalid lane name")
 	return Lock.with(dir .. "/enqueue.lock", lane, function()
 		local waiting: { string } = {}
 		for _, item in queued(dir) do
@@ -147,29 +151,13 @@ function LandQueue.held(dir: string): { [string]: boolean }
 	end
 	return held
 end
-type PidFile = { id: string, sequence: number }
-local function pidFiles(dir: string): { PidFile }
-	local files: { PidFile } = {}
-	if fs.exists(dir) then
-		for _, file in fs.listDirectory(dir) do
-			local seq, lane = file.name:match("^(%d+)%-([%w][%w_%.%-]*)%.pid$")
-			if file.type == "file" and seq and lane then
-				table.insert(files, { id = seq .. "-" .. lane, sequence = assert(tonumber(seq)) })
-			end
-		end
-	end
-	table.sort(files, function(a: PidFile, b: PidFile)
-		return a.sequence < b.sequence
-	end)
-	return files
-end
 local function pidAlive(path: string, identity: Identity): boolean
 	local owner = Files.readFile(path .. ".pid")
 	local pid, started = (owner or ""):match("^(%d+)\n(.+)$")
 	return pid ~= nil and identity(assert(tonumber(pid))) == started
 end
 local function batchOwner(dir: string, entries: { read [number]: Queued }, identity: Identity): (string?, boolean)
-	local pids = pidFiles(dir)
+	local pids = filesOf(dir, { "pid" })
 	for _, item in pids do
 		local path = dir .. "/" .. item.id
 		if pidAlive(path, identity) then
@@ -219,7 +207,7 @@ function LandQueue.waiting(dir: string): number
 	return count
 end
 local function mark(dir: string, lane: string, ext: string): string
-	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	assert(lane:match(Ops.LANE_NAME), "invalid lane name")
 	return Lock.with(dir .. "/enqueue.lock", lane, function()
 		for _, entry in queued(dir) do
 			if entry.lane == lane then
@@ -231,7 +219,7 @@ local function mark(dir: string, lane: string, ext: string): string
 	end)
 end
 function LandQueue.withdraw(dir: string, lane: string): string?
-	assert(lane:match("^[%w][%w_%.%-]*$"), "invalid lane name")
+	assert(lane:match(Ops.LANE_NAME), "invalid lane name")
 	if not fs.exists(dir) then
 		return nil
 	end
@@ -254,8 +242,6 @@ function LandQueue.front(dir: string, lane: string): string
 	return mark(dir, lane, ".front")
 end
 
-local api = LandQueue
-
 return {
 	history = history,
 	rebaseConflict = rebaseConflict,
@@ -263,5 +249,5 @@ return {
 	clear = clear,
 	queued = queued,
 	batchOwner = batchOwner,
-	api = api,
+	api = LandQueue,
 }

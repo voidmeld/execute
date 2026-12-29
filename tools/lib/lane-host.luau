@@ -29,6 +29,17 @@ export type HostConfig = {
 }
 local function host(config: HostConfig): Deps
 	local capture: ({ string }, process.ProcessRunOptions?) -> process.ProcessResult = config.capture or process.run
+	local function git(repo: string, ...: string): string?
+		local result = capture({ "git", ... }, { cwd = repo })
+		return if Command.passed(result) then result.stdout else nil
+	end
+	local function commits(repo: string, ...: string): number?
+		local count = git(repo, "rev-list", "--count", ...)
+		return if count then tonumber((count:gsub("%s", ""))) else nil
+	end
+	local function contains(repo: string, ancestor: string, descendant: string): boolean
+		return git(repo, "merge-base", "--is-ancestor", ancestor, descendant) ~= nil
+	end
 	return {
 		load = Load.probe(capture),
 		bootTime = function()
@@ -61,41 +72,26 @@ local function host(config: HostConfig): Deps
 			return if ok then math.floor(metadata.modified:toSeconds()) else nil
 		end,
 		behind = function(repo, revision, trunk)
-			local onTrunk = capture({ "git", "merge-base", "--is-ancestor", revision, trunk }, { cwd = repo })
-			if not Command.passed(onTrunk) then
-				return nil
-			end
-			local count = capture({ "git", "rev-list", "--count", revision .. ".." .. trunk }, { cwd = repo })
-			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return if contains(repo, revision, trunk) then commits(repo, revision .. ".." .. trunk) else nil
 		end,
 		ahead = function(repo, branch, trunk)
-			local count = capture(
-				{ "git", "rev-list", "--count", trunk .. "..refs/heads/" .. branch, "--" },
-				{ cwd = repo }
-			)
-			return if Command.passed(count) then tonumber((count.stdout:gsub("%s", ""))) else nil
+			return commits(repo, trunk .. "..refs/heads/" .. branch, "--")
 		end,
 		revision = function(repo, ref)
-			local result = capture({ "git", "rev-parse", "--verify", "--quiet", ref .. "^{commit}" }, { cwd = repo })
-			return if Command.passed(result) then result.stdout:match("^(%x+)%s*$") else nil
+			local commit = git(repo, "rev-parse", "--verify", "--quiet", ref .. "^{commit}")
+			return if commit then commit:match("^(%x+)%s*$") else nil
 		end,
 		stacked = function(repo, branch, trunk, prefix)
-			local listed = capture(
-				{ "git", "for-each-ref", "--format=%(refname)", "refs/heads/" .. prefix },
-				{ cwd = repo }
-			)
+			local listed = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/" .. prefix)
 			local found: { string } = {}
-			if not Command.passed(listed) then
-				return found
-			end
-			local function contains(ancestor: string, descendant: string): boolean
-				return Command.passed(
-					capture({ "git", "merge-base", "--is-ancestor", ancestor, descendant }, { cwd = repo })
-				)
-			end
 			local own = "refs/heads/" .. branch
-			for ref in listed.stdout:gmatch("[^\n]+") do
-				if ref ~= own and contains(ref, own) and not contains(ref, trunk) and not contains(own, ref) then
+			for ref in (listed or ""):gmatch("[^\n]+") do
+				if
+					ref ~= own
+					and contains(repo, ref, own)
+					and not contains(repo, ref, trunk)
+					and not contains(repo, own, ref)
+				then
 					table.insert(found, ref:sub(#prefix + 12))
 				end
 			end

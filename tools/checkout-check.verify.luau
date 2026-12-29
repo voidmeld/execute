@@ -3,20 +3,45 @@ local Double = require("./test-double")
 local Runner = require("./lib/check-runner")
 local Check = require("./lib/checkout-check")
 local spec = require("./spec")
+local function recorded(state: string, exitcode: number?): Check.Record
+	return {
+		state = state,
+		source = "aa",
+		tree = "bb",
+		root = "/workspace",
+		owner = 12,
+		checkout = "cc",
+		last = "",
+		log = "",
+		exitcode = exitcode,
+	}
+end
+local function idle(label: string): Check.Worker
+	return {
+		owner = 12,
+		label = label,
+		passLine = "passed",
+		ready = function()
+			return { source = "aa", tree = "bb", root = "/checkout" }
+		end,
+		busy = Double.returns(false),
+		spawn = function(work)
+			work()
+		end,
+		checkout = Double.returns("cc"),
+		write = function() end,
+		wait = Double.reject("unexpected wait"),
+		finish = function() end,
+		log = function() end,
+		run = function(): (number, string, string)
+			error("unexpected run")
+		end,
+	}
+end
 return spec(function(it, expect, describe)
 	describe("checkout check results", function()
 		it("joins an owned check and detects a changed checkout after success", function()
-			local record: Check.Record = {
-				state = "running",
-				source = "aa",
-				tree = "bb",
-				root = "/workspace",
-				owner = 12,
-				checkout = "cc",
-				last = "",
-				log = "",
-				exitcode = nil,
-			}
+			local record = recorded("running")
 			local reader: Check.Reader = {
 				read = function()
 					return Check.encode(record)
@@ -39,17 +64,7 @@ return spec(function(it, expect, describe)
 			expect(Check.join(reader, "receipt", record)):toEqual(record)
 		end)
 		it("runs again instead of joining a result that an earlier release recorded", function()
-			local record: Check.Record = {
-				state = "done",
-				source = "aa",
-				tree = "bb",
-				root = "/workspace",
-				owner = 12,
-				checkout = "cc",
-				last = "",
-				log = "",
-				exitcode = 0,
-			}
+			local record = recorded("done", 0)
 			local bytes = "done\naa\nbb\n/workspace\n12\ncc\n0\n\n\nrecorded\n"
 			local reader: Check.Reader = {
 				read = function()
@@ -68,43 +83,28 @@ return spec(function(it, expect, describe)
 			local lines: { string } = {}
 			local calls, probes, alone = 0, 0, false
 			local detail = "timed out"
-			local worker: Check.Worker = {
-				owner = 12,
-				label = "extended",
-				passLine = "passed",
-				ready = function()
-					return { source = "aa", tree = "bb", root = "/checkout" }
-				end,
-				busy = Double.returns(false),
-				spawn = function(work)
-					work()
-				end,
-				checkout = Double.returns("cc"),
-				write = function() end,
-				wait = Double.reject("unexpected wait"),
-				finish = function() end,
-				log = Double.collect(lines),
-				load = function()
-					probes += 1
-					return { average = if probes == 1 then 3 else 18, cores = 12 }
-				end,
-				alone = function(work)
-					alone = true
-					local result = work()
-					alone = false
-					return result
-				end,
-				run = function()
-					calls += 1
-					if alone then
-						return 0, "passed", "retry.log"
-					end
-					return 1, "timed out", "first.log"
-				end,
-				diagnostics = function()
-					return detail
-				end,
-			}
+			local worker = idle("extended")
+			worker.log = Double.collect(lines)
+			worker.load = function()
+				probes += 1
+				return { average = if probes == 1 then 3 else 18, cores = 12 }
+			end
+			worker.alone = function(work)
+				alone = true
+				local result = work()
+				alone = false
+				return result
+			end
+			worker.run = function()
+				calls += 1
+				if alone then
+					return 0, "passed", "retry.log"
+				end
+				return 1, "timed out", "first.log"
+			end
+			worker.diagnostics = function()
+				return detail
+			end
 			expect(Check.start(worker).failure()):toBeNil()
 			expect(calls):toBe(2)
 			expect(table.concat(lines, "\n")):toContain("start: load 3.00 on 12 cores")
@@ -141,28 +141,15 @@ return spec(function(it, expect, describe)
 		it("records running before invoking the check and returns a failed command's log", function()
 			local states: { string } = {}
 			local stopped: { boolean } = {}
-			local runner = Check.start({
-				owner = 12,
-				label = "check",
-				passLine = "passed",
-				ready = function()
-					return { source = "aa", tree = "bb", root = "/checkout" }
-				end,
-				busy = Double.returns(false),
-				spawn = function(work)
-					work()
-				end,
-				checkout = Double.returns("cc"),
-				write = function(record)
-					table.insert(states, record.state)
-				end,
-				run = function()
-					return 1, "failed", "failure.log"
-				end,
-				wait = Double.reject("unexpected wait"),
-				finish = Double.collect(stopped),
-				log = function() end,
-			})
+			local worker = idle("check")
+			worker.write = function(record)
+				table.insert(states, record.state)
+			end
+			worker.run = function()
+				return 1, "failed", "failure.log"
+			end
+			worker.finish = Double.collect(stopped)
+			local runner = Check.start(worker)
 			expect(states):toEqual({ "running", "done" })
 			expect(runner.failure()):toBe("failure.log")
 			runner.settle()

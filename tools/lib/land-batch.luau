@@ -1,5 +1,6 @@
 --!strict
 local Failure = require("./land-failure")
+local Ops = require("./ops-util")
 export type Entry = { name: string, reason: string? }
 export type Decision = { name: string, tip: string?, note: string?, failure: string? }
 export type Steps = {
@@ -59,12 +60,10 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	end
 	local function publishVerified(tip: string, applied: { string }): boolean
 		local reasons: { string } = {}
-		local seen: { [string]: boolean } = {}
 		for _, name in applied do
 			local reason = reasonOf[name]
-			if reason and not seen[reason] then
-				seen[reason] = true
-				table.insert(reasons, reason)
+			if reason then
+				Ops.addUnique(reasons, reason)
 			end
 		end
 		local ok, note = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
@@ -144,12 +143,8 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		return solve(solve(from, head), tail)
 	end
 	local names: { string } = {}
-	local queued: { [string]: boolean } = {}
 	for _, entry in entries do
-		if not queued[entry.name] then
-			queued[entry.name] = true
-			table.insert(names, entry.name)
-		end
+		Ops.addUnique(names, entry.name)
 	end
 	solve(base, names)
 	return { tip = published, landed = landed, failed = failed, held = held, tips = tips, notes = notes }

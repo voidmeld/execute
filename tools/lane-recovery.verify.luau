@@ -1,5 +1,4 @@
 --!strict
-local Double = require("./test-double")
 local Host = require("./test-host")
 local fs = require("@std/fs")
 local spec = require("./spec")
@@ -7,8 +6,7 @@ local Queue = require("./lib/lane-operations")
 local LandQueue = require("./lib/land-queue")
 local process = require("@std/process")
 local Fixtures = require("./test-fixtures")
-local lanePolicy = Fixtures.lanePolicy
-local realHost = Fixtures.realHost
+local Lanes = require("./test-lanes")
 local runGit = Host.git(process.run)
 return spec(function(it, expect, describe, inDirectory)
 	describe("configured lane operations", function()
@@ -16,65 +14,57 @@ return spec(function(it, expect, describe, inDirectory)
 			"refuses a claim while more landings wait than the limit and relanes a lane onto a fresh brief",
 			"lane-relane",
 			function(repo)
-				local root = repo .. "/ops"
-				local trees = repo .. "/trees"
 				local git = runGit
 				Host.trunk(git, repo)
+				local lane = Lanes.open(repo, 1, false, Lanes.host({ "true" }))
+				local policy, printed, root, trees = lane.policy, lane.printed, lane.root, lane.trees
 				local trunk = git(repo, "rev-parse", "HEAD")
 				git(repo, "worktree", "add", "-q", "-b", "work/12-job", trees .. "/12-job", "trunk")
 				git(trees .. "/12-job", "commit", "-q", "--allow-empty", "-m", "first step")
 				git(trees .. "/12-job", "commit", "-q", "--allow-empty", "-m", "second step")
 				local first = git(repo, "rev-parse", "work/12-job~1")
 				local second = git(repo, "rev-parse", "work/12-job")
-				for _, directory in { "queue", "doing", "landing" } do
-					fs.createDirectory(root .. "/" .. directory, { makeParents = true })
-				end
 				local brief = "editor: no\ncap: 10m\nverified: 1234567\nmodel: medium\n\nDo the job.\n"
-				fs.writeStringToFile(root .. "/landing/12-job.txt", brief)
-				fs.writeStringToFile(root .. "/doing/busy.txt", brief)
-				fs.writeStringToFile(root .. "/queue/next.txt", "editor: no\ncap: 10m\nmodel: medium\nWork.\n")
+				lane.put("landing/12-job.txt", brief)
+				lane.put("doing/busy.txt", brief)
+				lane.brief("next", { model = "medium" })
 				local land = root .. "/land-queue"
 				LandQueue.enqueue(land, "12-job", "publish the job")
 				LandQueue.enqueue(land, "other")
 				local busy = LandQueue.enqueue(land, "busy")
 				fs.move(land .. "/" .. busy, land .. "/" .. busy:gsub("%.txt$", ".running"))
-				local printed: { string } = {}
-				local deps = realHost({ "true" })
-				deps.print = Double.collect(printed)
-				deps.helpers = function(): { [string]: boolean }
+				lane.deps.helpers = function(): { [string]: boolean }
 					return {}
 				end
-				local policy = lanePolicy(1)
 				policy.owners = { roots = {}, orphanAge = 1800, markers = "doing", nativeClaims = true }
 				policy.maxWaitingLandings = 1
 				policy.relane = { landing = "landing", hold = "hold" }
-				local claimed, refusal = pcall(Queue.run, policy, "claim", repo, trees, deps, "next", nil)
-				expect(claimed):toBe(false)
-				expect(tostring(refusal)):toContain(
+				expect(lane.refused("claim", "next")):toContain(
 					"the landing queue holds 2 waiting entries, more than 1; let landing absorb them before claiming next"
 				)
-				expect(fs.exists(root .. "/queue/next.txt")):toBe(true)
-				local landing, problem = pcall(Queue.run, policy, "relane", repo, trees, deps, "busy", nil)
-				expect(landing):toBe(false)
-				expect(tostring(problem)):toContain("busy is landing now")
-				expect(fs.exists(root .. "/doing/busy.txt")):toBe(true)
-				expect(fs.exists(root .. "/queue/busyr.txt") or fs.exists(root .. "/queue/busy-r.txt")):toBe(false)
-				Queue.run(policy, "relane", repo, trees, deps, "12-job")
+				expect(lane.has("queue/next.txt")):toBe(true)
+				expect(lane.refused("relane", "busy")):toContain("busy is landing now")
+				expect(lane.has("doing/busy.txt")):toBe(true)
+				expect(lane.has("queue/busyr.txt") or lane.has("queue/busy-r.txt")):toBe(false)
+				lane.run("relane", "12-job")
 				expect(printed[#printed]):toBe(
 					"RELANED 12-job as 12r-job: 2 commits to carry, brief " .. root .. "/queue/12r-job.txt"
 				)
-				local fresh = fs.readFileToString(root .. "/queue/12r-job.txt")
+				local fresh = lane.read("queue/12r-job.txt")
 				expect(fresh:sub(1, #("editor: no\ncap: 10m\nverified: " .. trunk .. "\nmodel: medium\n\nRelane: "))):toBe(
 					"editor: no\ncap: 10m\nverified: " .. trunk .. "\nmodel: medium\n\nRelane: "
 				)
-				expect(fresh):toContain("  - " .. first .. " first step\n  - " .. second .. " second step\n")
-				expect(fresh):toContain("Rerun the original brief's checks and write your report.")
-				expect(fresh):toContain("The reviewer enqueues after review.")
-				expect(fresh):toContain('Keep the release reason in your report for the reviewer: "publish the job".')
+				Fixtures.expectContains(
+					fresh,
+					"  - " .. first .. " first step\n  - " .. second .. " second step\n",
+					"Rerun the original brief's checks and write your report.",
+					"The reviewer enqueues after review.",
+					'Keep the release reason in your report for the reviewer: "publish the job".'
+				)
 				expect(fresh).never:toContain("enqueue at once")
 				expect(fresh):toContain(root .. "/hold/12-job.txt")
 				expect(fresh).never:toContain("Do the job.")
-				expect(fs.readFileToString(root .. "/hold/12-job.txt")):toBe(
+				expect(lane.read("hold/12-job.txt")):toBe(
 					brief
 						.. "Relaned as 12r-job: worktree and branch deleted unmerged; carry commits "
 						.. first
@@ -82,13 +72,13 @@ return spec(function(it, expect, describe, inDirectory)
 						.. second
 						.. "\n"
 				)
-				expect(fs.exists(root .. "/landing/12-job.txt")):toBe(false)
+				expect(lane.has("landing/12-job.txt")):toBe(false)
 				expect(fs.exists(trees .. "/12-job")):toBe(false)
-				expect(assert(deps.revision)(repo, "refs/heads/work/12-job")):toBeNil()
+				expect(assert(lane.deps.revision)(repo, "refs/heads/work/12-job")):toBeNil()
 				expect(LandQueue.held(land)["12-job"]):toBeFalsy()
 				expect(LandQueue.held(land).other):toBeTruthy()
 				expect(LandQueue.waiting(land)):toBe(1)
-				Queue.run(policy, "claim", repo, trees, deps, "next")
+				lane.run("claim", "next")
 				expect(printed[#printed]):toBe("CLAIMED next")
 				expect(Queue.relaneName("12r-job")):toBe("12rr-job")
 				expect(Queue.relaneName("plain")):toBe("plain-r")
@@ -98,10 +88,10 @@ return spec(function(it, expect, describe, inDirectory)
 			"requeues an interrupted landing's lanes only while their worktrees are clean",
 			"lane-interrupted",
 			function(repo)
-				local root = repo .. "/ops"
-				local trees = repo .. "/trees"
 				local git = runGit
 				Host.trunk(git, repo)
+				local lane = Lanes.open(repo, 1, false, Lanes.host({ "true" }))
+				local root, trees = lane.root, lane.trees
 				local land = root .. "/land-queue"
 				for _, name in { "clean", "dirty", "rebasing" } do
 					local tree = trees .. "/" .. name
@@ -120,28 +110,20 @@ return spec(function(it, expect, describe, inDirectory)
 				git(trees .. "/clean", "rebase", "-q", "--onto", "trunk", "trunk~1")
 				fs.writeStringToFile(trees .. "/dirty/stray.txt", "left behind\n")
 				expect(process.run({ "git", "rebase", "-q", "trunk" }, { cwd = trees .. "/rebasing" }).ok):toBe(false)
-				local printed: { string } = {}
 				local landed: { string } = {}
-				local deps = realHost({ "true" })
-				deps.print = Double.collect(printed)
-				deps.land = function(_: string, entries: { LandQueue.Request }): string | number
+				lane.deps.land = function(_: string, entries: { LandQueue.Request }): string | number
 					for _, entry in entries do
 						table.insert(landed, entry.name)
 					end
 					return "LANDED clean abc123"
 				end
-				local policy = lanePolicy(1)
 				fs.createDirectory(root .. "/tick.lock", { makeParents = true })
-				local ticked, busy = pcall(Queue.run, policy, "tick", repo, trees, deps, nil, nil)
-				expect(ticked):toBe(false)
-				expect(tostring(busy)):toContain("so this tick only started queued landings")
+				expect(lane.refused("tick")):toContain("so this tick only started queued landings")
 				expect(landed):toEqual({ "clean" })
-				local log = table.concat(printed, "\n")
-				expect(log):toContain("REQUEUED clean: its landing process ended with the lane's worktree clean")
-				expect(log):toContain(
-					"FAIL dirty interrupted landing and its worktree has changes. Review before enqueuing again."
-				)
-				expect(log):toContain(
+				Fixtures.expectContains(
+					lane.output(),
+					"REQUEUED clean: its landing process ended with the lane's worktree clean",
+					"FAIL dirty interrupted landing and its worktree has changes. Review before enqueuing again.",
 					"FAIL rebasing interrupted landing and its worktree is mid-rebase or off its branch. Review before enqueuing again."
 				)
 				expect(LandQueue.failed(land).clean):toBe(false)

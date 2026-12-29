@@ -4,13 +4,19 @@ local process = require("@std/process")
 local Landing = require("./lib/landing")
 local Peers = require("./lib/lane-peers")
 local Host = {}
-type Git = (string, ...string) -> string
+export type Git = (string, ...string) -> string
 function Host.git(run: typeof(process.run), unsigned: boolean?): Git
 	return function(cwd: string, ...: string): string
 		if unsigned then
 			return Ops.gitRun(run, cwd, "-c", "commit.gpgSign=false", ...)
 		end
 		return Ops.gitRun(run, cwd, ...)
+	end
+end
+function Host.author(run: typeof(process.run)): Git
+	return function(cwd: string, ...: string): string
+		local name, email = "user.name=Fixture", "user.email=fixture@example.invalid"
+		return Ops.gitRun(run, cwd, "-c", "core.hooksPath=/dev/null", "-c", name, "-c", email, ...)
 	end
 end
 function Host.trunk(run: Git, repo: string)

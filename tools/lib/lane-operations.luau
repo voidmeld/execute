@@ -35,6 +35,7 @@ export type ResourceProcess = Rules.ResourceProcess
 export type Status = Rules.Status
 export type Observation = Rules.Observation
 export type Deps = Rules.Deps
+local TARGETED = table.freeze({ "admit", "read", "claim", "close", "prompt", "relane" })
 local USAGE =
 	"usage: lanes mode [solo|hands|delegated] | tick [--dry-run] | status | wait [--block [--timeout <s>]] | read LANE | admit BRIEF | claim LANE | prompt LANE | close PID | continue LANE NOTE | relane LANE"
 function Queue.action(argv: { string }): (string, string?, string?)
@@ -55,17 +56,7 @@ function Queue.action(argv: { string }): (string, string?, string?)
 	if #argv == 3 and argv[2] == "tick" and argv[3] == "--dry-run" then
 		return "preview", nil, nil
 	end
-	if
-		#argv == 3
-		and (
-			argv[2] == "admit"
-			or argv[2] == "read"
-			or argv[2] == "claim"
-			or argv[2] == "close"
-			or argv[2] == "prompt"
-			or argv[2] == "relane"
-		)
-	then
+	if #argv == 3 and table.find(TARGETED, argv[2]) then
 		return argv[2], argv[3], nil
 	end
 	assert(#argv == 2 and (argv[2] == "tick" or argv[2] == "status" or argv[2] == "wait"), USAGE)
@@ -112,6 +103,7 @@ function Queue.run(
 		"expected nonnegative lane intervals"
 	)
 	local root = repo .. "/" .. policy.stateDir
+	local lanes: Rules.Context = { policy = policy, repo = repo, trees = trees, root = root, deps = deps }
 	if action == "mode" and not target then
 		deps.print(Queue.dispatchMode(root, policy.defaultMode))
 		return
@@ -133,7 +125,7 @@ function Queue.run(
 		return
 	end
 	if action == "status" or action == "preview" then
-		Cycle.cycle(policy, repo, trees, root, action, deps)
+		Cycle.cycle(lanes, action)
 		return
 	end
 	if action == "read" then
@@ -141,15 +133,15 @@ function Queue.run(
 		return
 	end
 	if action == "prompt" then
-		deps.print(Briefs.helperPrompt(policy, repo, trees, root, assert(target, USAGE), deps))
+		deps.print(Briefs.helperPrompt(lanes, assert(target, USAGE)))
 		return
 	end
 	if action == "admit" then
-		local problem = Briefs.admit(policy, repo, assert(target, USAGE), deps)
+		local problem = Briefs.admit(lanes, assert(target, USAGE))
 		assert(not problem, problem)
 		return
 	elseif action == "close" then
-		local problem = Owners.close(policy, trees, root, LaneProcess.parsePid(assert(target, USAGE)), deps)
+		local problem = Owners.close(lanes, LaneProcess.parsePid(assert(target, USAGE)))
 		assert(not problem, problem)
 		return
 	end
@@ -221,22 +213,17 @@ function Queue.run(
 		)
 	end
 	local claimed: string? = nil
+	local nativeClaims = policy.owners and policy.owners.nativeClaims and policy.owners.markers
 	local ok, problem = pcall(function()
 		if action == "mode" then
 			assert(target == "solo" or target == "hands" or target == "delegated", USAGE)
-			assert(
-				target == "delegated" or (policy.owners and policy.owners.nativeClaims and policy.owners.markers),
-				"solo and hands require direct claims"
-			)
+			assert(target == "delegated" or nativeClaims, "solo and hands require direct claims")
 			Files.writeFile(root .. "/dispatch-mode", target .. "\n")
 			deps.print(target)
 			return
 		end
 		if action == "claim" then
-			assert(
-				policy.owners and policy.owners.nativeClaims and policy.owners.markers,
-				"native claims not configured"
-			)
+			assert(nativeClaims, "native claims not configured")
 			local name = assert(target, USAGE)
 			assert(name:match(Ops.LANE_NAME), "invalid lane name")
 			local limit = policy.maxWaitingLandings
@@ -249,38 +236,30 @@ function Queue.run(
 					name
 				)
 			)
-			local problem = Briefs.admit(policy, repo, root .. "/queue/" .. name .. ".txt", deps)
+			local problem = Briefs.admit(lanes, root .. "/queue/" .. name .. ".txt")
 			assert(not problem, problem)
-			Cycle.cycle(policy, repo, trees, root, action, deps, name)
+			Cycle.cycle(lanes, action, name)
 			claimed = name
 			return
 		end
 		if action == "continue" then
-			Continuation.requestContinuation(
-				policy,
-				repo,
-				trees,
-				root,
-				assert(target, USAGE),
-				assert(note, USAGE),
-				deps
-			)
+			Continuation.requestContinuation(lanes, assert(target, USAGE), assert(note, USAGE))
 			deps.print("QUEUED continuation for " .. assert(target))
 			return
 		end
 		if action == "relane" then
-			deps.print(Continuation.relane(policy, repo, trees, root, assert(target, USAGE), deps))
+			deps.print(Continuation.relane(lanes, assert(target, USAGE)))
 			return
 		end
 		local ticked, failure = pcall(function()
 			drainLandings(if policy.restack
 				then function(lane: string, reason: string?)
-					Continuation.restackAfterConflict(policy, repo, trees, root, lane, deps, reason)
+					Continuation.restackAfterConflict(lanes, lane, reason)
 				end
 				else nil)
-			Cycle.cycle(policy, repo, trees, root, action, deps)
+			Cycle.cycle(lanes, action)
 		end)
-		local yielded, refusal = pcall(Owners.yieldToLanding, policy, root, deps)
+		local yielded, refusal = pcall(Owners.yieldToLanding, lanes)
 		assert(yielded or ticked, tostring(failure) .. "\n" .. tostring(refusal))
 		if not ticked or not yielded then
 			error(if ticked then tostring(refusal) else tostring(failure), 0)

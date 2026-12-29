@@ -12,11 +12,6 @@ export type Born = Base.Born
 export type Clean = Base.Clean
 type Entry = Base.Entry
 type Identity = Base.Identity
-local rebaseConflict = Base.rebaseConflict
-local clearLeaderFiles = Base.clearLeaderFiles
-local clear = Base.clear
-local queued = Base.queued
-local batchOwner = Base.batchOwner
 local LandQueue = {
 	failed = Base.api.failed,
 	conflicted = Base.api.conflicted,
@@ -31,10 +26,13 @@ local LandQueue = {
 	hold = Base.api.hold,
 	front = Base.api.front,
 }
+local function request(entry: Entry, reason: string?): Request
+	return { name = entry.lane, reason = if reason == "" then nil else reason }
+end
 local function snapshot(dir: string): { Entry }
 	return Lock.with(dir .. "/enqueue.lock", "tick", function()
 		local entries: { Entry } = {}
-		for _, item in queued(dir) do
+		for _, item in Base.queued(dir) do
 			local path = dir .. "/" .. item.id
 			table.insert(entries, {
 				id = item.id,
@@ -75,7 +73,7 @@ local function drain(
 	now: (() -> number)?
 )
 	local entries = snapshot(dir)
-	local owner, alive = batchOwner(dir, entries, identity)
+	local owner, alive = Base.batchOwner(dir, entries, identity)
 	if #entries == 0 and not owner then
 		return
 	end
@@ -110,11 +108,23 @@ local function drain(
 	local function conflictedBefore(entry: Entry): boolean
 		for line in history:gmatch("[^\n]+") do
 			local id, name = line:match("^([^\t]+)\tFAIL ([^ ]+) ")
-			if id ~= entry.id and name == entry.lane and rebaseConflict(line) then
+			if id ~= entry.id and name == entry.lane and Base.rebaseConflict(line) then
 				return true
 			end
 		end
 		return false
+	end
+	local function addConflict(conflicted: { Request }, entry: Entry, result: string)
+		if Base.rebaseConflict(result) and not conflictedBefore(entry) then
+			table.insert(conflicted, request(entry, Files.readFile(dir .. "/" .. entry.id .. ".running")))
+		end
+	end
+	local function restackAll(conflicted: { Request })
+		if restack then
+			for _, entry in conflicted do
+				restack(entry.name, entry.reason)
+			end
+		end
 	end
 	local function finish(batch: { Entry }, found: { [string]: string }, problems: { [string]: string }?)
 		local conflicted: { Request } = {}
@@ -133,17 +143,12 @@ local function drain(
 				)
 			end
 			local result = recorded[entry.id]
-			if found[entry.lane] and result and rebaseConflict(result) and not conflictedBefore(entry) then
-				local reason = Files.readFile(path .. ".running")
-				table.insert(conflicted, { name = entry.lane, reason = if reason == "" then nil else reason })
+			if found[entry.lane] and result then
+				addConflict(conflicted, entry, result)
 			end
-			clear(path)
+			Base.clear(path)
 		end
-		if restack then
-			for _, entry in conflicted do
-				restack(entry.name, entry.reason)
-			end
-		end
+		restackAll(conflicted)
 	end
 	local running: { Entry } = {}
 	local pending: { Entry } = {}
@@ -170,23 +175,13 @@ local function drain(
 						if not recorded[entry.id] then
 							record(entry, result)
 						end
-						if rebaseConflict(result) and not conflictedBefore(entry) then
-							local reason = Files.readFile(path .. ".running")
-							table.insert(
-								conflicted,
-								{ name = entry.lane, reason = if reason == "" then nil else reason }
-							)
-						end
-						clear(path, path == leader)
+						addConflict(conflicted, entry, result)
+						Base.clear(path, path == leader)
 					end
 				end
 				return true
 			end)
-			if restack then
-				for _, entry in conflicted do
-					restack(entry.name, entry.reason)
-				end
-			end
+			restackAll(conflicted)
 			return
 		end
 		local found = outcomes(Files.readFile(leader .. ".log") or "")
@@ -209,10 +204,10 @@ local function drain(
 			table.insert(if settled then requeued else interrupted, entry)
 		end
 		finish(interrupted, found, problems)
-		clearLeaderFiles(leader)
+		Base.clearLeaderFiles(leader)
 		for _, entry in requeued do
 			local path = dir .. "/" .. entry.id
-			clearLeaderFiles(path)
+			Base.clearLeaderFiles(path)
 			Files.writeFile(path .. ".requeued", "")
 			fs.move(path .. ".running", path .. ".txt")
 			log(
@@ -226,7 +221,7 @@ local function drain(
 		table.move(pending, 1, #pending, #requeued + 1, requeued)
 		pending = requeued
 	elseif owner then
-		clearLeaderFiles(owner)
+		Base.clearLeaderFiles(owner)
 	end
 	local created: { [string]: number } = {}
 	local function age(entry: Entry): number
@@ -284,11 +279,11 @@ local function drain(
 				continue
 			end
 			if recorded[entry.id] then
-				clear(path)
+				Base.clear(path)
 			elseif (alone == nil or alone == entry) and #batch < limit then
 				fs.move(path .. ".txt", path .. ".running")
 				table.insert(batch, entry)
-				table.insert(selected, { name = entry.lane, reason = if reason == "" then nil else reason })
+				table.insert(selected, request(entry, reason))
 			end
 		end
 		return selected

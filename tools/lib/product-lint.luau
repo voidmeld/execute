@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local json = require("@std/json")
 local parser = require("@std/syntax/parser")
 local syntax = require("@std/syntax")
@@ -20,7 +21,8 @@ export type Disk = {
 	read exists: (string) -> boolean,
 	read listDirectory: (string) -> { read [number]: Entry },
 }
-local function aliases(source: string): Map
+local ProductLint = {}
+function ProductLint.aliases(source: string): Map
 	local result: Map = {}
 	local walk = visitor.create()
 	walk.visitExprTable = function(node: syntax.CstExprTable): boolean
@@ -42,22 +44,26 @@ local function aliases(source: string): Map
 	visitor.visitBlock(parser.parse(source).root, walk)
 	return result
 end
-local function imports(root: syntax.CstStatBlock, used: Names)
+local function visitRequires(root: syntax.CstStatBlock, visit: (target: string) -> ())
 	local walk = visitor.create()
 	walk.visitExprCall = function(node: syntax.CstExprCall): boolean
 		local arg = node.arguments[1]
 		if node.func.tag == "global" and node.func.name.text == "require" and arg and arg.tag == "string" then
-			local target = arg.value.text
-			local name = target:match("^@([%w_.%-]+)") or target:match("^%.%.[%./]*packages/([%w_.%-]+)")
-			if name then
-				used[name] = true
-			end
+			visit(arg.value.text)
 		end
 		return true
 	end
 	visitor.visitBlock(root, walk)
 end
-local function installedRules(mount: string, disk: Disk): { string }
+function ProductLint.imports(root: syntax.CstStatBlock, used: Names)
+	visitRequires(root, function(target)
+		local name = target:match("^@([%w_.%-]+)") or target:match("^%.%.[%./]*packages/([%w_.%-]+)")
+		if name then
+			used[name] = true
+		end
+	end)
+end
+function ProductLint.installedRules(mount: string, disk: Disk): { string }
 	local paths = {}
 	for _, prefix in { "/src/checks/lint-rules/", "/checks/lint-rules/" } do
 		local folder = mount .. prefix
@@ -72,14 +78,14 @@ local function installedRules(mount: string, disk: Disk): { string }
 	table.sort(paths)
 	return paths
 end
-local function installedMount(configured: Map, name: string, revision: string): (string?, string?)
+function ProductLint.installedMount(configured: Map, name: string, revision: string): (string?, string?)
 	local mount = (configured[name] or ""):gsub("^%./", ""):gsub("/$", "")
 	if mount == "packages/" .. name or mount == ".lpm/" .. name .. "@" .. revision then
 		return mount, nil
 	end
 	return nil, ".config.luau: bind @" .. name .. " to the installed " .. revision .. " package"
 end
-local function audit(
+function ProductLint.audit(
 	pins: Map,
 	configured: Map,
 	used: Names,
@@ -92,7 +98,7 @@ local function audit(
 		registeredSet[path] = true
 	end
 	for name, revision in pins do
-		local mount, problem = installedMount(configured, name, revision)
+		local mount, problem = ProductLint.installedMount(configured, name, revision)
 		if not mount then
 			table.insert(failures, assert(problem))
 		else
@@ -109,7 +115,7 @@ local function audit(
 	table.sort(failures)
 	return failures
 end
-local function compare(current: Counts, limits: Counts): ({ string }, { string })
+function ProductLint.compare(current: Counts, limits: Counts): ({ string }, { string })
 	local increases, reductions = {}, {}
 	for key, count in current do
 		if count > (limits[key] or 0) then
@@ -155,7 +161,7 @@ local function collectRojoPaths(node: unknown, out: { string })
 		end
 	end
 end
-local function rojoRuntimePaths(projectSource: string): { string }
+function ProductLint.rojoRuntimePaths(projectSource: string): { string }
 	local ok, decoded = pcall(json.deserialize, projectSource)
 	if not ok or type(decoded) ~= "table" then
 		return {}
@@ -192,7 +198,7 @@ local function runtimeMatcher(roots: { string }): (string) -> boolean
 		return false
 	end
 end
-local function runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
+function ProductLint.runtimeFiles(files: { string }, roots: { string }): ({ string }, { string })
 	local matches = runtimeMatcher(roots)
 	local runtime: { string }, other: { string } = {}, {}
 	for _, rawPath in files do
@@ -200,7 +206,7 @@ local function runtimeFiles(files: { string }, roots: { string }): ({ string }, 
 	end
 	return runtime, other
 end
-local function runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
+function ProductLint.runtimeAliasAudit(files: { string }, read: (string) -> string, roots: { string }): { string }
 	local failures: { string } = {}
 	local matches = runtimeMatcher(roots)
 	for _, rawPath in files do
@@ -213,37 +219,29 @@ local function runtimeAliasAudit(files: { string }, read: (string) -> string, ro
 			continue
 		end
 		local seen: { [string]: boolean } = {}
-		local walk = visitor.create()
-		walk.visitExprCall = function(node: syntax.CstExprCall): boolean
-			local arg = node.arguments[1]
-			if node.func.tag == "global" and node.func.name.text == "require" and arg and arg.tag == "string" then
-				local alias = arg.value.text:match("^@([%w_.%-]+)")
-				if alias ~= nil and not ROBLOX_ALIASES[alias] and not seen[alias] then
-					seen[alias] = true
-					table.insert(
-						failures,
-						file
-							.. ": Lute-only require '@"
-							.. alias
-							.. "' fails in Roblox runtime; use relative or Instance paths"
-					)
-				end
+		visitRequires(parser.parse(source).root, function(target)
+			local alias = target:match("^@([%w_.%-]+)")
+			if alias ~= nil and not ROBLOX_ALIASES[alias] and not seen[alias] then
+				seen[alias] = true
+				table.insert(
+					failures,
+					file
+						.. ": Lute-only require '@"
+						.. alias
+						.. "' fails in Roblox runtime; use relative or Instance paths"
+				)
 			end
-			return true
-		end
-		visitor.visitBlock(parser.parse(source).root, walk)
+		end)
 	end
 	table.sort(failures)
 	return failures
 end
-local function duplicates(lock: string): { string }
+function ProductLint.duplicates(lock: string): { string }
 	local revisions: { [string]: { string } } = {}
 	for key in lock:gmatch('%["([^"@]+@[^"]+)"%]%s*=') do
 		local name, rev = assert(key:match("^[^@]+")), assert(key:match("@(.+)$"))
 		local known = revisions[name] or {}
-		if not table.find(known, rev) then
-			table.insert(known, rev)
-		end
+		Ops.addUnique(known, rev)
 		revisions[name] = known
 	end
 	local failures: { string } = {}
@@ -263,7 +261,7 @@ local function duplicates(lock: string): { string }
 	table.sort(failures)
 	return failures
 end
-local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
+function ProductLint.definitions(lock: DefinitionsLock, host: DefinitionsHost): (string?, string?)
 	if host.exists(lock.path) and host.sha256(host.read(lock.path)) == lock.sha256 then
 		return lock.path, nil
 	end
@@ -289,16 +287,4 @@ local function definitions(lock: DefinitionsLock, host: DefinitionsHost): (strin
 	end
 	return lock.path, nil
 end
-return table.freeze({
-	aliases = aliases,
-	imports = imports,
-	audit = audit,
-	compare = compare,
-	installedMount = installedMount,
-	installedRules = installedRules,
-	definitions = definitions,
-	duplicates = duplicates,
-	rojoRuntimePaths = rojoRuntimePaths,
-	runtimeFiles = runtimeFiles,
-	runtimeAliasAudit = runtimeAliasAudit,
-})
+return table.freeze(ProductLint)

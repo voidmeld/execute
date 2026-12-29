@@ -1,8 +1,16 @@
 --!strict
 local fs = require("@std/fs")
 local Skills = require("./lib/package-skills")
+local Fixtures = require("./test-fixtures")
 local spec = require("./spec")
 local process = require("@std/process")
+local tool = tostring(process.cwd()) .. "/tools/package-skills.luau"
+local function generate(repo: string, ...: string): process.ProcessResult
+	return process.run(
+		{ tostring(process.execPath()), "run", tool, ... },
+		{ cwd = repo, env = { LOOM_HOME = repo .. "/loom" } }
+	)
+end
 return spec(function(_, expect, describe, inDirectory)
 	describe("package skills", function()
 		inDirectory(
@@ -10,13 +18,11 @@ return spec(function(_, expect, describe, inDirectory)
 			"skill-catalog",
 			function(repo)
 				local function guide(pin: string, path: string)
-					local dir = repo .. "/loom/store/" .. pin .. "/" .. path
-					fs.createDirectory(dir, { makeParents = true })
-					fs.writeStringToFile(
-						dir .. "/SKILL.md",
-						"---\nname: "
-							.. assert(path:match("[^/]+$"))
-							.. "\ndescription: Use when testing skills.\n---\n"
+					Fixtures.writer(repo)(
+						("loom/store/%s/%s/SKILL.md"):format(pin, path),
+						("---\nname: %s\ndescription: Use when testing skills.\n---\n"):format(
+							assert(path:match("[^/]+$"))
+						)
 					)
 				end
 				guide("facet-pin", "skills/use-facet")
@@ -50,11 +56,7 @@ return spec(function(_, expect, describe, inDirectory)
 					verify = "verify-direct/.agents/skills/verify",
 				}
 				fs.writeStringToFile(repo .. "/pkg.lock.luau", lock)
-				local tool = tostring(process.cwd()) .. "/tools/package-skills.luau"
-				local result = process.run(
-					{ tostring(process.execPath()), "run", tool },
-					{ cwd = repo, env = { LOOM_HOME = repo .. "/loom" } }
-				)
+				local result = generate(repo)
 				assert(result.ok, result.stderr)
 				for _, root in { ".agents/skills", ".claude/skills" } do
 					local catalog = repo .. "/" .. root
@@ -74,38 +76,30 @@ return spec(function(_, expect, describe, inDirectory)
 			"follows root and nested mounts across upgrades and removes only owned pointers",
 			"skills",
 			function(repo)
-				local tool = tostring(process.cwd()) .. "/tools/package-skills.luau"
-				local function run(check: boolean?)
-					local args = { tostring(process.execPath()), "run", tool }
-					if check then
-						table.insert(args, "--check")
-					end
-					return process.run(args, { cwd = repo, env = { LOOM_HOME = repo .. "/loom" } })
+				local write = Fixtures.writer(repo)
+				local function run(...: string)
+					return generate(repo, ...)
 				end
 				local function pin(version: string)
-					fs.writeStringToFile(
-						repo .. "/pkg.lock.luau",
+					write(
+						"pkg.lock.luau",
 						('return { packages = { lib = {name = "drawing", installPath = "@pkg/%s/src"}, nested = {name = "nested", installPath = "@pkg/other/."} } }'):format(
 							version
 						)
 					)
 				end
 				for _, path in { "old/skills/design", "new/skills/design", "other/skills/read" } do
-					local dir = repo .. "/loom/store/" .. path
-					fs.createDirectory(dir, { makeParents = true })
-					fs.writeStringToFile(
-						dir .. "/SKILL.md",
+					write(
+						"loom/store/" .. path .. "/SKILL.md",
 						"---\nname: design\ndescription: Design a screen.\n---\nBody\n"
 					)
 				end
 				pin("old")
-				local handmade = repo .. "/.claude/skills/drawing-design"
-				fs.createDirectory(handmade, { makeParents = true })
-				fs.writeStringToFile(handmade .. "/SKILL.md", "local design")
+				local handmade = write(".claude/skills/drawing-design/SKILL.md", "local design")
 				expect(run().ok):toBe(false)
 				expect(fs.exists(repo .. "/.agents/skills/drawing-design")):toBe(false)
-				expect(fs.readFileToString(handmade .. "/SKILL.md")):toBe("local design")
-				fs.remove(handmade .. "/SKILL.md")
+				expect(fs.readFileToString(handmade)):toBe("local design")
+				fs.remove(handmade)
 				local installed = run()
 				assert(installed.ok, installed.stderr)
 				local roots = { ".agents/skills", ".claude/skills" }
@@ -116,23 +110,22 @@ return spec(function(_, expect, describe, inDirectory)
 					expect(fs.exists(repo .. "/" .. root .. "/nested-read/SKILL.md")):toBe(true)
 				end
 				pin("new")
-				expect(run(true).ok):toBe(false)
+				expect(run("--check").ok):toBe(false)
 				expect(run().ok):toBe(true)
-				expect(run(true).ok):toBe(true)
+				expect(run("--check").ok):toBe(true)
 				local folder = repo .. "/.claude/skills/drawing-design"
 				expect(fs.readFileToString(folder .. "/SKILL.md")):toContain("store/new/skills/design/SKILL.md")
 				fs.writeStringToFile(folder .. "/notes.md", "local notes")
 				fs.remove(repo .. "/loom/store/new/skills/design/SKILL.md")
-				fs.createDirectory(repo .. "/.agents/skills/local")
-				fs.writeStringToFile(repo .. "/.agents/skills/local/SKILL.md", "hand-authored")
+				local authored = write(".agents/skills/local/SKILL.md", "hand-authored")
 				expect(run().ok):toBe(true)
 				expect(fs.exists(folder .. "/SKILL.md")):toBe(false)
 				expect(fs.exists(folder .. "/notes.md")):toBe(true)
 				expect(fs.exists(repo .. "/.agents/skills/drawing-design")):toBe(false)
-				fs.writeStringToFile(repo .. "/pkg.lock.luau", "return {packages={}}")
+				write("pkg.lock.luau", "return {packages={}}")
 				expect(run().ok):toBe(true)
 				expect(fs.exists(repo .. "/.agents/skills/nested-read")):toBe(false)
-				expect(fs.readFileToString(repo .. "/.agents/skills/local/SKILL.md")):toBe("hand-authored")
+				expect(fs.readFileToString(authored)):toBe("hand-authored")
 			end
 		)
 	end)

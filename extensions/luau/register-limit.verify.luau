@@ -1,25 +1,14 @@
 --!strict
 local Double = require("../../tools/test-double")
+local Extensions = require("../../tools/test-extensions")
 local RegisterLimit = require("./register-limit")
-local SourceScan = require("./source-scan")
 local spec = require("../../tools/spec")
-local TREE: { [string]: { string } } = {
+local host = Extensions.treeHost({
 	src = { "parser" },
 	["src/parser"] = { "Core.luau", "Core.lute.verify.luau", "Legacy.lua", "notes.md", "deep" },
 	["src/parser/deep"] = { "Inner.luau" },
 	shared = { "Rules.luau" },
-}
-local host: SourceScan.Host = {
-	exists = function(path: string): boolean
-		return TREE[path] ~= nil or string.match(path, "%.%a+$") ~= nil
-	end,
-	kind = function(path: string): string
-		return if TREE[path] ~= nil then "dir" else "file"
-	end,
-	children = function(path: string): { string }
-		return TREE[path] or {}
-	end,
-}
+})
 local function config(compile: (source: string) -> ()): RegisterLimit.Config
 	return {
 		label = "register-limit",

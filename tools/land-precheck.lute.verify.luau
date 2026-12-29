@@ -1,6 +1,7 @@
 --!strict
 local Double = require("./test-double")
 local Host = require("./test-host")
+local Landings = require("./test-landing")
 local spec = require("./spec")
 local Runner = require("./lib/check-runner")
 local Check = require("./lib/checkout-check")
@@ -12,19 +13,18 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
 local git = Host.git(process.run, true)
+local function reviewedLane(home: string): (string, string)
+	local tree = home .. "/lane"
+	local _, repo = Landings.emptyTrunk(git, home)
+	Landings.lane(git, repo, tree, "lane", "story")
+	return repo, tree
+end
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"rejects at enqueue, repeats the batch screen and shares helper, landing and release passes by tree",
 		"enqueue-screen",
 		function(home)
-			local repo, tree = home .. "/repo", home .. "/lane"
-			Host.clone(git, home, home .. "/origin", repo)
-			git(repo, "commit", "--allow-empty", "-qm", "base")
-			git(repo, "push", "-q", "origin", "HEAD:main")
-			git(repo, "worktree", "add", "-qb", "work/lane", tree)
-			fs.writeStringToFile(tree .. "/story", "edit")
-			git(tree, "add", ".")
-			git(tree, "commit", "-qm", "story")
+			local repo, tree = reviewedLane(home)
 			local reviewed = git(tree, "rev-parse", "HEAD")
 			local calls: { string } = {}
 			local invalid, evidence = true, false
@@ -36,36 +36,21 @@ return spec(function(_, expect, _, inDirectory)
 				assert(evidence, "missing evidence")
 				return "Verdict: ready\nCommits: a1\nChecks: spec 0\nFrames: none\nUnproven: none\nNext: land\n"
 			end
-			policy.progress = function(line: string)
-				table.insert(log, line)
-			end
-			policy.peers = Host.quiet
-			policy.commands = function(): Peers.Commands
-				return {
-					load = function()
-						return { average = 15, cores = 12 }
-					end,
-					run = function(argv, cwd): Peers.Result
-						if argv[2] == "landing,slow" then
-							table.insert(calls, argv[2])
-							Runner.plan(cache, cwd, { "landing" }).passed({ "landing" })
-							return { exitcode = 1, stdout = "Shard slow failed: timed out", stderr = "" }
-						end
-						if argv[1] == "design" or argv[1] == "analysis" or argv[1] == "group" then
-							table.insert(calls, argv[2] or argv[1])
-							local bad = argv[1] == "design" and invalid
-							return {
-								exitcode = if bad then 1 else 0,
-								stdout = if bad then "round trip failed" else "",
-								stderr = "",
-							}
-						end
-						return process.run(argv, { cwd = cwd })
-					end,
-					releaseRunning = Double.returns(false),
-					waitForPoll = function() end,
-				}
-			end
+			policy.progress = Double.collect(log)
+			local commands = Landings.connect(policy, function(argv, cwd): Peers.Result
+				if argv[2] == "landing,slow" then
+					table.insert(calls, argv[2])
+					Runner.plan(cache, cwd, { "landing" }).passed({ "landing" })
+					return Landings.result(1, "Shard slow failed: timed out")
+				end
+				if argv[1] == "design" or argv[1] == "analysis" or argv[1] == "group" then
+					table.insert(calls, argv[2] or argv[1])
+					local bad = argv[1] == "design" and invalid
+					return if bad then Landings.result(1, "round trip failed") else Landings.result(0)
+				end
+				return Landings.execute(argv, cwd)
+			end)
+			commands.load = Double.returns({ average = 15, cores = 12 })
 			local precheckConfig: index<Landing.Policy, "precheck"> = {
 				pool = { directory = home .. "/slots", limit = 1 },
 				commands = function(_, _, paths, base)
@@ -106,10 +91,8 @@ return spec(function(_, expect, _, inDirectory)
 			expect((enqueue())):toBe(true)
 			expect(Queue.waiting(home .. "/queue")):toBe(1)
 			expect(calls):toEqual({ "review", "review", "design", "review", "design", "story" })
-			local function pass(): Runner.Result
-				return { exitcode = 0, stdout = "", stderr = "" }
-			end
-			local options: Runner.Options = { label = "helper", log = function() end, run = pass }
+			local options: Runner.Options =
+				{ label = "helper", log = function() end, run = Double.returns(Landings.result(0)) }
 			local _, hit = Runner.check(options, cache, tree, "helper")
 			expect(hit):toBe(false)
 			local hash = git(tree, "rev-parse", "HEAD^{tree}")
@@ -180,10 +163,7 @@ return spec(function(_, expect, _, inDirectory)
 		local original: { [string]: string } = {}
 		for _, name in names do
 			local tree = home .. "/" .. name
-			git(repo, "worktree", "add", "-qb", "work/" .. name, tree)
-			fs.writeStringToFile(tree .. "/" .. name, name)
-			git(tree, "add", ".")
-			git(tree, "commit", "-qm", name)
+			Landings.lane(git, repo, tree, name, name)
 			original[name] = git(tree, "rev-parse", "HEAD")
 		end
 		fs.writeStringToFile(repo .. "/trunk", "new")
@@ -196,62 +176,52 @@ return spec(function(_, expect, _, inDirectory)
 		local groups: { string } = {}
 		local decisions: { string } = {}
 		local active, peak = 0, 0
-		local host: Peers.Commands = {
-			load = function()
-				return { average = if busy then 20 else 3, cores = 12 }
-			end,
-			run = function(argv, cwd)
-				if argv[1] == "design-check" then
-					local name = argv[2]
-					active += 1
-					peak = math.max(peak, active)
-					local deadline = os.clock() + 10
-					while peak < 2 and os.clock() < deadline do
-						task.wait(0.02)
-					end
-					active -= 1
-					checked[name] = (checked[name] or 0) + 1
-					if busy and (name == "b" or name == "c") then
-						if checked[name] == 1 then
-							return {
-								exitcode = 1,
-								timedOut = name == "b",
-								stdout = if name == "c"
-									then "story.luau(4,2): TypeError: Code is too complex to typecheck"
-									else "",
-								stderr = "",
-							}
-						end
-						assert(active == 0)
-						for i = 1, pool.limit do
-							local files = fs.listDirectory(pool.directory .. "/slot-" .. i)
-							assert(#files == 1 and files[1].name:find(".retry-", 1, true))
-						end
-					end
-					local bad = allFail or name == "a"
-					return {
-						exitcode = if bad then 1 else 0,
-						stdout = if bad then "invalid design " .. name else "",
-						stderr = "",
-					}
-				end
-				if argv[1] == "groups" then
-					table.insert(groups, argv[2])
-					assert(decisions[1] and decisions[1]:find("^FAIL a:") and active == 0)
-					assert(fs.exists(cwd .. "/b") and fs.exists(cwd .. "/c") and fs.exists(cwd .. "/d"))
-					assert(not fs.exists(cwd .. "/a"))
-					return { exitcode = 0, stdout = "", stderr = "" }
-				end
-				if argv[1] == "focused-spec" then
-					assert(not allFail and argv[2] ~= "a", "ran a command after a failing check")
-					return { exitcode = 0, stdout = "", stderr = "" }
-				end
-				return process.run(argv, { cwd = cwd })
-			end,
-			releaseRunning = Double.returns(false),
-			waitForPoll = function() end,
-		}
 		local policy = Host.landing(home, "lock", repo, home)
+		local commands = Landings.connect(policy, function(argv, cwd): Peers.Result
+			if argv[1] == "design-check" then
+				local name = argv[2]
+				active += 1
+				peak = math.max(peak, active)
+				local deadline = os.clock() + 10
+				while peak < 2 and os.clock() < deadline do
+					task.wait(0.02)
+				end
+				active -= 1
+				checked[name] = (checked[name] or 0) + 1
+				if busy and (name == "b" or name == "c") then
+					if checked[name] == 1 then
+						return {
+							exitcode = 1,
+							timedOut = name == "b",
+							stdout = if name == "c"
+								then "story.luau(4,2): TypeError: Code is too complex to typecheck"
+								else "",
+							stderr = "",
+						}
+					end
+					assert(active == 0)
+					for i = 1, pool.limit do
+						local files = fs.listDirectory(pool.directory .. "/slot-" .. i)
+						assert(#files == 1 and files[1].name:find(".retry-", 1, true))
+					end
+				end
+				local bad = allFail or name == "a"
+				return if bad then Landings.result(1, "invalid design " .. name) else Landings.result(0)
+			end
+			if argv[1] == "groups" then
+				table.insert(groups, argv[2])
+				assert(decisions[1] and decisions[1]:find("^FAIL a:") and active == 0)
+				assert(fs.exists(cwd .. "/b") and fs.exists(cwd .. "/c") and fs.exists(cwd .. "/d"))
+				assert(not fs.exists(cwd .. "/a"))
+				return Landings.result(0)
+			end
+			if argv[1] == "focused-spec" then
+				assert(not allFail and argv[2] ~= "a", "ran a command after a failing check")
+				return Landings.result(0)
+			end
+			return Landings.execute(argv, cwd)
+		end)
+		commands.load = Double.returns({ average = if busy then 20 else 3, cores = 12 })
 		local precheckConfig: index<Landing.Policy, "precheck"> = {
 			pool = pool,
 			commands = function(config, name, paths, fetched)
@@ -261,10 +231,6 @@ return spec(function(_, expect, _, inDirectory)
 			end,
 		}
 		policy.precheck = precheckConfig
-		policy.commands = function()
-			return host
-		end
-		policy.peers = Host.quiet
 		local groupsConfig: index<Landing.Policy, "groups"> = {
 			rules = {},
 			named = function(_, name)
@@ -329,16 +295,8 @@ return spec(function(_, expect, _, inDirectory)
 		"passes the trunk base to precheck.identity so base-relative checks reuse passes across runs",
 		"precheck-identity-base",
 		function(home)
-			local repo, origin = home .. "/repo", home .. "/origin.git"
-			Host.clone(git, home, origin, repo)
-			git(repo, "commit", "--allow-empty", "-qm", "base")
-			git(repo, "push", "-q", "origin", "HEAD:main")
+			local repo, tree = reviewedLane(home)
 			local firstBase = git(repo, "rev-parse", "HEAD")
-			local tree = home .. "/lane"
-			git(repo, "worktree", "add", "-qb", "work/lane", tree)
-			fs.writeStringToFile(tree .. "/item", "v1")
-			git(tree, "add", ".")
-			git(tree, "commit", "-qm", "change")
 			local cache = Runner.host(home .. "/passes", "fixture-runtime", process.run, false)
 			local seenBases: { string } = {}
 			local runs = 0
@@ -356,20 +314,13 @@ return spec(function(_, expect, _, inDirectory)
 				end,
 			}
 			policy.precheck = precheckConfig
-			policy.commands = function(): Peers.Commands
-				return {
-					run = function(argv: { string }, cwd: string)
-						if argv[1] == "base-check" then
-							runs += 1
-							return { exitcode = 0, stdout = "", stderr = "" }
-						end
-						return process.run(argv, { cwd = cwd })
-					end,
-					releaseRunning = Double.returns(false),
-					waitForPoll = function() end,
-				}
-			end
-			policy.peers = Host.quiet
+			Landings.connect(policy, function(argv, cwd)
+				if argv[1] == "base-check" then
+					runs += 1
+					return Landings.result(0)
+				end
+				return Landings.execute(argv, cwd)
+			end)
 			local ok1 = Landing.command(policy, home, { "land", "enqueue", "lane" })
 			local ok2 = Landing.command(policy, home, { "land", "enqueue", "lane" })
 			expect(ok1):toBe(true)
@@ -382,14 +333,7 @@ return spec(function(_, expect, _, inDirectory)
 		"runs consecutive parallel precheck commands concurrently across serial barriers",
 		"precheck-parallel",
 		function(home)
-			local repo, tree = home .. "/repo", home .. "/lane"
-			Host.clone(git, home, home .. "/origin", repo)
-			git(repo, "commit", "--allow-empty", "-qm", "base")
-			git(repo, "push", "-q", "origin", "HEAD:main")
-			git(repo, "worktree", "add", "-qb", "work/lane", tree)
-			fs.writeStringToFile(tree .. "/story", "edit")
-			git(tree, "add", ".")
-			git(tree, "commit", "-qm", "story")
+			local repo, tree = reviewedLane(home)
 			local events: { string } = {}
 			local active, maxActive = 0, 0
 			local policy = Host.landing(home, "lock", repo, home, tree)
@@ -403,25 +347,18 @@ return spec(function(_, expect, _, inDirectory)
 				end,
 			}
 			policy.precheck = precheckConfig
-			policy.commands = function(): Peers.Commands
-				return {
-					run = function(argv: { string }, cwd: string)
-						if argv[1]:sub(1, 8) == "barrier-" or argv[1]:sub(1, 5) == "read-" then
-							table.insert(events, "start:" .. argv[1])
-							active += 1
-							maxActive = math.max(maxActive, active)
-							task.wait(0.05)
-							active -= 1
-							table.insert(events, "end:" .. argv[1])
-							return { exitcode = 0, stdout = "", stderr = "" }
-						end
-						return process.run(argv, { cwd = cwd })
-					end,
-					releaseRunning = Double.returns(false),
-					waitForPoll = function() end,
-				}
-			end
-			policy.peers = Host.quiet
+			Landings.connect(policy, function(argv, cwd)
+				if argv[1]:sub(1, 8) == "barrier-" or argv[1]:sub(1, 5) == "read-" then
+					table.insert(events, "start:" .. argv[1])
+					active += 1
+					maxActive = math.max(maxActive, active)
+					task.wait(0.05)
+					active -= 1
+					table.insert(events, "end:" .. argv[1])
+					return Landings.result(0)
+				end
+				return Landings.execute(argv, cwd)
+			end)
 			local ok, message = Landing.command(policy, home, { "land", "enqueue", "lane" })
 			assert(ok, message)
 			expect(maxActive):toBe(2)

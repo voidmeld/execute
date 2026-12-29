@@ -6,21 +6,17 @@ local process = require("@std/process")
 local spec = require("./spec")
 local Batch = require("./lib/land-batch")
 local Landing = require("./lib/landing")
-local Peers = require("./lib/lane-peers")
 local LandHost = require("./lib/land-host")
 local Fixtures = require("./test-fixtures")
-local runGit = Host.git(process.run)
+local Landings = require("./test-landing")
+local git = Host.git(process.run)
 return spec(function(_, expect, describe, inDirectory)
 	describe("detached releases", function()
 		inDirectory(
 			"lands without waiting, coalesces a running release into one pending tip and records a held release",
 			"detached-release",
 			function(home)
-				local git = runGit
 				local origin, repo, trees = Fixtures.landingSandbox(git, home)
-				local function lane(name: string)
-					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
-				end
 				local spawned: { string } = {}
 				local alive: { [number]: boolean } = {}
 				local hold: string? = nil
@@ -63,28 +59,20 @@ return spec(function(_, expect, describe, inDirectory)
 						return if alive[pid] then "owner" .. pid else nil
 					end,
 				}
-				local noPeers: Peers.Source = Host.quiet()
 				local policy = Host.landing(home, "land.lock", repo, trees)
 				policy.config = function(_, name: string, reason: string?): Landing.Config
-					return {
-						repo = repo,
-						worktree = trees .. "/" .. name,
-						branch = "work/" .. name,
-						main = "main",
-						remote = "origin",
-						setup = { "true" },
-						check = { "true" },
-						release = if reason then { "ship", "sequence", reason } else { "git", "merge", "--ff-only" },
-					}
+					local config = Landings.config(repo, trees .. "/" .. name, "work/" .. name)
+					if reason then
+						config.release = { "ship", "sequence", reason }
+					end
+					return config
 				end
 				policy.commands = function(config)
 					return LandHost.new(host(), config, deps)
 				end
-				policy.peers = function(): Peers.Source
-					return noPeers
-				end
+				policy.peers = Host.quiet
 				local function land(name: string, reason: string?): Batch.Outcome
-					lane(name)
+					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
 					return Landing.run(policy, home, { { name = name, reason = reason } })
 				end
 				local function token(): string
@@ -148,61 +136,31 @@ return spec(function(_, expect, describe, inDirectory)
 			"passes the batch size to precheck commands and still accepts four parameters",
 			"precheck-batch-size",
 			function(home)
-				local origin, repo = home .. "/origin.git", home .. "/repo"
-				local git = runGit
-				Host.clone(git, home, origin, repo)
-				git(repo, "commit", "--allow-empty", "-qm", "base")
-				git(repo, "push", "-q", "origin", "HEAD:main")
+				local _, repo = Landings.emptyTrunk(git, home)
 				for _, name in { "a", "b", "c", "d" } do
-					local tree = home .. "/" .. name
-					git(repo, "worktree", "add", "-qb", "work/" .. name, tree)
-					fs.writeStringToFile(tree .. "/" .. name, name)
-					git(tree, "add", ".")
-					git(tree, "commit", "-qm", name)
+					Landings.lane(git, repo, home .. "/" .. name, name, name)
 				end
 				local sizes: { [string]: number } = {}
 				local ran: { string } = {}
 				local function policy(
 					commands: (Landing.Config, string, { string }, string, number?) -> { { string } }
 				): Landing.Policy
-					return {
-						precheck = { pool = { directory = home .. "/slots", limit = 1 }, commands = commands },
-						config = function(_, name)
-							return {
-								repo = repo,
-								worktree = home .. "/" .. name,
-								branch = "work/" .. name,
-								main = "main",
-								remote = "origin",
-								setup = { "true" },
-								check = { "true" },
-								release = { "true" },
-							}
-						end,
-						commands = function(): Peers.Commands
-							return {
-								run = function(argv, cwd): Peers.Result
-									if argv[1] == "static" or argv[1] == "isolated" then
-										table.insert(ran, table.concat(argv, " "))
-										return { exitcode = 0, stdout = "", stderr = "" }
-									end
-									return process.run(argv, { cwd = cwd })
-								end,
-								releaseRunning = Double.returns(false),
-								waitForPoll = function() end,
-							}
-						end,
-						peers = function(): Peers.Source
-							return Host.quiet()
-						end,
-						lock = function()
-							return home .. "/lock"
-						end,
-						queue = function()
-							return home .. "/queue"
-						end,
-						progress = function() end,
-					}
+					local policy = Host.landing(home, "lock", repo, home)
+					policy.precheck = { pool = { directory = home .. "/slots", limit = 1 }, commands = commands }
+					policy.config = function(_, name: string)
+						local config = Landings.config(repo, home .. "/" .. name, "work/" .. name)
+						config.release = { "true" }
+						return config
+					end
+					policy.progress = function() end
+					Landings.connect(policy, function(argv, cwd)
+						if argv[1] == "static" or argv[1] == "isolated" then
+							table.insert(ran, table.concat(argv, " "))
+							return Landings.result(0)
+						end
+						return Landings.execute(argv, cwd)
+					end)
+					return policy
 				end
 				local sized = policy(function(_, name, _, _, batchSize)
 					sizes[name] = assert(batchSize)

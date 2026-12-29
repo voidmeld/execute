@@ -1,28 +1,18 @@
 --!strict
+local Double = require("./test-double")
 local Host = require("./test-host")
+local Landings = require("./test-landing")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local LandHost = require("./lib/land-host")
 local Landing = require("./lib/landing")
-local Peers = require("./lib/lane-peers")
 local Queue = require("./lib/land-queue")
-local Temporary = require("@verify/src/checks").temporaryDirectory
 local spec = require("./spec")
 local PASS = { "/bin/sh", "-c", "exit 0" }
 local KILLED = { "/bin/sh", "-c", "echo partial; kill -KILL $$" }
 local CRASHED = { "/bin/sh", "-c", "kill -SEGV $$; sleep 1" }
 local STUCK = "echo partial; trap 'exit 0' TERM; sleep 6 & wait"
-local QUIET: Peers.Source = {
-	processes = function()
-		return {}
-	end,
-	pause = function(): (() -> ())?
-		return nil
-	end,
-}
-local function never(): boolean
-	return false
-end
+local never = Double.returns(false)
 local git = Host.git(process.run)
 type Case = {
 	setup: { string }?,
@@ -36,13 +26,9 @@ type Case = {
 local function land(directory: string, case: Case): (string?, boolean)
 	local root = if directory:sub(1, 1) == "/" then directory else tostring(process.cwd()) .. "/" .. directory
 	local origin, repo, worktree = root .. "/origin", root .. "/repo", root .. "/lane"
-	git(root, "init", "--quiet", "--bare", "--initial-branch=main", origin)
+	Host.clone(git, root, origin, repo)
 	git(origin, "config", "core.hooksPath", origin .. "/hooks")
-	git(root, "init", "--quiet", "--initial-branch=main", repo)
-	git(repo, "config", "user.name", "Test")
-	git(repo, "config", "user.email", "test@example.com")
 	git(repo, "config", "core.hooksPath", repo .. "/.git/hooks")
-	git(repo, "remote", "add", "origin", origin)
 	git(repo, "commit", "--quiet", "--allow-empty", "-m", "base")
 	git(repo, "push", "--quiet", "origin", "main")
 	local base = git(origin, "rev-parse", "main")
@@ -51,78 +37,51 @@ local function land(directory: string, case: Case): (string?, boolean)
 		fs.writeStringToFile(repo .. "/.git/hooks/pre-push", "#!/bin/sh\n" .. case.push .. "\n")
 		assert(process.run({ "chmod", "+x", repo .. "/.git/hooks/pre-push" }).ok)
 	end
-	git(repo, "worktree", "add", "--quiet", "-b", "work/lane", worktree)
-	fs.writeStringToFile(worktree .. "/change", "lane\n")
-	git(worktree, "add", "change")
-	git(worktree, "commit", "--quiet", "-m", "lane")
-	local config: Landing.Config = {
-		repo = repo,
-		worktree = worktree,
-		branch = "work/lane",
-		main = "main",
-		remote = "origin",
-		setup = case.setup or { "true" },
-		check = case.check or PASS,
-		release = { "git", "merge", "--ff-only" },
-	}
+	Landings.lane(git, repo, worktree, "lane", "change")
+	local config = Landings.config(repo, worktree, "work/lane")
+	config.setup = case.setup or config.setup
+	config.check = case.check or PASS
 	local group = case.group
-	local outcome = Landing.run({
-		config = function()
-			return config
-		end,
-		commands = function()
-			return LandHost.new({
-				conflicts = {},
-				timeout = function(command)
-					return if command[3] == STUCK then 0.5 else 60
-				end,
-				beforeCheck = if case.beforeCheck then { case.beforeCheck } else nil,
-				beforePush = function()
-					return case.beforePush or PASS
-				end,
-				install = if case.install then { paths = { "change" }, command = case.install } else nil,
-				summary = function(text)
-					return text
-				end,
-				releaseRunning = never,
-				releaseLog = function()
-					return root .. "/release.log"
-				end,
-			}, config, { run = process.run, releaseRunning = never, interrupted = never })
-		end,
-		peers = function()
-			return QUIET
-		end,
-		lock = function()
-			return root .. "/lock"
-		end,
-		queue = function()
-			return root .. "/queue"
-		end,
-		groups = if group
-			then {
-				rules = { { pattern = "^change$", groups = { "one" } } },
-				named = function(): { string }
-					return {}
-				end,
-				command = function()
-					return group
-				end,
-			}
-			else nil,
-	}, root, { { name = "lane" } })
+	local policy = Host.landing(root, "lock", repo, root)
+	policy.config = Double.returns(config)
+	policy.commands = function()
+		return LandHost.new({
+			conflicts = {},
+			timeout = function(command)
+				return if command[3] == STUCK then 0.5 else 60
+			end,
+			beforeCheck = if case.beforeCheck then { case.beforeCheck } else nil,
+			beforePush = function()
+				return case.beforePush or PASS
+			end,
+			install = if case.install then { paths = { "change" }, command = case.install } else nil,
+			summary = function(text)
+				return text
+			end,
+			releaseRunning = never,
+			releaseLog = Double.returns(root .. "/release.log"),
+		}, config, { run = process.run, releaseRunning = never, interrupted = never })
+	end
+	policy.peers = Host.quiet
+	policy.groups = if group
+		then {
+			rules = { { pattern = "^change$", groups = { "one" } } },
+			named = function(): { string }
+				return {}
+			end,
+			command = Double.returns(group),
+		}
+		else nil
+	local outcome = Landing.run(policy, root, { { name = "lane" } })
 	return outcome.failed.lane or outcome.held, git(origin, "rev-parse", "main") ~= base
 end
-return spec(function(it, expect, describe, inDirectory)
+return spec(function(_, expect, describe, inDirectory)
 	describe("a landing whose command dies", function()
 		local function holds(label: string, case: Case, reason: string, lands: boolean?)
-			it(label, function()
-				Temporary.run(Temporary.root(), "killed-landing", function(directory)
-					local failure, pushed = land(directory, case)
-					expect(pushed):toBe(lands == true)
-					expect(failure or "landed"):toContain(reason)
-					return true
-				end)
+			inDirectory(label, "killed-landing", function(directory)
+				local failure, pushed = land(directory, case)
+				expect(pushed):toBe(lands == true)
+				expect(failure or "landed"):toContain(reason)
 			end)
 		end
 		local endings: { { name: string, command: { string }, reason: string } } = {

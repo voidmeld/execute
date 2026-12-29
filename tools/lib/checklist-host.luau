@@ -17,6 +17,21 @@ local function reader(root: string): (path: string) -> string?
 		return if fs.exists(full) and fs.type(full) == "file" then fs.readFileToString(full) else nil
 	end
 end
+local function report(lines: { string }, passed: boolean, hint: string): number
+	if not passed then
+		table.insert(lines, hint)
+	end
+	for _, line in lines do
+		print(line)
+	end
+	return if passed then 0 else 1
+end
+local function describe(lines: { string }, findings: { Checklist.Finding }, summary: string)
+	for _, finding in findings do
+		table.insert(lines, ("%s:%d: %s"):format(finding.path, finding.line, finding.fact))
+	end
+	table.insert(lines, summary)
+end
 function Host.burndown(ledger: string, rerun: string): number
 	local read = reader(".")
 	local lines: { string } = {}
@@ -24,12 +39,9 @@ function Host.burndown(ledger: string, rerun: string): number
 		lines = Checklist.lines(ledger, Checklist.ledger({ path = ledger, text = read(ledger) or "", read = read }))
 	end)
 	if not ok then
-		lines = { tostring(problem), "Fix the ledger, then rerun: " .. rerun }
+		lines = { tostring(problem) }
 	end
-	for _, line in lines do
-		print(line)
-	end
-	return if ok then 0 else 1
+	return report(lines, ok, "Fix the ledger, then rerun: " .. rerun)
 end
 function Host.featureMap(
 	root: string,
@@ -75,22 +87,13 @@ function Host.features(ledger: string, paths: { string }, columns: Checklist.Fea
 	local findings = 1
 	local ok, problem = pcall(function()
 		local map = Host.featureMap(".", ledger, paths, columns)
-		for _, finding in map.findings do
-			table.insert(lines, ("%s:%d: %s"):format(finding.path, finding.line, finding.fact))
-		end
-		table.insert(lines, Checklist.featureLine("feature map", map))
+		describe(lines, map.findings, Checklist.featureLine("feature map", map))
 		findings = #map.findings
 	end)
 	if not ok then
 		table.insert(lines, tostring(problem))
 	end
-	if findings > 0 then
-		table.insert(lines, "Fix each finding, then rerun: " .. rerun)
-	end
-	for _, line in lines do
-		print(line)
-	end
-	return if findings > 0 then 1 else 0
+	return report(lines, findings == 0, "Fix each finding, then rerun: " .. rerun)
 end
 function Host.evaluators(root: string, registrations: { Checklist.Registration }): Checklist.Known
 	local listed = process.run(
@@ -129,10 +132,7 @@ function Host.pins(root: string, policy: PinPolicy, write: boolean, rerun: strin
 		local baseline = tonumber((recorded or "0"):match("^%s*(%d+)%s*$") or "")
 		assert(baseline, policy.baseline .. ":1: expected one whole number")
 		local pins = Checklist.pins(rows, Host.evaluators(root, policy.registrations), baseline)
-		for _, finding in pins.findings do
-			table.insert(lines, ("%s:%d: %s"):format(finding.path, finding.line, finding.fact))
-		end
-		table.insert(lines, Checklist.pinLine("pins", pins))
+		describe(lines, pins.findings, Checklist.pinLine("pins", pins))
 		if #pins.findings == 0 and pins.unpinned < baseline then
 			if write then
 				Files.writeFile(root .. "/" .. policy.baseline, pins.unpinned .. "\n")
@@ -150,13 +150,6 @@ function Host.pins(root: string, policy: PinPolicy, write: boolean, rerun: strin
 	if not ok then
 		table.insert(lines, tostring(problem))
 	end
-	local passed = ok and problem == true
-	if not passed then
-		table.insert(lines, "Fix each finding, then rerun: " .. rerun)
-	end
-	for _, line in lines do
-		print(line)
-	end
-	return if passed then 0 else 1
+	return report(lines, ok and problem == true, "Fix each finding, then rerun: " .. rerun)
 end
 return table.freeze(Host)
