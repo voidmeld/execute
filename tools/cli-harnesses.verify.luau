@@ -62,15 +62,9 @@ return spec(function(it, expect, describe, inDirectory)
 					end,
 					hygiene = function() end,
 					executable = Double.returns(nil),
-					land = function()
-						error("unexpected landing")
-					end,
-					run = function()
-						error("unexpected command")
-					end,
-					print = function(line)
-						table.insert(printed, line)
-					end,
+					land = Double.fail("unexpected landing"),
+					run = Double.fail("unexpected command"),
+					print = Double.collect(printed),
 				}
 				local policy: Queue.Policy = {
 					stateDir = "ops",

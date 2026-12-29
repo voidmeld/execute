@@ -1,4 +1,5 @@
 --!strict
+local Double = require("../../tools/test-double")
 
 local spec = require("../../tools/spec")
 local Tools = require("./tool-binaries")
@@ -30,9 +31,7 @@ return spec(function(it, expect, describe)
 		end)
 
 		it("leaves PATH alone outside macOS", function()
-			local bins = Tools.resolve(false, HOME, PINS, function()
-				error("unexpected probe")
-			end)
+			local bins = Tools.resolve(false, HOME, PINS, Double.fail("unexpected probe"))
 			expect(bins):toEqual({ git = "git", lute = "lute", rojo = "rojo" })
 		end)
 

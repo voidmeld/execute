@@ -2,17 +2,15 @@
 
 local fs = require("@std/fs")
 local process = require("@std/process")
+local Ops = require("./lib/ops-util")
 
 local USAGE = "usage: lute run <execute>/tools/check-license.luau [--holder=<copyright line>] [--file=<path>]"
 local holder, path = "Copyright (c) 2026 voidmeld", "LICENSE"
-for index = 2, #process.args do
-	local key, value = process.args[index]:match("^%-%-(%l+)=(.+)$")
-	if key == "holder" and value then
+for key, value in Ops.flags(process.args, USAGE, { holder = true, file = true }) do
+	if key == "holder" then
 		holder = value
-	elseif key == "file" and value then
-		path = value
 	else
-		error(USAGE, 0)
+		path = value
 	end
 end
 

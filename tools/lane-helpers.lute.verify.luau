@@ -111,9 +111,7 @@ local function world(directory: string): World
 		print = function(line)
 			table.insert(printed, line)
 		end,
-		run = function()
-			error("unexpected command")
-		end,
+		run = Double.fail("unexpected command"),
 	}
 	return {
 		root = root,

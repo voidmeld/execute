@@ -14,18 +14,6 @@ type LaneDiff = Base.LaneDiff
 type Policy = Base.Policy
 type Lane = Base.Lane
 type Command = Base.Command
-local readPending = Base.readPending
-local writePending = Base.writePending
-local joinReasons = Base.joinReasons
-local launch = Base.launch
-local retire = Base.retire
-local failedDecision = Base.failedDecision
-local short = Base.short
-local clean = Base.clean
-local changed = Base.changed
-local review = Base.review
-local step = Base.step
-local screen = Base.screen
 local function landBatch(
 	policy: Policy,
 	home: string,
@@ -41,15 +29,8 @@ local function landBatch(
 			policy.progress(line)
 		end
 	end
-	local function invoke(commands: Peers.Commands, argv: { string }, cwd: string): string
-		local result = commands.run(argv, cwd, peers)
-		if not Command.passed(result) then
-			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
-		end
-		return (result.stdout:gsub("[\r\n]+$", ""))
-	end
 	local function run(argv: { string }, cwd: string): string
-		return invoke(host, argv, cwd)
+		return Base.invoke(peers, host, argv, cwd)
 	end
 	local lanes: { [string]: Lane } = {}
 	local holders: { [string]: string } = {}
@@ -73,20 +54,20 @@ local function landBatch(
 			table.insert(queued, entry.name)
 		end
 	end
-	progress(("landing %s onto %s %s"):format(table.concat(queued, ", "), first.main, short(base)))
+	progress(("landing %s onto %s %s"):format(table.concat(queued, ", "), first.main, Base.short(base)))
 	local function apply(name: string, tip: string): string
 		local lane = lanes[name]
 		if not lane then
 			local config = policy.config(home, name)
 			if not policy.precheck then
-				review(policy, config, name)
+				Base.review(policy, config, name)
 			end
 			assert(run(commonDir, config.worktree) == repoDir, "worktree belongs to another repository")
-			local original = clean(run, config)
+			local original = Base.clean(run, config)
 			lane = { config = config, original = original, upstream = base, head = original }
 			lanes[name] = lane
 		else
-			assert(clean(run, lane.config) == lane.head, "lane moved during landing: " .. name)
+			assert(Base.clean(run, lane.config) == lane.head, "lane moved during landing: " .. name)
 			if lane.upstream == tip then
 				holders[lane.head] = name
 				return lane.head
@@ -100,13 +81,13 @@ local function landBatch(
 			error(if aborted then tostring(problem) else tostring(problem) .. "\n" .. tostring(reason), 0)
 		end
 		lane.upstream = tip
-		lane.head = clean(run, lane.config)
+		lane.head = Base.clean(run, lane.config)
 		holders[lane.head] = name
-		progress(("rebased %s onto %s as %s"):format(name, short(tip), short(lane.head)))
+		progress(("rebased %s onto %s as %s"):format(name, Base.short(tip), Base.short(lane.head)))
 		return lane.head
 	end
 	local function selectGroups(names: { string }, from: string, tip: string, worktree: string): { string }
-		local paths = changed(run, from, tip, worktree)
+		local paths = Base.changed(run, from, tip, worktree)
 		local groups = assert(policy.groups)
 		local selected: { string } = {}
 		local function add(found: { string })
@@ -206,10 +187,10 @@ local function landBatch(
 	local function check(tip: string, included: { string }, from: string)
 		failing = nil
 		local lane = lanes[assert(holders[tip])].config
-		progress(("check %s at %s since %s"):format(table.concat(included, ", "), short(tip), short(from)))
-		step(host, peers, progress, "setup", first.setup, lane.worktree)
-		assert(clean(run, lane) == tip, "setup changed the batch commit")
-		step(host, peers, progress, "check", first.check, lane.worktree, nil, policy.cache, policy.checkName)
+		progress(("check %s at %s since %s"):format(table.concat(included, ", "), Base.short(tip), Base.short(from)))
+		Base.step(host, peers, progress, "setup", first.setup, lane.worktree)
+		assert(Base.clean(run, lane) == tip, "setup changed the batch commit")
+		Base.step(host, peers, progress, "check", first.check, lane.worktree, nil, policy.cache, policy.checkName)
 		local groups = policy.groups
 		if groups then
 			local plan = Runner.plan(policy.cache, lane.worktree, selectGroups(included, from, tip, lane.worktree))
@@ -240,7 +221,7 @@ local function landBatch(
 				plan.passed(selected)
 			end
 		end
-		assert(clean(run, lane) == tip, "check changed the batch commit")
+		assert(Base.clean(run, lane) == tip, "check changed the batch commit")
 	end
 	local laneGroups: { [string]: { string } } = {}
 	local function groupsOf(name: string): { string }
@@ -260,7 +241,7 @@ local function landBatch(
 				local lane = lanes[name]
 				table.insert(
 					diffs,
-					{ name = name, paths = changed(run, lane.upstream, lane.head, lane.config.worktree) }
+					{ name = name, paths = Base.changed(run, lane.upstream, lane.head, lane.config.worktree) }
 				)
 			end
 			local matched = policy.suspects(problem, diffs)
@@ -295,22 +276,22 @@ local function landBatch(
 			{ "git", "push", "--no-follow-tags", "--", first.remote, tip .. ":refs/heads/" .. first.main },
 			lanes[holders[tip]].config.worktree
 		)
-		progress(("pushed %s to %s"):format(short(tip), first.main))
+		progress(("pushed %s to %s"):format(Base.short(tip), first.main))
 		local detached = host.detached
 		if detached then
 			local released, note = pcall(function(): string?
-				local pending = readPending(detached.state)
-				local combined = joinReasons(pending and pending.reason, reason)
+				local pending = Base.readPending(detached.state)
+				local combined = Base.joinReasons(pending and pending.reason, reason)
 				local running = detached.current()
 				if running then
-					writePending(detached.state, { lane = releaseLane, tip = tip, reason = combined or "" })
+					Base.writePending(detached.state, { lane = releaseLane, tip = tip, reason = combined or "" })
 					detached.record("PENDING " .. tip)
 					return "release pending: " .. tip .. " (running: " .. running.log .. ")"
 				end
 				if pending then
 					fs.remove(detached.state .. "/pending")
 				end
-				local started = launch(policy, home, releaseLane, tip, combined, host, injected)
+				local started = Base.launch(policy, home, releaseLane, tip, combined, host, injected)
 				return if started ~= "" then started else nil
 			end)
 			return if released then note else "release held: " .. tostring(note):gsub("%s+", " ")
@@ -319,7 +300,7 @@ local function landBatch(
 			local config = policy.config(home, releaseLane, reason)
 			local command = table.clone(assert(config.release, "supply a release command"))
 			table.insert(command, tip)
-			invoke(if injected or not reason then host else policy.commands(config), command, first.repo)
+			Base.invoke(peers, if injected or not reason then host else policy.commands(config), command, first.repo)
 		end)
 		return if released then nil else "release held: " .. tostring(problem):gsub("%s+", " ")
 	end
@@ -334,7 +315,7 @@ local function landBatch(
 			detail = failure
 			if lane and not failure:find("^Pushed ") then
 				local ok, problem = pcall(function()
-					local current = clean(run, lane.config)
+					local current = Base.clean(run, lane.config)
 					if current ~= lane.original then
 						assert(current == lane.head, "lane moved during landing: " .. name)
 						run({ "git", "reset", "--hard", "--quiet", lane.original }, lane.config.worktree)
@@ -346,7 +327,7 @@ local function landBatch(
 				end
 			end
 		elseif lane and tip then
-			local ok, problem = pcall(retire, run, lane.config, lane.head)
+			local ok, problem = pcall(Base.retire, run, lane.config, lane.head)
 			if not ok then
 				detail = "Pushed " .. tip .. ". " .. tostring(problem)
 				settled[name] = detail
@@ -354,7 +335,7 @@ local function landBatch(
 		end
 		local notify = decided
 		if notify then
-			local final = if detail then failedDecision(name, detail) else decision
+			local final = if detail then Base.failedDecision(name, detail) else decision
 			pcall(function()
 				notify(final)
 			end)
@@ -365,11 +346,11 @@ local function landBatch(
 	if precheck then
 		Precheck(precheck.pool, queued, function(name, alone)
 			local config = policy.config(home, name)
-			review(policy, config, name)
+			Base.review(policy, config, name)
 			local tip = apply(name, base)
-			screen(policy, config, name, base, tip, run, host, peers, progress, alone, #queued)
+			Base.screen(policy, config, name, base, tip, run, host, peers, progress, alone, #queued)
 		end, function(name, detail)
-			settle(failedDecision(name, detail))
+			settle(Base.failedDecision(name, detail))
 			settled[name] = settled[name] or detail
 		end)
 		candidates = {}

@@ -23,6 +23,18 @@ function Fixtures.landingSandbox(git: (string, ...string) -> string, home: strin
 	Fixtures.gitRepo(git, home, origin, repo)
 	return origin, repo, trees
 end
+function Fixtures.expectErr(ok: boolean, problem: unknown): unknown
+	Verify.expect(ok):toBe(false)
+	return problem
+end
+function Fixtures.expectMatch(fragment: string, ok: boolean, problem: unknown)
+	Fixtures.expectContains(tostring(Fixtures.expectErr(ok, problem)), fragment)
+end
+function Fixtures.tick(policy: Queue.Policy, repo: string, trees: string, deps: Queue.Deps)
+	return function()
+		Queue.run(policy, "tick", repo, trees, deps)
+	end
+end
 local function lanePolicy(slots: number, open: number?): Queue.Policy
 	return {
 		stateDir = "ops",

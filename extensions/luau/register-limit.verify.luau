@@ -1,4 +1,5 @@
 --!strict
+local Double = require("../../tools/test-double")
 local RegisterLimit = require("./register-limit")
 local SourceScan = require("./source-scan")
 local spec = require("../../tools/spec")
@@ -41,18 +42,9 @@ return spec(function(it, expect, describe)
 		it("compiles each module at optimization level 0", function()
 			local seen: { string } = {}
 			local reports: { string } = {}
-			local code = RegisterLimit.check(
-				{ "a", "b" },
-				function(path: string): string
-					return "return " .. path
-				end,
-				config(function(source: string)
-					table.insert(seen, source)
-				end),
-				function(line: string)
-					table.insert(reports, line)
-				end
-			)
+			local code = RegisterLimit.check({ "a", "b" }, function(path: string): string
+				return "return " .. path
+			end, config(Double.collect(seen)), Double.collect(reports))
 			expect(code):toBe(0)
 			expect(seen):toEqual({ RegisterLimit.UNOPTIMIZED .. "return a", RegisterLimit.UNOPTIMIZED .. "return b" })
 			expect(reports):toEqual({ "register-limit: 2 module(s) compiled at optimization level 0, 0 refused" })
@@ -69,9 +61,7 @@ return spec(function(it, expect, describe)
 						error("syntax error: out of registers\nsecond line", 0)
 					end
 				end),
-				function(line: string)
-					table.insert(reports, line)
-				end
+				Double.collect(reports)
 			)
 			expect(code):toBe(1)
 			expect(reports[1]):toBe("register-limit: FAIL invalid: out of registers")

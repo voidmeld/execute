@@ -31,9 +31,7 @@ return spec(function(_, expect, describe, inDirectory)
 						summary = function(text)
 							return text
 						end,
-						releaseRunning = function()
-							error("a detached landing never waits for a release")
-						end,
+						releaseRunning = Double.fail("a detached landing never waits for a release"),
 						releaseLog = function(config)
 							return home .. "/logs/" .. (config.branch:match("[^/]+$") or "") .. ".log"
 						end,
@@ -59,9 +57,7 @@ return spec(function(_, expect, describe, inDirectory)
 						end
 						return process.run(argv, options)
 					end,
-					releaseRunning = function()
-						error("a detached landing never waits for a release")
-					end,
+					releaseRunning = Double.fail("a detached landing never waits for a release"),
 					interrupted = Double.returns(false),
 					owner = function(pid)
 						return if alive[pid] then "owner" .. pid else nil

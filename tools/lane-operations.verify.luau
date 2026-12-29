@@ -76,13 +76,7 @@ return spec(function(it, expect, describe, inDirectory)
 			"reads a lane branch's tip and its commits ahead of the trunk through the standard host",
 			"lane-branch-host",
 			function(repo)
-				local function git(...: string): string
-					return runGit(repo, ...)
-				end
-				git("init", "-q", "-b", "trunk")
-				git("config", "user.name", "Fixture")
-				git("config", "user.email", "fixture@example.invalid")
-				git("commit", "-q", "--allow-empty", "-m", "base")
+				local git = Host.trunk(runGit, repo)
 				git("switch", "-q", "-c", "work/lane")
 				git("commit", "-q", "--allow-empty", "-m", "one")
 				git("commit", "-q", "--allow-empty", "-m", "two")
@@ -97,13 +91,7 @@ return spec(function(it, expect, describe, inDirectory)
 			"warns at admit when a lane's branch is based on another lane's branch instead of the trunk",
 			"lane-stacked",
 			function(repo)
-				local function git(...: string): string
-					return runGit(repo, ...)
-				end
-				git("init", "-q", "-b", "trunk")
-				git("config", "user.name", "Fixture")
-				git("config", "user.email", "fixture@example.invalid")
-				git("commit", "-q", "--allow-empty", "-m", "base")
+				local git = Host.trunk(runGit, repo)
 				git("switch", "-q", "-c", "work/first")
 				git("commit", "-q", "--allow-empty", "-m", "first")
 				git("switch", "-q", "-c", "work/second")

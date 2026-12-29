@@ -7,23 +7,27 @@ local Failure = require("./lib/land-failure")
 local Landing = require("./lib/landing")
 local Conflicts = require("./lib/land-conflicts")
 local Peers = require("./lib/lane-peers")
+local function conflictRepo(execute: typeof(process.run), dir: string, branch: string)
+	local function run(argv: { string })
+		return execute(argv, { cwd = dir })
+	end
+	local function git(...: string): string
+		local result = run({ "git", ... })
+		assert(result.ok, result.stderr)
+		return result.stdout
+	end
+	git("init", "-qb", branch)
+	git("config", "user.name", "Fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	return run, git
+end
 return spec(function(it, expect, describe, inDirectory)
 	describe("reviewed landings", function()
 		inDirectory(
 			"drops only ignored evidence from the index and refuses mixed conflicts before writing",
 			"evidence",
 			function(dir)
-				local function run(argv: { string }): process.ProcessResult
-					return process.run(argv, { cwd = dir })
-				end
-				local function git(...: string): string
-					local res = run({ "git", ... })
-					assert(res.ok, res.stderr)
-					return res.stdout
-				end
-				git("init", "-qb", "main")
-				git("config", "user.name", "Fixture")
-				git("config", "user.email", "fixture@example.invalid")
+				local run, git = conflictRepo(process.run, dir, "main")
 				fs.createDirectory(dir .. "/notes")
 				fs.writeStringToFile(dir .. "/.gitignore", "/notes/\n")
 				local function commit(value: string)
@@ -52,20 +56,10 @@ return spec(function(it, expect, describe, inDirectory)
 			end
 		)
 		inDirectory("unions conflicting backlog hunks and refuses any other conflict", "backlog", function(dir)
-			local function run(argv: { string }): process.ProcessResult
-				return process.run(argv, { cwd = dir })
-			end
-			local function git(...: string): string
-				local result = run({ "git", ... })
-				assert(result.ok, result.stderr)
-				return result.stdout
-			end
+			local run, git = conflictRepo(process.run, dir, "trunk")
 			local function write(path: string, bytes: string)
 				fs.writeStringToFile(dir .. "/" .. path, bytes)
 			end
-			git("init", "-qb", "trunk")
-			git("config", "user.name", "Fixture")
-			git("config", "user.email", "fixture@example.invalid")
 			write("queue.md", "shared\n")
 			git("add", ".")
 			git("commit", "-qm", "base")
@@ -92,9 +86,7 @@ return spec(function(it, expect, describe, inDirectory)
 				return if pid == 4 then "/work/a" elseif pid == 5 then "/workers/b" else "/physical/c"
 			end, function()
 				return nil, nil
-			end, function()
-				error("unexpected signal")
-			end, "/physical")
+			end, Double.fail("unexpected signal"), "/physical")
 			expect(source.helpers()):toEqual({ a = true, c = true })
 			local peers = source.processes()
 			expect(#peers):toBe(2)
@@ -115,9 +107,7 @@ return spec(function(it, expect, describe, inDirectory)
 				return if pid == 12 then "/home" else "/work/a"
 			end, function()
 				return nil, nil
-			end, function()
-				error("unexpected signal")
-			end)
+			end, Double.fail("unexpected signal"))
 			expect(source.helpers()):toEqual({})
 			local paused: { number } = {}
 			for _, peer in source.processes() do
@@ -133,9 +123,7 @@ return spec(function(it, expect, describe, inDirectory)
 				return "/work/a"
 			end, function()
 				return nil, nil
-			end, function()
-				error("unexpected signal")
-			end).processes()):toBe(0)
+			end, Double.fail("unexpected signal")).processes()):toBe(0)
 		end)
 		it("resumes acquired peers in reverse order after a failed check", function()
 			local order: { number } = {}
@@ -180,12 +168,8 @@ return spec(function(it, expect, describe, inDirectory)
 					queue = function()
 						return dir .. "/queue"
 					end,
-					commands = function()
-						error("unexpected host")
-					end,
-					peers = function()
-						error("unexpected peers")
-					end,
+					commands = Double.fail("unexpected host"),
+					peers = Double.fail("unexpected peers"),
 					report = function(_, lane)
 						return reports[lane]
 					end,
@@ -281,12 +265,8 @@ return spec(function(it, expect, describe, inDirectory)
 					queue = function()
 						return dir .. "/queue"
 					end,
-					commands = function()
-						error("unexpected host")
-					end,
-					peers = function()
-						error("unexpected peers")
-					end,
+					commands = Double.fail("unexpected host"),
+					peers = Double.fail("unexpected peers"),
 					git = git,
 				}
 				local ok, message = Landing.command(policy, dir, { "land", "enqueue", "lane" })
@@ -389,9 +369,7 @@ return spec(function(it, expect, describe, inDirectory)
 				end,
 			}
 			local written: { string } = {}
-			policy.progress = function(line: string)
-				table.insert(written, line)
-			end
+			policy.progress = Double.collect(written)
 			local ok, message = Landing.command(policy, dir, { "land", "broken" })
 			expect(ok):toBe(false)
 			expect(message):toContain("FAIL broken: failed shards home-tools; failed cases the failing case; ")

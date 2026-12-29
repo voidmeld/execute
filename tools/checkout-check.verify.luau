@@ -56,9 +56,7 @@ return spec(function(it, expect, describe)
 					return bytes
 				end,
 				alive = Double.returns(false),
-				wait = function()
-					error("a complete old record needs no wait")
-				end,
+				wait = Double.reject("a complete old record needs no wait"),
 				checkout = Double.returns("cc"),
 				passLine = "",
 			}
@@ -83,13 +81,9 @@ return spec(function(it, expect, describe)
 				end,
 				checkout = Double.returns("cc"),
 				write = function() end,
-				wait = function()
-					error("unexpected wait")
-				end,
+				wait = Double.reject("unexpected wait"),
 				finish = function() end,
-				log = function(line)
-					table.insert(lines, line)
-				end,
+				log = Double.collect(lines),
 				load = function()
 					probes += 1
 					return { average = if probes == 1 then 3 else 18, cores = 12 }
@@ -165,12 +159,8 @@ return spec(function(it, expect, describe)
 				run = function()
 					return 1, "failed", "failure.log"
 				end,
-				wait = function()
-					error("unexpected wait")
-				end,
-				finish = function(stop)
-					table.insert(stopped, stop)
-				end,
+				wait = Double.reject("unexpected wait"),
+				finish = Double.collect(stopped),
 				log = function() end,
 			})
 			expect(states):toEqual({ "running", "done" })

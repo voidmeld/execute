@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("../../tools/lib/ops-util")
 local Files = require("../../tools/lib/ops-files")
 local Promotion = require("../../tools/lib/promotion")
 local GitBatch = {}
@@ -118,11 +119,7 @@ function GitBatch.digests(host: Host, commit: string, paths: { string }): (Conte
 	return contents, nil
 end
 function GitBatch.problem(host: Host, commit: string, expected: Contents): string?
-	local paths: { string } = {}
-	for path in expected do
-		table.insert(paths, path)
-	end
-	table.sort(paths)
+	local paths = Ops.sortedKeys(expected)
 	local actual, problem = GitBatch.digests(host, commit, paths)
 	if not actual then
 		return problem

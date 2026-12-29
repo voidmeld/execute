@@ -13,6 +13,16 @@ function Host.git(run: typeof(process.run), unsigned: boolean?): Git
 		return Ops.gitRun(run, cwd, ...)
 	end
 end
+function Host.trunk(run: Git, repo: string)
+	local function git(...: string): string
+		return run(repo, ...)
+	end
+	git("init", "-q", "-b", "trunk")
+	git("config", "user.name", "Fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	git("commit", "-q", "--allow-empty", "-m", "base")
+	return git
+end
 function Host.clone(git: Git, home: string, origin: string, repo: string)
 	git(home, "init", "-q", "--bare", "-b", "main", origin)
 	git(home, "clone", "-q", origin, repo)

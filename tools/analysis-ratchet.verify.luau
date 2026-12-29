@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local spec = require("./spec")
 local Ratchet = require("./lib/analysis-ratchet")
 local OUTPUT = table.concat({
@@ -42,9 +43,7 @@ return spec(function(it, expect, describe)
 			local crashed = Ratchet.analyze(function()
 				calls += 1
 				return { exitcode = codes[calls], stdout = "", stderr = "" }
-			end, function(line)
-				table.insert(logs, line)
-			end)
+			end, Double.collect(logs))
 			expect(crashed.finished):toBe(true)
 			expect(#logs):toBe(1)
 			local function finish(result: Ratchet.Result): boolean

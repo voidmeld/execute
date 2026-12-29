@@ -12,6 +12,20 @@ function Ops.sortedKeys<T>(map: { read [string]: T }): { string }
 	table.sort(keys)
 	return keys
 end
+function Ops.flags(args: { string }, usage: string, allowed: { [string]: boolean })
+	local index = 1
+	return function(): (string?, string)
+		index += 1
+		if index > #args then
+			return nil, ""
+		end
+		local key, value = args[index]:match("^%-%-(%l+)=(.+)$")
+		if not key or not value or not allowed[key] then
+			error(usage, 0)
+		end
+		return key, value
+	end
+end
 function Ops.gitRun(run: Run, cwd: string, ...: string): string
 	local result = run({ "git", ... }, { cwd = cwd })
 	assert(Command.passed(result), result.stderr)

@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local LaneProcess = require("./lib/lane-process")
 local spec = require("./spec")
 local fs = require("@std/fs")
@@ -47,9 +48,7 @@ return spec(function(_, expect, describe, inDirectory)
 				local lines: { string } = {}
 				hygiene({ repo = repo, trunk = "main", lanesRoot = trees }, function(name: string): boolean
 					return name == "active"
-				end, function(line: string)
-					table.insert(lines, line)
-				end)
+				end, Double.collect(lines))
 				local output = table.concat(lines, "\n")
 				expect(output):toContain("REMOVED squash ")
 				expect(output):toContain("UNLANDED conflict 1 ")
@@ -91,9 +90,7 @@ return spec(function(_, expect, describe, inDirectory)
 						extraManagedRoots = { "snapshots", "../physical lanes/build cache" },
 					}, function(): boolean
 						return false
-					end, function(line: string)
-						table.insert(lines, line)
-					end)
+					end, Double.collect(lines))
 					return table.concat(lines, "\n")
 				end
 				local ok, running = pcall(pass)

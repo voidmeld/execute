@@ -76,8 +76,7 @@ return spec(function(it, expect, describe)
 				"PRIVATE",
 				{ refusal(429, "slow down"), refusal(429, "slow down"), refusal(429, "slow down") }
 			)
-			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-			expect(ok):toBe(false)
+			local raised = Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact"))
 			local row = failure(raised)
 			expect(row.contract):toBe("example.response.v1")
 			expect(row.status):toBe(429)
@@ -89,8 +88,7 @@ return spec(function(it, expect, describe)
 		end)
 		it("does not retry a refusal that repeating cannot fix", function()
 			local deps, record = cloud(PRIVATE, "PRIVATE", { refusal(413, "Request entity too large") })
-			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-			expect(ok):toBe(false)
+			local raised = Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact"))
 			expect(failure(raised).attempts):toBe(1)
 			expect(record.sent):toBe(1)
 			expect(#record.sleeps):toBe(0)
@@ -104,8 +102,7 @@ return spec(function(it, expect, describe)
 				}
 			do
 				local deps = cloud(PRIVATE, "PRIVATE", { response })
-				local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-				expect(ok):toBe(false)
+				local raised = Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact"))
 				local row = failure(raised)
 				expect(row.status):toBe(200)
 				expect(row.body):toBe(response.body)
@@ -113,27 +110,19 @@ return spec(function(it, expect, describe)
 			end
 		end)
 		it("refuses before any upload when the key or destination fails its preflight", function()
-			local cases: { { universe: string, visibility: string, key: { [string]: unknown }?, reason: string } } = {
-				{ universe = "9999", visibility = "PRIVATE", reason = "preflight_invalid" },
-				{ universe = PRIVATE, visibility = "PUBLIC", reason = "destination_preflight_failed" },
-				{
-					universe = PRIVATE,
-					visibility = "PRIVATE",
-					key = placeKey({ PUBLIC }),
-					reason = "operator_preflight_failed",
-				},
-			}
-			for _, case in cases do
-				local deps, record = cloud(case.universe, case.visibility, {}, case.key)
-				local ok, raised = pcall(OpenCloud.publish, deps, policy, case.universe, PLACE, "artifact")
-				expect(ok):toBe(false)
+			local function check(universe: string, visibility: string, reason: string, key: { [string]: unknown }?)
+				local deps, record = cloud(universe, visibility, {}, key)
+				local raised = Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, universe, PLACE, "artifact"))
 				expect(failure(raised)):toEqual({
 					contract = "example.refusal.v1",
-					reason = case.reason,
+					reason = reason,
 					mutationIssued = false,
 				})
 				expect(record.sent):toBe(0)
 			end
+			check("9999", "PRIVATE", "preflight_invalid")
+			check(PRIVATE, "PUBLIC", "destination_preflight_failed")
+			check(PRIVATE, "PRIVATE", "operator_preflight_failed", placeKey({ PUBLIC }))
 		end)
 	end)
 	describe("key and destination preflight", function()

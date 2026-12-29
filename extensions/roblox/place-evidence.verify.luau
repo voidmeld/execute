@@ -1,4 +1,5 @@
 --!strict
+local Double = require("../../tools/test-double")
 local spec = require("../../tools/spec")
 local Place = require("./place-evidence")
 
@@ -37,9 +38,7 @@ return spec(function(it, expect, describe)
 			expect((Place.readback(read, "", "1", "2", false))):toEqual({ path = Place.path("1", "2"), root = false })
 			local _, mismatch = Place.readback(read, "", "1", "2", true)
 			expect(mismatch):toBe("readback_identity_mismatch")
-			local _, unavailable = Place.readback(function()
-				error("offline")
-			end, "", "1", "2", false)
+			local _, unavailable = Place.readback(Double.fail("offline"), "", "1", "2", false)
 			expect(unavailable):toBe("readback_unavailable")
 		end)
 	end)

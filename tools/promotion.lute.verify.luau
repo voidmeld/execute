@@ -3,8 +3,7 @@ local Double = require("./test-double")
 local fs = require("@std/fs")
 local process = require("@std/process")
 local task = require("@std/task")
-local Bdd = require("@verify/src/bdd")
-local Verify = require("@verify/src/core")
+local spec = require("./spec")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local LaneProcess = require("./lib/lane-process")
 local Promotion = require("./lib/promotion")
@@ -38,17 +37,13 @@ local function sequence(fixture: Fixture, logs: { string }): Promotion.Sequence
 		held = function(channel: string, problem: string, detail: string?): string
 			return ("%s HOLD %s %s"):format(channel, problem, detail or "")
 		end,
-		log = function(line: string)
-			table.insert(logs, line)
-		end,
+		log = Double.collect(logs),
 	}
 end
 local function fixture(): Fixture
 	return { head = SOURCE, remote = SOURCE, dirty = false, staged = {}, published = {} }
 end
-return function(suite: Verify.Harness)
-	local test = Bdd.create(suite)
-	local describe, it, expect = test.describe, test.it, test.expect
+return spec(function(it, expect, describe, inDirectory)
 	describe("channel promotion sequence", function()
 		it("promotes one source through every channel in order and proves each publication", function()
 			local logs: { string } = {}
@@ -138,8 +133,10 @@ return function(suite: Verify.Harness)
 			expect(Promotion.stalled(beat, 130)):toBeNil()
 			expect(Promotion.stalled(beat, 131)):toBe('phase="build START" silent for 31s (limit 30s)')
 		end)
-		it("kills the process tree named by a stale heartbeat and returns the stall with the result", function()
-			Temporary.run(Temporary.root(), "promotion-supervise", function(root)
+		inDirectory(
+			"kills the process tree named by a stale heartbeat and returns the stall with the result",
+			"promotion-supervise",
+			function(root)
 				local killed: { number } = {}
 				local beatPath = root .. "/beat.txt"
 				local result, stalled = Promotion.supervise({ "stage" }, {
@@ -172,9 +169,8 @@ return function(suite: Verify.Harness)
 				expect(result.exitcode):toBe(137)
 				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
 				expect(fs.exists(beatPath)):toBe(false)
-				return true
-			end)
-		end)
+			end
+		)
 		local function supervision(root: string): Promotion.Supervision
 			return {
 				stopPath = root .. "/stop",
@@ -192,8 +188,10 @@ return function(suite: Verify.Harness)
 				interrupted = function() end,
 			}
 		end
-		it("ends a silent stage that never wrote a heartbeat, after sampling it, and keeps its output", function()
-			Temporary.run(Temporary.root(), "promotion-silent", function(root)
+		inDirectory(
+			"ends a silent stage that never wrote a heartbeat, after sampling it, and keeps its output",
+			"promotion-silent",
+			function(root)
 				local stage = supervision(root)
 				local seen: { string } = {}
 				stage.budget = 0
@@ -217,11 +215,12 @@ return function(suite: Verify.Harness)
 				end
 				expect(#LaneProcess.processes(child)):toBe(0)
 				expect(fs.exists(root .. "/stage.pid")):toBe(false)
-				return true
-			end)
-		end)
-		it("keeps the runner's reason when a captured stage times out or cannot start", function()
-			Temporary.run(Temporary.root(), "promotion-reason", function(root)
+			end
+		)
+		inDirectory(
+			"keeps the runner's reason when a captured stage times out or cannot start",
+			"promotion-reason",
+			function(root)
 				for code, expected in { [124] = "warn\nrunner reason", [127] = "warn\nrunner reason", [1] = "warn\n" } do
 					local stage = supervision(root)
 					stage.run = function(command: { string }, options: process.ProcessRunOptions): Promotion.Result
@@ -232,11 +231,12 @@ return function(suite: Verify.Harness)
 					expect(result.exitcode):toBe(code)
 					expect(result.stderr):toBe(expected)
 				end
-				return true
-			end)
-		end)
-		it("returns when the stage ends, even while a child that left its tree holds the output open", function()
-			Temporary.run(Temporary.root(), "promotion-pipe", function(root)
+			end
+		)
+		inDirectory(
+			"returns when the stage ends, even while a child that left its tree holds the output open",
+			"promotion-pipe",
+			function(root)
 				local stage = supervision(root)
 				stage.budget = 0
 				local started = os.clock()
@@ -248,23 +248,19 @@ return function(suite: Verify.Harness)
 				expect(stalled):toBeTruthy()
 				expect(result.exitcode):toBe(137)
 				expect(result.stdout):toBe("out\n")
-				return true
-			end)
-		end)
-		it("finishes killing the tree after the stage itself has died", function()
-			Temporary.run(Temporary.root(), "promotion-kill", function(root)
-				local stage = supervision(root)
-				stage.budget, stage.capture = 0, nil
-				local finished = false
-				stage.killTree = function(pid: number)
-					process.run({ "kill", "-KILL", tostring(pid) })
-					task.wait(0.5)
-					finished = true
-				end
-				expect((Promotion.supervise({ "sleep", "43" }, stage)).exitcode):toBe(137)
-				expect(finished):toBe(true)
-				return true
-			end)
+			end
+		)
+		inDirectory("finishes killing the tree after the stage itself has died", "promotion-kill", function(root)
+			local stage = supervision(root)
+			stage.budget, stage.capture = 0, nil
+			local finished = false
+			stage.killTree = function(pid: number)
+				process.run({ "kill", "-KILL", tostring(pid) })
+				task.wait(0.5)
+				finished = true
+			end
+			expect((Promotion.supervise({ "sleep", "43" }, stage)).exitcode):toBe(137)
+			expect(finished):toBe(true)
 		end)
 		it(
 			"ends a silent phase whose stage finishes during the callback, and does not call the stage passed",
@@ -293,8 +289,10 @@ return function(suite: Verify.Harness)
 				end)
 			end
 		)
-		it("ends the stage when its parent is gone and keeps it while the parent's state is unknown", function()
-			Temporary.run(Temporary.root(), "promotion-parent", function(root)
+		inDirectory(
+			"ends the stage when its parent is gone and keeps it while the parent's state is unknown",
+			"promotion-parent",
+			function(root)
 				local stage = supervision(root)
 				local asked, stalls = 0, 0
 				stage.onStall = function()
@@ -312,11 +310,12 @@ return function(suite: Verify.Harness)
 				expect(reason):toBe("parent_lost")
 				expect(result.exitcode):toBe(137)
 				expect(stalls):toBe(0)
-				return true
-			end)
-		end)
-		it("tries again after a failed kill and ends a later phase that goes silent too", function()
-			Temporary.run(Temporary.root(), "promotion-retry", function(root)
+			end
+		)
+		inDirectory(
+			"tries again after a failed kill and ends a later phase that goes silent too",
+			"promotion-retry",
+			function(root)
 				local stage = supervision(root)
 				stage.pidPath, stage.capture = nil, nil
 				local attempts: { number } = {}
@@ -350,9 +349,8 @@ return function(suite: Verify.Harness)
 				expect(attempts):toEqual({ 71, 71, 72 })
 				expect(samples):toEqual({ 71, 72 })
 				expect(stalled and stalled:match('^phase="upload" silent for')):toBeTruthy()
-				return true
-			end)
-		end)
+			end
+		)
 		it("bounds a call that never returns, reports progress and stops its later steps", function()
 			local value, problem = Promotion.bounded(Double.returns(7), 5)
 			expect(value):toBe(7)
@@ -389,9 +387,7 @@ return function(suite: Verify.Harness)
 					clock += 1
 					task.wait()
 				end,
-				log = function(line: string)
-					table.insert(logs, line)
-				end,
+				log = Double.collect(logs),
 				stallSeconds = 2,
 				attempts = 2,
 			}
@@ -496,4 +492,4 @@ return function(suite: Verify.Harness)
 			expect(ok):toBe(false)
 		end)
 	end)
-end
+end)

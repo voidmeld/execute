@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local Command = require("./command-result")
 local process = require("@std/process")
 local Candidate = {}
@@ -33,11 +34,7 @@ function Candidate.problem(candidate: Candidate, reader: Reader): string?
 	elseif not reader.clean() then
 		return "candidate_checkout_dirty"
 	end
-	local paths: { string } = {}
-	for path in candidate.files do
-		table.insert(paths, path)
-	end
-	table.sort(paths)
+	local paths = Ops.sortedKeys(candidate.files)
 	for _, path in paths do
 		local digest = reader.digest(path)
 		if digest == nil then

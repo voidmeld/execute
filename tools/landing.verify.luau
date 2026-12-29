@@ -233,9 +233,7 @@ return spec(function(_, expect, describe, inDirectory)
 					named = function(_, lane)
 						return { lane }
 					end,
-					command = function()
-						error("merged commands replace per-group commands")
-					end,
+					command = Double.fail("merged commands replace per-group commands"),
 					impacted = function(worktree, paths, from, tip)
 						expect(git(worktree, "diff", "--no-renames", "--name-only", from, tip)):toBe(
 							table.concat(paths, "\n")
@@ -299,9 +297,7 @@ return spec(function(_, expect, describe, inDirectory)
 					end,
 				}
 				policy.groups = groupsConfig
-				policy.progress = function(line: string)
-					table.insert(written, line)
-				end
+				policy.progress = Double.collect(written)
 				policy.commands = function()
 					return commands
 				end
@@ -361,17 +357,13 @@ return spec(function(_, expect, describe, inDirectory)
 					named = function(_, lane)
 						return { lane }
 					end,
-					command = function()
-						error("merged commands replace per-group commands")
-					end,
+					command = Double.fail("merged commands replace per-group commands"),
 					commands = function(groups)
 						return { { "/bin/sh", "-c", script, table.concat(groups, ",") } }
 					end,
 				}
 				policy.groups = groupsConfig
-				policy.progress = function(line: string)
-					table.insert(written, line)
-				end
+				policy.progress = Double.collect(written)
 				policy.commands = function()
 					return commands
 				end

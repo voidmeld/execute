@@ -3,6 +3,7 @@
 local Checks = require("@verify/src/checks")
 local Finish = require("./lib/check-result")
 local process = require("@std/process")
+local Ops = require("./lib/ops-util")
 
 local USAGE =
 	"usage: lute run <execute>/tools/check-comments.luau [--allow=<Luau pattern>]... [--license=<fragment>]... [--suffix=<.ext>]..."
@@ -13,16 +14,13 @@ local allowed = {
 	"^%-%-%s*lute%-lint%-",
 }
 local fragments: { string }, suffixes: { string } = {}, {}
-for index = 2, #process.args do
-	local key, value = process.args[index]:match("^%-%-(%l+)=(.+)$")
-	if key == "allow" and value then
+for key, value in Ops.flags(process.args, USAGE, { allow = true, license = true, suffix = true }) do
+	if key == "allow" then
 		table.insert(allowed, value)
-	elseif key == "license" and value then
+	elseif key == "license" then
 		table.insert(fragments, value)
-	elseif key == "suffix" and value then
-		table.insert(suffixes, value)
 	else
-		error(USAGE, 0)
+		table.insert(suffixes, value)
 	end
 end
 

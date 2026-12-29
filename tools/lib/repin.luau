@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 export type Pins = { [string]: { source: string, rev: string } }
 export type Change = { read name: string, read from: string, read to: string, read commit: string? }
 export type Recorded = { read source: string, read rev: string, read commit: string, read follows: string? }
@@ -211,17 +212,9 @@ local function follow(
 ): ({ [string]: string }?, string?)
 	local resolved = table.clone(requested)
 	local decided: { [string]: string } = {}
-	local leaders: { string } = {}
-	for leader in declared do
-		table.insert(leaders, leader)
-	end
-	table.sort(leaders)
+	local leaders = Ops.sortedKeys(declared)
 	for _, leader in leaders do
-		local names: { string } = {}
-		for name in declared[leader] do
-			table.insert(names, name)
-		end
-		table.sort(names)
+		local names = Ops.sortedKeys(declared[leader])
 		for _, name in names do
 			local want = declared[leader][name].rev
 			if current[name] and current[leader] then

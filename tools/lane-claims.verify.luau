@@ -32,9 +32,7 @@ return spec(function(_, expect, describe, inDirectory)
 					table.insert(starts, assert(cwd:match("([^/]+)$")) .. "/" .. argv[#argv])
 				end)
 				local policy = lanePolicy(1)
-				local function tick()
-					Queue.run(policy, "tick", repo, trees, deps)
-				end
+				local tick = Fixtures.tick(policy, repo, trees, deps)
 				local function brief(name: string, heavy: string)
 					fs.writeStringToFile(
 						root .. "/queue/" .. name .. ".txt",
@@ -150,9 +148,7 @@ return spec(function(_, expect, describe, inDirectory)
 					table.insert(starts, assert(cwd:match("([^/]+)$")))
 				end)
 				local policy = lanePolicy(1)
-				local function tick()
-					Queue.run(policy, "tick", repo, trees, deps)
-				end
+				local tick = Fixtures.tick(policy, repo, trees, deps)
 				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
 				tick()
 				expect(starts):toEqual({ "a" })
@@ -214,9 +210,7 @@ return spec(function(_, expect, describe, inDirectory)
 					table.insert(launched, argv[8])
 				end)
 				local policy = lanePolicy(1)
-				local function tick()
-					Queue.run(policy, "tick", repo, trees, deps)
-				end
+				local tick = Fixtures.tick(policy, repo, trees, deps)
 				fs.writeStringToFile(root .. "/queue/a.txt", "editor: no\ncap: 30m\nmodel: heavy\nWork.\n")
 				tick()
 				expect(launched):toEqual({ "first" })
@@ -271,9 +265,7 @@ return spec(function(_, expect, describe, inDirectory)
 			end)
 			local policy = lanePolicy(1, 7200)
 			policy.objectives = "BACKLOG.md"
-			local function tick()
-				Queue.run(policy, "tick", repo, trees, deps)
-			end
+			local tick = Fixtures.tick(policy, repo, trees, deps)
 			fs.writeStringToFile(
 				root .. "/queue/fast-1.txt",
 				"editor: no\ncap: 10m\nmodel: heavy\nobjective: speed\nWork.\n"

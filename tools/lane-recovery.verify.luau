@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local Host = require("./test-host")
 local fs = require("@std/fs")
 local spec = require("./spec")
@@ -18,10 +19,7 @@ return spec(function(it, expect, describe, inDirectory)
 				local root = repo .. "/ops"
 				local trees = repo .. "/trees"
 				local git = runGit
-				git(repo, "init", "-q", "-b", "trunk")
-				git(repo, "config", "user.name", "Fixture")
-				git(repo, "config", "user.email", "fixture@example.invalid")
-				git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+				Host.trunk(git, repo)
 				local trunk = git(repo, "rev-parse", "HEAD")
 				git(repo, "worktree", "add", "-q", "-b", "work/12-job", trees .. "/12-job", "trunk")
 				git(trees .. "/12-job", "commit", "-q", "--allow-empty", "-m", "first step")
@@ -42,9 +40,7 @@ return spec(function(it, expect, describe, inDirectory)
 				fs.move(land .. "/" .. busy, land .. "/" .. busy:gsub("%.txt$", ".running"))
 				local printed: { string } = {}
 				local deps = realHost({ "true" })
-				deps.print = function(line: string)
-					table.insert(printed, line)
-				end
+				deps.print = Double.collect(printed)
 				deps.helpers = function(): { [string]: boolean }
 					return {}
 				end
@@ -105,10 +101,7 @@ return spec(function(it, expect, describe, inDirectory)
 				local root = repo .. "/ops"
 				local trees = repo .. "/trees"
 				local git = runGit
-				git(repo, "init", "-q", "-b", "trunk")
-				git(repo, "config", "user.name", "Fixture")
-				git(repo, "config", "user.email", "fixture@example.invalid")
-				git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+				Host.trunk(git, repo)
 				local land = root .. "/land-queue"
 				for _, name in { "clean", "dirty", "rebasing" } do
 					local tree = trees .. "/" .. name
@@ -130,9 +123,7 @@ return spec(function(it, expect, describe, inDirectory)
 				local printed: { string } = {}
 				local landed: { string } = {}
 				local deps = realHost({ "true" })
-				deps.print = function(line: string)
-					table.insert(printed, line)
-				end
+				deps.print = Double.collect(printed)
 				deps.land = function(_: string, entries: { LandQueue.Request }): string | number
 					for _, entry in entries do
 						table.insert(landed, entry.name)

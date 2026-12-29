@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local spec = require("./spec")
 local PhaseTiming = require("./lib/phase-timing")
 local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> ())
@@ -8,9 +9,7 @@ local function fixture(): (PhaseTiming.Timer, { string }, (seconds: number) -> (
 		clock = function(): number
 			return now
 		end,
-		log = function(line: string)
-			table.insert(logs, line)
-		end,
+		log = Double.collect(logs),
 	})
 	return timer, logs, function(seconds: number)
 		now += seconds

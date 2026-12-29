@@ -1,4 +1,5 @@
 --!strict
+local Fixtures = require("../../tools/test-fixtures")
 local Double = require("../../tools/test-double")
 local Candidate = require("../../tools/lib/release-candidate")
 local spec = require("../../tools/spec")
@@ -80,9 +81,7 @@ return spec(function(it, expect, describe)
 			local taken = plan("two", "two")
 			expect(production.prepare(taken)):toBe("place_owned_by_transaction:release:lobby")
 			at.files["journal/release@lobby.one.result-1.json"] = at.files["journal/production@lobby.one.result-1.json"]
-			local ok, problem = pcall(open(at).run, "one", at.host, nil)
-			expect(ok):toBe(false)
-			expect(tostring(problem)):toContain("journal/release@lobby.one.result-1.json")
+			Fixtures.expectMatch("journal/release@lobby.one.result-1.json", pcall(open(at).run, "one", at.host, nil))
 			at = world()
 			expect(release(at, "one").ok):toBe(true)
 			local record = "journal/release@lobby.one.result-1.json"
@@ -316,17 +315,16 @@ return spec(function(it, expect, describe)
 			expect(transaction.prepare(twice)):toBe("transaction_place_name_invalid:lobby")
 			at.files["journal/transaction@release.one.plan.json"] =
 				assert(at.files["journal/transaction@release.one.plan.json"]):gsub('"count":3', '"count":4')
-			local ok, problem = pcall(transaction.state, "one")
-			expect(ok):toBe(false)
-			expect(tostring(problem)):toContain("journal/transaction@release.one.plan.json")
+			Fixtures.expectMatch("journal/transaction@release.one.plan.json", pcall(transaction.state, "one"))
 		end)
 		it("never takes over a file of another tool", function()
 			for _, path in { "journal/transaction@release.json", "journal/place@12.json" } do
 				local at = world()
 				at.files[path] = '{"id":"theirs"}'
-				local ok, problem = pcall(open(at).prepare, plan("one", "one"), nil)
-				expect(ok):toBe(false)
-				expect(tostring(problem)):toContain("not a transaction record: " .. path)
+				Fixtures.expectMatch(
+					"not a transaction record: " .. path,
+					pcall(open(at).prepare, plan("one", "one"), nil)
+				)
 				expect(at.files[path]):toBe('{"id":"theirs"}')
 				expect(at.files["journal/release@lobby.one.rbxl"]):toBeNil()
 			end

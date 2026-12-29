@@ -250,6 +250,13 @@ local function screen(
 	end
 	assert(clean(run, config) == tip, "precheck changed the lane commit: " .. name)
 end
+local function invoke(peers: Peers.Source, commands: Peers.Commands, argv: { string }, cwd: string): string
+	local result = commands.run(argv, cwd, peers)
+	if not Command.passed(result) then
+		error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
+	end
+	return (result.stdout:gsub("[\r\n]+$", ""))
+end
 local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	review(policy, config, name)
 	if not policy.precheck then
@@ -257,11 +264,7 @@ local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 	end
 	local host, peers = policy.commands(config), policy.peers(config)
 	local function run(argv: { string }, cwd: string): string
-		local result = host.run(argv, cwd, peers)
-		if not Command.passed(result) then
-			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
-		end
-		return (result.stdout:gsub("[\r\n]+$", ""))
+		return invoke(peers, host, argv, cwd)
 	end
 	local tip = clean(run, config)
 	local base = run({ "git", "merge-base", config.remote .. "/" .. config.main, tip }, config.worktree)
@@ -269,6 +272,7 @@ local function screenAtEnqueue(policy: Policy, config: Config, name: string)
 end
 
 return {
+	invoke = invoke,
 	readPending = readPending,
 	writePending = writePending,
 	joinReasons = joinReasons,

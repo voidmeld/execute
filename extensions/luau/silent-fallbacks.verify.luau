@@ -1,4 +1,6 @@
 --!strict
+local Ops = require("../../tools/lib/ops-util")
+local Double = require("../../tools/test-double")
 local SilentFallbacks = require("./silent-fallbacks")
 local spec = require("../../tools/spec")
 local SELECTED = "area/Selected.luau"
@@ -26,11 +28,7 @@ local function run(
 	entries: { SilentFallbacks.Entry },
 	files: { [string]: string }
 ): (number, string)
-	local paths: { string } = {}
-	for path in files do
-		table.insert(paths, path)
-	end
-	table.sort(paths)
+	local paths = Ops.sortedKeys(files)
 	local output: { string } = {}
 	local code = SilentFallbacks.check({
 		config = CONFIG,
@@ -41,9 +39,7 @@ local function run(
 		read = function(path: string): string
 			return assert(files[path])
 		end,
-	}, function(line: string)
-		table.insert(output, line)
-	end)
+	}, Double.collect(output))
 	return code, table.concat(output, "\n")
 end
 local function rules(source: string, path: string?): { string }

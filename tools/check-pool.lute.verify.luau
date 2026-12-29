@@ -195,9 +195,7 @@ return spec(function(it, expect)
 		plan.record({ "skip", "other", "a" })
 		plan.record({ "b", "other", "skip" })
 		expect({ plan.run, plan.reused, recorded }):toEqual({ { "skip", "b" }, { "a", "c" }, { "b" } })
-		CheckPool.reuse({ "skip" }, function()
-			error("unexpected lookup")
-		end, Double.returns(false)).record({ "skip" })
+		CheckPool.reuse({ "skip" }, Double.fail("unexpected lookup"), Double.returns(false)).record({ "skip" })
 		Temporary.run(Temporary.root(), "pool-cache", function(root)
 			local cache = Runner.host(root .. "/.git/passes", "runtime", process.run)
 			local git = cache.git(root)
@@ -256,9 +254,7 @@ return spec(function(it, expect)
 				sampleSeconds = 5,
 				patienceSeconds = 10,
 				clock = pool.clock,
-				onHold = function(reason: string)
-					table.insert(holds, reason)
-				end,
+				onHold = Double.collect(holds),
 				onWaive = function(reason: string, waited: number)
 					table.insert(waives, ("%d:%s"):format(waited, reason))
 				end,

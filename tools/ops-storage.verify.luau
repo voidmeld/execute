@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Slots = require("./lib/ops-slots")
@@ -79,19 +80,10 @@ return spec(function(_, expect, describe, inDirectory)
 					end
 				)
 				wait("000000000005", "o")
-				Slots.withRun(
-					root,
-					true,
-					1,
-					function(reserve)
-						Slots.release(root, reserve("release"))
-						return true
-					end,
-					identity,
-					function()
-						error("priority waited behind an ordinary reservation")
-					end
-				)
+				Slots.withRun(root, true, 1, function(reserve)
+					Slots.release(root, reserve("release"))
+					return true
+				end, identity, Double.reject("priority waited behind an ordinary reservation"))
 				local first = wait("000000000006", "p")
 				local held = 0
 				Slots.withRun(
@@ -136,9 +128,7 @@ return spec(function(_, expect, describe, inDirectory)
 					valid = function(id)
 						return id:match("^%d+$") ~= nil
 					end,
-					legacy = function()
-						error("unneeded legacy inventory")
-					end,
+					legacy = Double.fail("unneeded legacy inventory"),
 					pinned = function()
 						return { ["receipts/3.payload"] = true }
 					end,

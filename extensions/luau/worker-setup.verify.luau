@@ -49,25 +49,19 @@ return spec(function(it, expect, describe)
 			local existing: { [string]: boolean } = { build = true }
 			local skipped = WorkerSetup.directoryStep("build", function(path: string): boolean
 				return existing[path] == true
-			end, function(path: string)
-				table.insert(created, path)
-			end)
+			end, Double.collect(created))
 			assert(skipped.status == "SKIP")
 			expect(#created):toBe(0)
 			local made = WorkerSetup.directoryStep("build/generated", function(path: string): boolean
 				return existing[path] == true
-			end, function(path: string)
-				table.insert(created, path)
-			end)
+			end, Double.collect(created))
 			assert(made.status == "PASS")
 			expect(created[1]):toBe("build/generated")
 		end)
 		it("fails a directory step that throws", function()
 			local failed = WorkerSetup.directoryStep("build", function(): boolean
 				return false
-			end, function()
-				error("read-only filesystem")
-			end)
+			end, Double.reject("read-only filesystem"))
 			assert(failed.status == "FAIL")
 			expect(failed.detail):toContain("read-only filesystem")
 		end)

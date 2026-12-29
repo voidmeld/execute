@@ -147,9 +147,7 @@ return spec(function(_, expect, _, inDirectory)
 						count += 1
 						return 0, "passed", "log"
 					end,
-					wait = function()
-						error("no wait")
-					end,
+					wait = Double.reject("no wait"),
 					finish = function() end,
 					log = function() end,
 				})
@@ -272,9 +270,7 @@ return spec(function(_, expect, _, inDirectory)
 			named = function(_, name)
 				return { name }
 			end,
-			command = function()
-				error("expected combined groups")
-			end,
+			command = Double.fail("expected combined groups"),
 			commands = function(selected)
 				return { { "groups", table.concat(selected, ",") } }
 			end,

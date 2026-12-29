@@ -1,4 +1,5 @@
 --!strict
+local Double = require("./test-double")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Batch = require("./lib/land-batch")
@@ -133,21 +134,26 @@ return spec(function(_, expect, describe, inDirectory)
 				local lines: { string } = {}
 				local owner: string? = nil
 				local function tick()
-					Queue.drain(dir, dir, function(_, entries)
-						local names: { string } = {}
-						for _, entry in entries do
-							table.insert(names, entry.name)
+					Queue.drain(
+						dir,
+						dir,
+						function(_, entries)
+							local names: { string } = {}
+							for _, entry in entries do
+								table.insert(names, entry.name)
+							end
+							table.insert(calls, table.concat(names, " "))
+							owner = "running"
+							return 77
+						end,
+						Double.collect(lines),
+						function()
+							return owner
+						end,
+						function(lane)
+							return tips[lane]
 						end
-						table.insert(calls, table.concat(names, " "))
-						owner = "running"
-						return 77
-					end, function(line)
-						table.insert(lines, line)
-					end, function()
-						return owner
-					end, function(lane)
-						return tips[lane]
-					end)
+					)
 				end
 				tick()
 				expect(calls):toEqual({ "steady moved release" })
@@ -195,9 +201,7 @@ return spec(function(_, expect, describe, inDirectory)
 							owner = "running"
 							return 77
 						end,
-						function(line)
-							table.insert(lines, line)
-						end,
+						Double.collect(lines),
 						function()
 							return owner
 						end,
@@ -299,16 +303,12 @@ return spec(function(_, expect, describe, inDirectory)
 							owner = "running"
 							return 77
 						end,
-						function(line)
-							table.insert(logged, line)
-						end,
+						Double.collect(logged),
 						function()
 							return owner
 						end,
 						nil,
-						function(lane)
-							table.insert(restacked, lane)
-						end
+						Double.collect(restacked)
 					)
 				end
 				tick()
