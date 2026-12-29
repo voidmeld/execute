@@ -108,6 +108,7 @@ Depth-first file walker (`kind` values `file`/`dir`) and allowlist reconciler. T
 | Export | Behavior |
 | --- | --- |
 | `SourceScan.normalize(text, limit) -> string` | Trims, collapses whitespace runs to one space, caps at `limit` bytes. |
+| `SourceScan.matchesAny(text, patterns) -> boolean` | True if `text` matches one of the Lua patterns. |
 | `SourceScan.inRoots(path, roots) -> boolean` | True if `path` equals or lies under a root. |
 | `SourceScan.collect(roots, host, pattern) -> { string }` | Files under existing `roots` matching `pattern` in name order. |
 | `SourceScan.reconcile<Hit, Entry>(hits, entries, hitKey, entryKey) -> Reconciled<Hit, Entry>` | Unmatched hits (input order) and unused entries. |

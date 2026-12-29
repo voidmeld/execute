@@ -191,7 +191,7 @@ Types: `HostLoad.Sample`, `HostLoad.Probe`, `HostLoad.Swap`, `HostLoad.SwapProbe
 [Bloat check](checks.md#bloat-check). Types: `BloatCheck.Policy`, `BloatCheck.Rule`, `BloatCheck.Literals`, `BloatCheck.Dates`, `BloatCheck.Report`, `BloatCheck.Finding`, `BloatCheck.Tree`, `BloatCheck.CachedFile`, `BloatCheck.Cache`.
 
 - `BloatCheck.policy(value) -> Policy`: Validates a loaded policy table and fills omitted sections. Throws the field and the expected value.
-- `BloatCheck.audit(policy, paths, read) -> Report`, `BloatCheck.auditCached(policy, paths, read, keyOf?, cache?) -> (Report, Cache)`: Findings by path, tree totals and overall counts; `auditCached` reuses per-file summaries when `BloatCheck.fingerprint(policy)` and `keyOf(path)` match.
+- `BloatCheck.audit(policy, paths, read) -> Report`, `BloatCheck.auditCached(policy, paths, read, keyOf?, cache?) -> (Report, Cache)`: Findings by path, tree totals and overall counts; `auditCached` reuses per-file summaries when `BloatCheck.fingerprint(policy)` and `keyOf(path)` match. `BloatCheck.check(config) -> ({ string }, Report?)` runs the policy file named by `config.policy` on the repository without a cache and returns printable findings.
 - `BloatCheck.matches(path, glob) -> boolean`, `BloatCheck.literalShare(text) -> number`: The path rule and the measured share, for choosing policy values.
 
 ### `tools/lib/derived-cache.luau`

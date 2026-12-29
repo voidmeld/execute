@@ -4,6 +4,13 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.69.0
+
+- Added the packaged `ResearchGate` command ([command](tools/research-gate.luau), [module](tools/lib/research-gate.luau)) and [`YardsticksHost`](tools/lib/yardsticks-host.luau), which checks a yardstick map against its shelf and acceptance ledgers.
+- **Breaking:** `CheckBloat` and `BloatCheck` run the checker in Verify `v0.32.0` and need that package installed. Repin both packages [together](docs/UPGRADING.md#0690). Types, functions and findings are unchanged, `BloatCheck.check` is new, and the first run rebuilds the cache.
+- Depend on Verify `v0.32.0`; new products scaffolded with `--roblox-ecosystem` start on it too.
+- Removed every `.luau` size ratchet, shared the lane, landing, Git and extension test fixtures, and consolidated repeated library helpers. One delegate spec replaces copies of the specs that Verify owns.
+
 ## 0.68.0
 
 - Added incremental per-file caching to [`BloatCheck` and `CheckBloat`](docs/api/checks.md#bloat-check) (`BloatCheck.fingerprint`, `BloatCheck.auditCached`, `<git-dir>/execute-bloat-cache.json` keyed by Git blob SHA and stat metadata, bypassed with `EXECUTE_BLOAT_FRESH=1`).

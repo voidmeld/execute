@@ -39,15 +39,15 @@ pull request. A changed specification must run through Verify.
 | Product checks | [command](../templates/product/tools/check.luau), [agentic policy](../templates/product/tools/agentic.policy), [bloat policy](../templates/product/tools/bloat.policy), [format](../templates/product/stylua.toml), [lint](../templates/product/lint.config.luau), [configuration](../templates/product/config.luau), [comments](../tools/check-comments.luau) | [product check spec](../tools/product-scaffold.verify.luau) |
 | Acceptance | [ledger](../templates/ACCEPTANCE.template.md), [checklist](../tools/lib/checklist.luau), [file reader](../tools/lib/checklist-host.luau), [command](../tools/checklist-burndown.luau), [burn-down](../templates/product/tools/burndown.luau) | [checklist spec](../tools/checklist.verify.luau), [reader spec](../tools/checklist-host.verify.luau) |
 | Feature map | [map](../templates/FEATURES.template.md), [checklist](../tools/lib/checklist.luau), [command](../tools/check-features.luau) | [checklist spec](../tools/checklist.verify.luau), [command spec](../tools/checklist-host.verify.luau) |
-| call-scanner | [module](../extensions/luau/call-scanner.luau) | [spec](../extensions/luau/call-scanner.verify.luau) |
+| call-scanner | [module](../extensions/luau/call-scanner.luau) | [delegate spec](../tools/verify-delegates.lute.verify.luau) |
 | config-source | [module](../extensions/luau/config-source.luau) | [spec](../extensions/luau/config-source.verify.luau) |
 | impacted-groups | [module](../extensions/luau/impacted-groups.luau) | [spec](../extensions/luau/impacted-groups.verify.luau) |
 | lane-hygiene | [module](../extensions/luau/lane-hygiene.luau) | [spec](../extensions/luau/lane-hygiene.verify.luau) |
 | pass-records | [module](../extensions/luau/pass-records.luau) | [spec](../extensions/luau/pass-records.verify.luau) |
-| register-limit | [module](../extensions/luau/register-limit.luau) | [spec](../extensions/luau/register-limit.verify.luau) |
+| register-limit | [module](../extensions/luau/register-limit.luau) | [delegate spec](../tools/verify-delegates.lute.verify.luau) |
 | scoped-checks | [module](../extensions/luau/scoped-checks.luau) | [spec](../extensions/luau/scoped-checks.verify.luau) |
-| silent-fallbacks | [module](../extensions/luau/silent-fallbacks.luau) | [spec](../extensions/luau/silent-fallbacks.verify.luau) |
-| source-scan | [module](../extensions/luau/source-scan.luau) | [spec](../extensions/luau/source-scan.verify.luau) |
+| silent-fallbacks | [module](../extensions/luau/silent-fallbacks.luau) | [delegate spec](../tools/verify-delegates.lute.verify.luau) |
+| source-scan | [module](../extensions/luau/source-scan.luau) | [delegate spec](../tools/verify-delegates.lute.verify.luau) |
 | unit-reuse | [module](../extensions/luau/unit-reuse.luau) | [spec](../extensions/luau/unit-reuse.verify.luau), [real Git spec](../tools/unit-reuse.lute.verify.luau) |
 | impact inputs | [pins](../extensions/luau/pin-links.luau), [scan roots](../extensions/luau/scan-roots.luau), [projects](../extensions/roblox/project-links.luau) | [pin spec](../extensions/luau/pin-links.verify.luau), [scan spec](../extensions/luau/scan-roots.verify.luau), [project spec](../extensions/roblox/project-links.verify.luau) |
 | worker-setup | [module](../extensions/luau/worker-setup.luau) | [spec](../extensions/luau/worker-setup.verify.luau) |

@@ -1,6 +1,5 @@
 --!strict
 local PassRecords = require("../extensions/luau/pass-records")
-local SourceScan = require("../extensions/luau/source-scan")
 local Verify = require("@verify/src/core")
 local WorkerSetup = require("../extensions/luau/worker-setup")
 local Extensions = {}
@@ -10,23 +9,6 @@ end
 function Extensions.expectRefusal(reason: string?, value: unknown, problem: string?)
 	Verify.expect(value == nil):toBe(true)
 	Verify.expect(problem):toBe(reason)
-end
-function Extensions.treeHost(tree: { [string]: { string } }): SourceScan.Host
-	local function kind(path: string): string
-		if tree[path] ~= nil then
-			return "dir"
-		end
-		return if string.match(path, "%.%a+$") ~= nil then "file" else "other"
-	end
-	return {
-		exists = function(path: string): boolean
-			return kind(path) ~= "other"
-		end,
-		kind = kind,
-		children = function(path: string): { string }
-			return tree[path] or {}
-		end,
-	}
 end
 function Extensions.memoryStore(clock: { now: number }): (PassRecords.Store, { [string]: string })
 	local files: { [string]: string } = {}
