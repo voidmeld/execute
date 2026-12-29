@@ -2,7 +2,9 @@
 local Files = require("./ops-files")
 local LandQueue = require("./land-queue")
 local LaneProcess = require("./lane-process")
+local Ops = require("./ops-util")
 local ReleaseOutcome = require("./release-outcome")
+local State = require("./lane-state")
 local fs = require("@std/fs")
 export type Item = { text: string, move: string?, broken: boolean?, kind: string?, lane: string? }
 export type Source = { name: string, read: () -> { Item } }
@@ -141,11 +143,7 @@ function Brief.compose(sources: { Source }, idle: string, limit: number): string
 	return table.concat(lines, "\n")
 end
 local function lines(text: string): { string }
-	local rows: { string } = {}
-	for line in text:gmatch("[^\n]+") do
-		table.insert(rows, line)
-	end
-	return rows
+	return Ops.matches(text, "[^\n]+")
 end
 function Brief.branches(config: Lanes, host: Host): { Branch }
 	local found: { Branch } = {}
@@ -208,19 +206,6 @@ function Brief.branches(config: Lanes, host: Host): { Branch }
 	end
 	return found
 end
-local function names(directory: string): { string }
-	local found: { string } = {}
-	if fs.exists(directory) then
-		for _, entry in fs.listDirectory(directory) do
-			local name = entry.name:match("^([%w][%w_%.%-]*)%.txt$")
-			if entry.type == "file" and name then
-				table.insert(found, name)
-			end
-		end
-	end
-	table.sort(found)
-	return found
-end
 local function activity(tree: string, host: Host): number
 	local latest = host.modified(tree .. "/.git") or 0
 	local committed = host.run({ "git", "log", "-1", "--format=%ct" }, tree):match("%d+")
@@ -237,7 +222,7 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 	local held = LandQueue.held(root .. "/land-queue")
 	local parked: { [string]: boolean } = {}
 	for _, directory in { "queue", "hold", "next" } do
-		for _, lane in names(root .. "/" .. directory) do
+		for _, lane in State.names(root .. "/" .. directory, Ops.LANE_NAME) do
 			parked[lane] = true
 		end
 	end
@@ -271,7 +256,7 @@ function Brief.lanes(config: Lanes, host: Host, branches: { Branch }): { Item }
 			lane = lane,
 		})
 	end
-	for _, lane in names(root .. "/" .. config.markers) do
+	for _, lane in State.names(root .. "/" .. config.markers, Ops.LANE_NAME) do
 		running[lane] = true
 		local brief = root .. "/" .. config.markers .. "/" .. lane .. ".txt"
 		local tree = config.trees .. "/" .. lane
@@ -360,7 +345,4 @@ function Brief.landings(config: Lanes, host: Host, branches: { Branch }): { Item
 	end
 	return items
 end
-
-local api = Brief
-
-return { api = api }
+return { api = Brief }

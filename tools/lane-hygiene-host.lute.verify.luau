@@ -1,14 +1,12 @@
 --!strict
+local Double = require("./test-double")
+local Host = require("./test-host")
 local LaneProcess = require("./lib/lane-process")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local hygiene = require("./lib/lane-hygiene-host")
 local process = require("@std/process")
-local function git(cwd: string, ...: string): string
-	local result = process.run({ "git", ... }, { cwd = cwd })
-	assert(result.ok, result.stderr)
-	return result.stdout
-end
+local git = Host.git(process.run)
 local function base(root: string): (string, string)
 	local repo = root .. "/primary"
 	git(root, "init", "-qb", "main", repo)
@@ -47,9 +45,7 @@ return spec(function(_, expect, describe, inDirectory)
 				local lines: { string } = {}
 				hygiene({ repo = repo, trunk = "main", lanesRoot = trees }, function(name: string): boolean
 					return name == "active"
-				end, function(line: string)
-					table.insert(lines, line)
-				end)
+				end, Double.collect(lines))
 				local output = table.concat(lines, "\n")
 				expect(output):toContain("REMOVED squash ")
 				expect(output):toContain("UNLANDED conflict 1 ")
@@ -91,9 +87,7 @@ return spec(function(_, expect, describe, inDirectory)
 						extraManagedRoots = { "snapshots", "../physical lanes/build cache" },
 					}, function(): boolean
 						return false
-					end, function(line: string)
-						table.insert(lines, line)
-					end)
+					end, Double.collect(lines))
 					return table.concat(lines, "\n")
 				end
 				local ok, running = pcall(pass)

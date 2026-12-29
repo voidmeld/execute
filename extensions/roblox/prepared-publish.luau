@@ -236,10 +236,7 @@ function PreparedPublish.run(policy: Policy, host: Host, input: Input): Outcome
 	if unretained then
 		return refusal(unretained, target.name)
 	end
-	local pending: { [string]: json.Value } = {}
-	for name, entry in policy.fields or {} do
-		pending[name] = entry
-	end
+	local pending: { [string]: json.Value } = table.clone(policy.fields or {})
 	pending.contract = policy.contract
 	pending.status = "PENDING"
 	pending.target = target.name

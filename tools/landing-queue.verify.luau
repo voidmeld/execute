@@ -1,8 +1,42 @@
 --!strict
+local Double = require("./test-double")
+local Landings = require("./test-landing")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Batch = require("./lib/land-batch")
 local Queue = require("./lib/land-queue")
+type Detached = { owner: string?, batches: { string }, lines: { string }, tick: () -> () }
+type Watch = {
+	label: ((entries: { Queue.Request }) -> string)?,
+	tip: Queue.Tip?,
+	restack: Queue.Restack?,
+	clean: Queue.Clean?,
+}
+local function detached(dir: string, watch: Watch): Detached
+	local state: Detached = { owner = nil, batches = {}, lines = {}, tick = function() end }
+	local label = watch.label or Landings.names
+	state.tick = function()
+		Queue.drain(
+			dir,
+			dir,
+			function(_, entries)
+				table.insert(state.batches, label(entries))
+				state.owner = "running"
+				return 77
+			end,
+			Double.collect(state.lines),
+			function()
+				return state.owner
+			end,
+			watch.tip,
+			watch.restack,
+			nil,
+			nil,
+			watch.clean
+		)
+	end
+	return state
+end
 return spec(function(_, expect, describe, inDirectory)
 	describe("reviewed landings", function()
 		inDirectory("updates a waiting lane's release reason before it lands alone", "landing-reason", function(dir)
@@ -43,15 +77,7 @@ return spec(function(_, expect, describe, inDirectory)
 				Queue.enqueue(dir, "first", "Production fix: restore entry")
 				Queue.enqueue(dir, "second", "FIX: restore loading")
 				local batches: { string } = {}
-				local function land(_: string, entries: { Queue.Request }): string
-					local names, results = {}, {}
-					for _, entry in entries do
-						table.insert(names, entry.name)
-						table.insert(results, "LANDED " .. entry.name .. " abc")
-					end
-					table.insert(batches, table.concat(names, " "))
-					return table.concat(results, "\n")
-				end
+				local land = Landings.lander(batches)
 				while Queue.waiting(dir) > 0 do
 					Queue.drain(dir, dir, land, function() end)
 				end
@@ -90,10 +116,8 @@ return spec(function(_, expect, describe, inDirectory)
 				Queue.enqueue(dir, "last", "last change")
 				local calls: { string } = {}
 				local function land(_: string, entries: { Queue.Request }): string
-					local names: { string } = {}
 					local lines: { string } = {}
 					for _, entry in entries do
-						table.insert(names, entry.name .. "/" .. (entry.reason or ""))
 						table.insert(
 							lines,
 							if entry.name == "broken"
@@ -101,7 +125,7 @@ return spec(function(_, expect, describe, inDirectory)
 								else "LANDED " .. entry.name .. " abc"
 						)
 					end
-					table.insert(calls, table.concat(names, " "))
+					table.insert(calls, Landings.reasons(entries))
 					Queue.enqueue(dir, "later")
 					return table.concat(lines, "\n")
 				end
@@ -129,42 +153,27 @@ return spec(function(_, expect, describe, inDirectory)
 				Queue.enqueue(dir, "moved")
 				Queue.enqueue(dir, "release", "publish")
 				local tips: { [string]: string } = { steady = "aaa", moved = "bbb", release = "ccc" }
-				local calls: { string } = {}
-				local lines: { string } = {}
-				local owner: string? = nil
-				local function tick()
-					Queue.drain(dir, dir, function(_, entries)
-						local names: { string } = {}
-						for _, entry in entries do
-							table.insert(names, entry.name)
-						end
-						table.insert(calls, table.concat(names, " "))
-						owner = "running"
-						return 77
-					end, function(line)
-						table.insert(lines, line)
-					end, function()
-						return owner
-					end, function(lane)
+				local batch = detached(dir, {
+					tip = function(lane)
 						return tips[lane]
-					end)
-				end
-				tick()
-				expect(calls):toEqual({ "steady moved release" })
-				owner = nil
+					end,
+				})
+				batch.tick()
+				expect(batch.batches):toEqual({ "steady moved release" })
+				batch.owner = nil
 				tips.moved = "ddd"
-				tick()
-				expect(calls):toEqual({ "steady moved release", "steady" })
+				batch.tick()
+				expect(batch.batches):toEqual({ "steady moved release", "steady" })
 				expect(Queue.failed(dir).steady):toBeFalsy()
 				expect(Queue.held(dir).steady):toBeTruthy()
 				expect(Queue.failed(dir).moved):toBeTruthy()
 				expect(Queue.failed(dir).release):toBeTruthy()
-				expect(table.concat(lines, "\n")):toContain("REQUEUED steady")
-				owner = nil
-				tick()
-				expect(calls):toEqual({ "steady moved release", "steady" })
+				expect(table.concat(batch.lines, "\n")):toContain("REQUEUED steady")
+				batch.owner = nil
+				batch.tick()
+				expect(batch.batches):toEqual({ "steady moved release", "steady" })
 				expect(Queue.failed(dir).steady):toBeTruthy()
-				expect(lines[#lines]):toContain("FAIL steady interrupted landing twice")
+				expect(batch.lines[#batch.lines]):toContain("FAIL steady interrupted landing twice")
 				expect(Queue.held(dir).steady):toBeTruthy()
 			end
 		)
@@ -179,49 +188,24 @@ return spec(function(_, expect, describe, inDirectory)
 				local tips: { [string]: string } = { rebased = "aaa", dirty = "bbb", rebasing = "ccc", release = "ddd" }
 				local problems: { [string]: string } =
 					{ dirty = "its worktree has changes", rebasing = "its worktree is mid-rebase or off its branch" }
-				local calls: { string } = {}
-				local lines: { string } = {}
-				local owner: string? = nil
-				local function tick()
-					Queue.drain(
-						dir,
-						dir,
-						function(_, entries)
-							local names: { string } = {}
-							for _, entry in entries do
-								table.insert(names, entry.name)
-							end
-							table.insert(calls, table.concat(names, " "))
-							owner = "running"
-							return 77
-						end,
-						function(line)
-							table.insert(lines, line)
-						end,
-						function()
-							return owner
-						end,
-						function(lane)
-							return tips[lane]
-						end,
-						nil,
-						nil,
-						nil,
-						function(lane)
-							return problems[lane]
-						end
-					)
-				end
-				tick()
-				expect(calls):toEqual({ "rebased dirty rebasing release" })
-				owner = nil
+				local batch = detached(dir, {
+					tip = function(lane)
+						return tips[lane]
+					end,
+					clean = function(lane)
+						return problems[lane]
+					end,
+				})
+				batch.tick()
+				expect(batch.batches):toEqual({ "rebased dirty rebasing release" })
+				batch.owner = nil
 				for lane, tip in tips do
 					tips[lane] = tip .. "+main"
 				end
-				tick()
-				expect(calls):toEqual({ "rebased dirty rebasing release", "rebased" })
+				batch.tick()
+				expect(batch.batches):toEqual({ "rebased dirty rebasing release", "rebased" })
 				expect(Queue.failed(dir).rebased):toBeFalsy()
-				expect(table.concat(lines, "\n")):toContain(
+				expect(table.concat(batch.lines, "\n")):toContain(
 					"REQUEUED rebased: its landing process ended with the lane's worktree clean"
 				)
 				local results = fs.readFileToString(dir .. "/results")
@@ -232,10 +216,10 @@ return spec(function(_, expect, describe, inDirectory)
 					"\tFAIL rebasing interrupted landing and its worktree is mid-rebase or off its branch. Review before enqueuing again.\n"
 				)
 				expect(results):toContain("\tFAIL release interrupted landing. Review before enqueuing again.\n")
-				owner = nil
-				tick()
+				batch.owner = nil
+				batch.tick()
 				expect(Queue.failed(dir).rebased):toBeTruthy()
-				expect(lines[#lines]):toContain("FAIL rebased interrupted landing twice")
+				expect(batch.lines[#batch.lines]):toContain("FAIL rebased interrupted landing twice")
 			end
 		)
 		inDirectory(
@@ -244,35 +228,22 @@ return spec(function(_, expect, describe, inDirectory)
 			function(dir)
 				local first = Queue.enqueue(dir, "first", "approved")
 				Queue.enqueue(dir, "second")
-				local calls: { string } = {}
-				local owner: string? = "original"
-				local function tick()
-					Queue.drain(dir, dir, function(_, entries)
-						local names: { string } = {}
-						for _, entry in entries do
-							table.insert(names, entry.name .. "/" .. (entry.reason or ""))
-						end
-						table.insert(calls, table.concat(names, " "))
-						owner = "running"
-						return 77
-					end, function() end, function()
-						return owner
-					end)
-				end
-				tick()
+				local batch = detached(dir, { label = Landings.reasons })
+				batch.owner = "original"
+				batch.tick()
 				Queue.enqueue(dir, "next", "next release")
-				tick()
-				expect(calls):toEqual({ "first/approved second/" })
+				batch.tick()
+				expect(batch.batches):toEqual({ "first/approved second/" })
 				expect(Queue.held(dir).second):toBeTruthy()
 				fs.writeStringToFile(
 					dir .. "/" .. first:gsub("%.txt$", ".log"),
 					"LANDED first abcdef\nFAIL second: check failed\n"
 				)
-				owner = "recycled"
-				tick()
+				batch.owner = "recycled"
+				batch.tick()
 				expect(Queue.failed(dir).first):toBeFalsy()
 				expect(Queue.failed(dir).second):toBeTruthy()
-				expect(calls):toEqual({ "first/approved second/", "next/next release" })
+				expect(batch.batches):toEqual({ "first/approved second/", "next/next release" })
 			end
 		)
 		inDirectory(
@@ -282,36 +253,9 @@ return spec(function(_, expect, describe, inDirectory)
 				local first = Queue.enqueue(dir, "early")
 				Queue.enqueue(dir, "conflict")
 				Queue.enqueue(dir, "late")
-				local owner: string? = nil
 				local restacked: { string } = {}
-				local logged: { string } = {}
-				local startedBatches: { string } = {}
-				local function tick()
-					Queue.drain(
-						dir,
-						dir,
-						function(_, entries)
-							local names: { string } = {}
-							for _, entry in entries do
-								table.insert(names, entry.name)
-							end
-							table.insert(startedBatches, table.concat(names, " "))
-							owner = "running"
-							return 77
-						end,
-						function(line)
-							table.insert(logged, line)
-						end,
-						function()
-							return owner
-						end,
-						nil,
-						function(lane)
-							table.insert(restacked, lane)
-						end
-					)
-				end
-				tick()
+				local batch = detached(dir, { restack = Double.collect(restacked) })
+				batch.tick()
 				local log = dir .. "/" .. first:gsub("%.txt$", ".log")
 				local pidFile = dir .. "/" .. first:gsub("%.txt$", ".pid")
 				local conflict = "FAIL conflict: git rebase --onto abc: could not apply 1234... change\n"
@@ -319,7 +263,7 @@ return spec(function(_, expect, describe, inDirectory)
 					log,
 					"10:00:00Z check early\nLANDED early abc123\n" .. conflict .. "LANDED late de"
 				)
-				tick()
+				batch.tick()
 				local results = fs.readFileToString(dir .. "/results")
 				expect(results):toContain("\tLANDED early abc123\n")
 				expect(results):toContain("\tFAIL conflict git rebase --onto abc: could not apply 1234... change\n")
@@ -329,21 +273,21 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(Queue.laneState(dir, "conflict").running):toBe(false)
 				expect(Queue.laneState(dir, "late").running):toBe(true)
 				expect(Queue.inspect(dir, function()
-					return owner
+					return batch.owner
 				end).alive):toBe(true)
 				Queue.enqueue(dir, "conflict")
 				expect(Queue.laneState(dir, "conflict").waiting):toBe(true)
-				tick()
-				expect(startedBatches):toEqual({ "early conflict late" })
+				batch.tick()
+				expect(batch.batches):toEqual({ "early conflict late" })
 				fs.writeStringToFile(
 					log,
 					fs.readFileToString(log) .. "f456\nLANDED early abc123\n" .. conflict .. "LANDED late def456\n"
 				)
-				tick()
+				batch.tick()
 				expect(Queue.laneState(dir, "late").running):toBe(false)
-				expect(startedBatches):toEqual({ "early conflict late" })
-				owner = nil
-				tick()
+				expect(batch.batches):toEqual({ "early conflict late" })
+				batch.owner = nil
+				batch.tick()
 				results = fs.readFileToString(dir .. "/results")
 				expect(select(2, results:gsub("\n", ""))):toBe(3)
 				expect(results):toContain("\tLANDED late def456\n")
@@ -352,8 +296,8 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(Queue.held(dir).conflict):toBeTruthy()
 				expect(fs.exists(pidFile)):toBe(false)
 				expect(fs.exists(log)):toBe(false)
-				expect(startedBatches):toEqual({ "early conflict late", "conflict" })
-				expect(#logged):toBe(3)
+				expect(batch.batches):toEqual({ "early conflict late", "conflict" })
+				expect(#batch.lines):toBe(3)
 			end
 		)
 	end)

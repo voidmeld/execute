@@ -1,5 +1,6 @@
 --!strict
 local Bdd = require("@verify/src/bdd")
+local Fixtures = require("./test-fixtures")
 local Packages = require("./lib/packages")
 local Temporary = require("@verify/src/checks").temporaryDirectory
 local Verify = require("@verify/src/core")
@@ -11,7 +12,8 @@ return function(suite: Verify.Harness)
 	local packageRoot = ".lpm/execute@" .. string.rep("a", 40)
 	local lute = tostring(process.execPath())
 	local tool = packageRoot .. "/tools/scaffold-product.luau"
-	local function product(body: (string, (...string) -> string) -> ())
+	type Body = (repo: string, run: (...string) -> string, write: (path: string, text: string) -> string) -> ()
+	local function product(body: Body)
 		Temporary.run(Temporary.root(), "product", function(home)
 			local repo = home .. "/repo"
 			local listed = process.run({ lute, "pkg", "publish", "--list" })
@@ -30,7 +32,7 @@ return function(suite: Verify.Harness)
 			end
 			run(lute, "run", tool, ".")
 			run("git", "init", "-b", "main")
-			body(repo, run)
+			body(repo, run, Fixtures.writer(repo))
 			return true
 		end)
 	end
@@ -48,7 +50,7 @@ return function(suite: Verify.Harness)
 		run(lute, "run", packageRoot .. "/tools/package-skills.luau")
 	end
 	test.it("opts into installed ecosystem rules without importing unrelated or stale packages", function()
-		product(function(repo, run)
+		product(function(repo, run, write)
 			install(repo, run)
 			local config = repo .. "/lint.config.luau"
 			fs.remove(config)
@@ -77,15 +79,11 @@ return function(suite: Verify.Harness)
 				else
 					pins = pins:gsub("\n\t\tdependencies = {", "\n\t\tdependencies = { " .. pin)
 				end
-				fs.createDirectory(repo .. "/" .. folder, { makeParents = true })
-				fs.writeStringToFile(
-					repo .. "/" .. folder .. "../lint-finding.luau",
-					fs.readFileToString(verify .. "../lint-finding.luau")
-				)
+				write(folder .. "../lint-finding.luau", fs.readFileToString(verify .. "../lint-finding.luau"))
 				for _, suffix in { "first", "second" } do
 					local rule = folder .. name .. suffix .. ".luau"
 					local fixture = fs.readFileToString(verify .. "global_table_usage.luau")
-					fs.writeStringToFile(repo .. "/" .. rule, (fixture:gsub("global_table_usage", name .. suffix)))
+					write(rule, (fixture:gsub("global_table_usage", name .. suffix)))
 					if index < 5 then
 						table.insert(expected, rule)
 					end
@@ -93,15 +91,11 @@ return function(suite: Verify.Harness)
 			end
 			fs.writeStringToFile(aliases, bindings)
 			fs.writeStringToFile(manifest, pins)
-			fs.createDirectory(repo .. "/.lpm/dep1@v0/src/checks/lint-rules", { makeParents = true })
-			fs.writeStringToFile(repo .. "/.lpm/dep1@v0/src/checks/lint-rules/stale.luau", "error('stale')")
-			fs.writeStringToFile(
-				repo .. "/list.luau",
-				'print(table.concat(require("./lint.config").lute.lint.rulepaths, "\\n"))'
-			)
+			write(".lpm/dep1@v0/src/checks/lint-rules/stale.luau", "error('stale')")
+			write("list.luau", 'print(table.concat(require("./lint.config").lute.lint.rulepaths, "\\n"))')
 			table.sort(expected)
 			expect(run(lute, "run", "list.luau")):toBe(table.concat(expected, "\n") .. "\n")
-			fs.writeStringToFile(repo .. "/probe.luau", "--!strict\nreturn _G\n")
+			write("probe.luau", "--!strict\nreturn _G\n")
 			local lint = process.run({ lute, "lint", "-c", "lint.config.luau", "probe.luau" }, { cwd = repo })
 			local output = lint.stdout .. lint.stderr
 			expect(output):toContain("dep1first")
@@ -114,7 +108,7 @@ return function(suite: Verify.Harness)
 		end)
 	end)
 	test.it("checks the packaged scaffold, rejects source violations and runs product specs", function()
-		product(function(repo, run)
+		product(function(repo, run, write)
 			install(repo, run)
 			run("git", "add", ".")
 			local check = "tools/check.luau"
@@ -128,14 +122,10 @@ return function(suite: Verify.Harness)
 				charged += #description
 			end
 			local cold = #fs.readFileToString(repo .. "/AGENTS.md") + #fs.readFileToString(repo .. "/CLAUDE.md")
-			expect(
-				clean:find(
-					("cold-context %d/4096 bytes with .agents/skills descriptions %d\n"):format(cold + charged, charged),
-					1,
-					true
-				) ~= nil
-			):toBe(true)
-			fs.writeStringToFile(repo .. "/global-ignore", ".claude/\n")
+			expect(clean):toContain(
+				("cold-context %d/4096 bytes with .agents/skills descriptions %d\n"):format(cold + charged, charged)
+			)
+			write("global-ignore", ".claude/\n")
 			local function ignored(path: string): boolean
 				local argv =
 					{ "git", "-c", "core.excludesFile=" .. repo .. "/global-ignore", "check-ignore", "-q", path }
@@ -147,9 +137,9 @@ return function(suite: Verify.Harness)
 				".claude/skills/execute-operate/SKILL.md\n.claude/skills/verify/SKILL.md\nCLAUDE.md\n"
 			)
 			fs.remove(repo .. "/global-ignore")
-			expect(clean:find("feature map: 1 features, without scenario 1, findings 0", 1, true) ~= nil):toBe(true)
+			expect(clean):toContain("feature map: 1 features, without scenario 1, findings 0")
 			local function reject(path: string, source: string, message: string)
-				fs.writeStringToFile(repo .. "/" .. path, source)
+				write(path, source)
 				local result = process.run({ lute, "run", check }, { cwd = repo })
 				local output = result.stdout .. result.stderr
 				assert(not result.ok and output:find(message, 1, true), output)
@@ -157,17 +147,16 @@ return function(suite: Verify.Harness)
 			end
 			local backlog = fs.readFileToString(repo .. "/BACKLOG.md")
 			reject("BACKLOG.md", backlog .. "\nSee the [missing guide](MISSING.md).\n", "broken-link MISSING.md")
-			fs.writeStringToFile(repo .. "/BACKLOG.md", backlog)
+			write("BACKLOG.md", backlog)
 			local ledger = fs.readFileToString(repo .. "/ACCEPTANCE.md")
 			local map = fs.readFileToString(repo .. "/FEATURES.md")
 			local grown = ledger .. "| P-02 | Jump | 1 m | new: jump | unmeasured |\n"
 			local _, rows = grown:gsub("\n", "\n")
 			reject("ACCEPTANCE.md", grown, ("ACCEPTANCE.md:%d: P-02 appears in no feature row"):format(rows))
 			reject("ACCEPTANCE.md", grown, "tools/check-features.luau ACCEPTANCE.md FEATURES.md features/")
-			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", grown)
+			write("ACCEPTANCE.md", grown)
 			local pillar =
 				"# Play\n\n| Feature | Main source | Acceptance rows | Covering check |\n| --- | --- | --- | --- |\n"
-			fs.createDirectory(repo .. "/features")
 			reject(
 				"features/play.md",
 				pillar .. "| Jump | `src/jump.luau` | P-02, P-03 | none |\n",
@@ -178,21 +167,16 @@ return function(suite: Verify.Harness)
 				pillar .. "| Jump | `src/jump.luau` | P-02 | none |\n",
 				"src/jump.luau, which does not"
 			)
-			fs.writeStringToFile(repo .. "/features/play.md", pillar .. "| Jump | `tools/check.luau` | P-02 | none |\n")
-			fs.writeStringToFile(repo .. "/FEATURES.md", map .. "\nSee the [play pillar](features/play.md).\n")
+			write("features/play.md", pillar .. "| Jump | `tools/check.luau` | P-02 | none |\n")
+			write("FEATURES.md", map .. "\nSee the [play pillar](features/play.md).\n")
 			local policy = fs.readFileToString(repo .. "/tools/agentic.policy")
-			fs.writeStringToFile(repo .. "/tools/agentic.policy", policy .. "doc features/play.md\n")
-			expect(
-				run(lute, "run", check):find("feature map: 2 features, without scenario 2, findings 0", 1, true) ~= nil
-			):toBe(true)
+			write("tools/agentic.policy", policy .. "doc features/play.md\n")
+			expect(run(lute, "run", check)):toContain("feature map: 2 features, without scenario 2, findings 0")
 			local state = fs.readFileToString(repo .. "/STATE.md")
-			fs.writeStringToFile(repo .. "/STATE.md", (state:gsub("%(%[date%]%)", "(2026-01-02)")))
+			write("STATE.md", (state:gsub("%(%[date%]%)", "(2026-01-02)")))
 			reject("probe.luau", "--!strict\n-- explanation\nreturn 1\n", "prohibited comment")
-			fs.writeStringToFile(
-				repo .. "/probe.luau",
-				"--!strict\n-- lute-lint-global-ignore(play_boundaries)\nreturn 1\n"
-			)
-			expect(run(lute, "run", check):find("Product checks passed", 1, true) ~= nil):toBe(true)
+			write("probe.luau", "--!strict\n-- lute-lint-global-ignore(play_boundaries)\nreturn 1\n")
+			expect(run(lute, "run", check)):toContain("Product checks passed")
 			fs.remove(repo .. "/probe.luau")
 			reject("probe.luau", "--!strict\nreturn 1 :: number\n", "type casts are forbidden")
 			reject("probe.luau", "--!strict\n" .. ("\n"):rep(500), "probe.luau:1: file-ceiling 501 lines exceed 500")
@@ -214,12 +198,12 @@ return function(suite: Verify.Harness)
 end
 ]]
 			reject("tools/probe.verify.luau", spec, "probe case")
-			fs.writeStringToFile(repo .. "/tools/probe.verify.luau", (spec:gsub("toBe%(2%)", "toBe(1)")))
-			expect(run(lute, "run", check):find("probe case", 1, true) ~= nil):toBe(true)
+			write("tools/probe.verify.luau", (spec:gsub("toBe%(2%)", "toBe(1)")))
+			expect(run(lute, "run", check)):toContain("probe case")
 		end)
 	end)
 	test.it("gates a packaged landing on the lane diff, summary and nonempty evidence files", function()
-		product(function(repo, run)
+		product(function(repo, run, write)
 			local land = repo .. "/tools/land.luau"
 			fs.writeStringToFile(
 				land,
@@ -232,8 +216,7 @@ end
 			run("git", "commit", "-qm", "scaffold")
 			run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
 			run("git", "switch", "-qc", "lane/panel")
-			fs.createDirectory(repo .. "/src/ui", { makeParents = true })
-			fs.writeStringToFile(repo .. "/src/ui/a [1].lua", "return cameraPosition\n")
+			write("src/ui/a [1].lua", "return cameraPosition\n")
 			run("git", "add", "src")
 			run("git", "commit", "-qm", "panel")
 			run("git", "switch", "-q", "main")
@@ -245,38 +228,34 @@ end
 				)
 			end
 			refuse("no report")
-			local reports = repo .. "/.ops/lanes/reports"
-			fs.createDirectory(reports, { makeParents = true })
-			local report = reports .. "/panel.txt"
 			local summary =
 				"Verdict: ready\nCommits: a\nChecks: spec 0\nFrames: attached\nUnproven: none\nNext: review\n"
-			fs.writeStringToFile(report, (summary:gsub("ready", "ready later")))
+			write(".ops/lanes/reports/panel.txt", (summary:gsub("ready", "ready later")))
 			refuse("Verdict:")
-			fs.writeStringToFile(report, summary)
+			write(".ops/lanes/reports/panel.txt", summary)
 			refuse("interface change in src/ui/a [1].lua")
-			local folder = repo .. "/.ops/evidence/panel/"
-			fs.createDirectory(folder .. "console.jpg", { makeParents = true })
+			local folder = ".ops/evidence/panel/"
+			fs.createDirectory(repo .. "/" .. folder .. "console.jpg", { makeParents = true })
 			for _, name in { "desktop", "phone-portrait", "phone_landscape", "desktop_console" } do
-				fs.writeStringToFile(folder .. name .. ".png", "frame")
+				write(folder .. name .. ".png", "frame")
 			end
-			fs.writeStringToFile(folder .. "console.png", "")
+			write(folder .. "console.png", "")
 			refuse("console frame")
-			fs.writeStringToFile(folder .. "console.png", "frame")
+			write(folder .. "console.png", "frame")
 			refuse("motion clip")
-			fs.writeStringToFile(folder .. "clip.mp4", "clip")
+			write(folder .. "clip.mp4", "clip")
 			refuse("Interface review:")
-			fs.writeStringToFile(report, summary .. "Interface review: passed\nGamepad: passed\n")
+			write(".ops/lanes/reports/panel.txt", summary .. "Interface review: passed\nGamepad: passed\n")
 			expect(run(lute, "run", "tools/land.luau", "enqueue", "panel")):toContain("QUEUED")
 		end)
 	end)
 	test.it("works briefs in solo mode and lands only a change that passes the product check", function()
-		product(function(repo, run)
+		product(function(repo, run, write)
 			local home = assert(repo:match("^(.*)/repo$"))
 			local origin, trees, state = home .. "/origin", repo .. "-worktrees", repo .. "/.ops/lanes/"
 			install(repo, run)
-			fs.createDirectory(home .. "/bin")
-			fs.writeStringToFile(
-				home .. "/bin/lute",
+			Fixtures.writer(home)(
+				"bin/lute",
 				('#!/bin/sh\nif [ "$1" = pkg ]; then exec cp -R "%s/.lpm" .lpm; fi\nexec "%s" "$@"\n'):format(
 					repo,
 					lute
@@ -308,16 +287,17 @@ end
 			expect(tool("lanes", "mode")):toBe("solo\n")
 			local delegated = command(repo, "lute", "run", "tools/lanes.luau", "mode", "delegated")
 			expect(delegated.ok):toBe(false)
-			expect(delegated.stderr:find("delegated mode needs a secondary harness", 1, true) ~= nil):toBe(true)
-			expect(delegated.stderr:find("lute run tools/lanes.luau mode delegated", 1, true) ~= nil):toBe(true)
+			expect(delegated.stderr):toContain("delegated mode needs a secondary harness")
+			expect(delegated.stderr):toContain("lute run tools/lanes.luau mode delegated")
 			expect(tool("lanes", "mode", "solo")):toBe("solo\n")
-			expect(tool("seat"):find("\nDispatch\n  mode solo\n", 1, true) ~= nil):toBe(true)
+			expect(tool("seat")):toContain("\nDispatch\n  mode solo\n")
 			local function work(lane: string, path: string, source: string): (string, string)
-				fs.createDirectory(state .. "queue", { makeParents = true })
-				local brief = state .. "queue/" .. lane .. ".txt"
-				fs.writeStringToFile(brief, "workbench: no\ncap: 30m\nmodel: heavy\nChange " .. path .. ".\n")
+				local brief = write(
+					".ops/lanes/queue/" .. lane .. ".txt",
+					"workbench: no\ncap: 30m\nmodel: heavy\nChange " .. path .. ".\n"
+				)
 				tool("lanes", "admit", brief)
-				expect(tool("lanes", "status"):find(lane .. "\tqueued\t", 1, true) ~= nil):toBe(true)
+				expect(tool("lanes", "status")):toContain(lane .. "\tqueued\t")
 				expect(tool("lanes", "claim", lane)):toBe("CLAIMED " .. lane .. "\n")
 				local tree = trees .. "/" .. lane
 				expect(git(tree, "rev-parse", "HEAD")):toBe(git(repo, "rev-parse", "main"))
@@ -348,22 +328,22 @@ end
 			expect(fs.exists(repo .. "/tools/note.luau")):toBe(true)
 			expect(fs.exists(trees .. "/alpha")):toBe(false)
 			expect(git(repo, "branch", "--list", "lane/alpha")):toBe("")
-			expect(tool("lanes", "wait"):find("LANDED alpha " .. landed, 1, true) ~= nil):toBe(true)
+			expect(tool("lanes", "wait")):toContain("LANDED alpha " .. landed)
 			local refused, failure = work("beta", "tools/bad.luau", "--!strict\n\nreturn     1\n")
 			expect(failure:find("FAIL beta", 1, true)):toBe(1)
-			expect(failure:find("Diff in tools/bad.luau", 1, true) ~= nil):toBe(true)
-			expect(failure:find("rerun lute run tools/check.luau", 1, true) ~= nil):toBe(true)
+			expect(failure):toContain("Diff in tools/bad.luau")
+			expect(failure):toContain("rerun lute run tools/check.luau")
 			expect(git(origin, "rev-parse", "main")):toBe(landed)
 			expect(git(repo, "rev-parse", "HEAD")):toBe(landed)
 			expect(git(trees .. "/beta", "rev-parse", "HEAD")):toBe(refused)
 			expect(fs.exists(state .. "doing/beta.txt")):toBe(true)
-			expect(tool("seat"):find("then lute run tools/land.luau enqueue beta", 1, true) ~= nil):toBe(true)
+			expect(tool("seat")):toContain("then lute run tools/land.luau enqueue beta")
 		end)
 	end)
 	test.it("runs the packaged scaffold, burn-down, seat and report reader in a fresh checkout", function()
-		product(function(repo, run)
-			fs.writeStringToFile(repo .. "/BACKLOG.md", "keep")
-			expect(run(lute, "run", tool, "."):find("kept BACKLOG.md", 1, true) ~= nil):toBe(true)
+		product(function(repo, run, write)
+			write("BACKLOG.md", "keep")
+			expect(run(lute, "run", tool, ".")):toContain("kept BACKLOG.md")
 			expect(fs.readFileToString(repo .. "/BACKLOG.md")):toBe("keep")
 			run(
 				"git",
@@ -379,7 +359,7 @@ end
 			run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
 			run(lute, "run", packageRoot .. "/tools/check-links.luau")
 			local summary = run(lute, "run", "tools/burndown.luau")
-			expect(summary:find("unmeasured 1", 1, true) ~= nil):toBe(true)
+			expect(summary):toContain("unmeasured 1")
 			expect(run(lute, "run", packageRoot .. "/tools/checklist-burndown.luau", "--check", "ACCEPTANCE.md")):toBe(
 				summary
 			)
@@ -387,7 +367,7 @@ end
 				return run(lute, "run", "tools/seat.luau")
 			end
 			expect(seat():match("^Next\n  (.-) %->")):toBe("P-01 unmeasured")
-			fs.writeStringToFile(repo .. "/inbox", "check the motion clips")
+			write("inbox", "check the motion clips")
 			local message = process.run({ lute, "run", "tools/seat.luau" }, {
 				cwd = repo,
 				env = { PRODUCT_SUPERVISOR_INBOX = "inbox" },
@@ -395,28 +375,21 @@ end
 			expect(message.stdout:match("^Next\n  (.-) %->")):toBe("message: check the motion clips")
 			expect(fs.readFileToString(repo .. "/inbox")):toBe("check the motion clips")
 			run(lute, "run", "tools/lanes.luau", "status")
-			local state = repo .. "/.ops/lanes/"
-			for _, name in { "reports", "land-queue", "doing" } do
-				fs.createDirectory(state .. name, { makeParents = true })
-			end
-			fs.writeStringToFile(state .. "reports/alpha.txt", "ready")
-			fs.writeStringToFile(state .. "land-queue/1-beta.running", "")
-			fs.writeStringToFile(state .. "doing/gamma.txt", "brief")
+			write(".ops/lanes/reports/alpha.txt", "ready")
+			local landing = write(".ops/lanes/land-queue/1-beta.running", "")
+			local claimed = write(".ops/lanes/doing/gamma.txt", "brief")
 			expect(seat():match("^Next\n  (.-) %->")):toBe("unread report: alpha")
 			expect(run(lute, "run", "tools/lanes.luau", "read", "alpha")):toBe("ready\n")
 			expect(seat():match("^Next\n  (.-) %->")):toBe("beta: its landing process is gone")
-			fs.remove(state .. "land-queue/1-beta.running")
+			fs.remove(landing)
 			expect(seat():match("^Next\n  (.-) %->")):toBe("gamma: no worktree")
-			expect(seat():find("\nFeatures\n  feature map: 1 features, without scenario 1, findings 0", 1, true) ~= nil):toBe(
-				true
-			)
+			expect(seat()):toContain("\nFeatures\n  feature map: 1 features, without scenario 1, findings 0")
 			local header, rows = fs.readFileToString(repo .. "/ACCEPTANCE.md"):match("^(.-)(| ID |.*)$")
-			fs.createDirectory(repo .. "/acceptance")
-			fs.writeStringToFile(repo .. "/acceptance/play.md", assert(rows))
+			write("acceptance/play.md", assert(rows))
 			local more = rows:gsub("P%-01", "Q-01")
-			fs.writeStringToFile(repo .. "/acceptance/rest.md", more)
+			write("acceptance/rest.md", more)
 			local index = assert(header) .. "- [Play](acceptance/play.md)\n- [Rest](acceptance/rest.md)\n"
-			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", index)
+			write("ACCEPTANCE.md", index)
 			local split = run(lute, "run", "tools/burndown.luau")
 			expect(split):toBe(
 				"acceptance/play.md: 1 rows, pass 0, source-pass 0, partial 0, fail 0, unmeasured 1, without scenario 1\n"
@@ -426,19 +399,17 @@ end
 			expect(run(lute, "run", packageRoot .. "/tools/checklist-burndown.luau", "--check", "ACCEPTANCE.md")):toBe(
 				split
 			)
-			fs.remove(state .. "doing/gamma.txt")
+			fs.remove(claimed)
 			expect(seat():match("^Next\n  (.-) %->")):toBe("acceptance/rest.md:3: Q-01 appears in no feature row")
-			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", index .. "- [Gone](acceptance/gone.md)\n")
+			write("ACCEPTANCE.md", index .. "- [Gone](acceptance/gone.md)\n")
 			local gone = process.run({ lute, "run", "tools/burndown.luau" }, { cwd = repo })
 			expect(gone.ok):toBe(false)
 			expect(
 				gone.stdout:match("^(ACCEPTANCE%.md:%d+: links to acceptance/gone%.md, which does not resolve)\n")
 					~= nil
 			):toBe(true)
-			expect(gone.stdout:find("\nFix the ledger, then rerun: lute run tools/burndown.luau\n", 1, true) ~= nil):toBe(
-				true
-			)
-			fs.writeStringToFile(repo .. "/ACCEPTANCE.md", "")
+			expect(gone.stdout):toContain("\nFix the ledger, then rerun: lute run tools/burndown.luau\n")
+			write("ACCEPTANCE.md", "")
 			expect(process.run({ lute, "run", "tools/burndown.luau" }, { cwd = repo }).ok):toBe(false)
 		end)
 	end)

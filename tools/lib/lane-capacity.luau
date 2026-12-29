@@ -5,7 +5,7 @@ local Load = require("./host-load")
 local Reports = require("./lane-reports")
 local Rules = require("./lane-rules")
 type Policy = Rules.Policy
-type Deps = Rules.Deps
+type Context = Rules.Context
 local function slotHolders(active: { [string]: boolean }): string
 	local names = {}
 	for name, holds in active do
@@ -20,7 +20,8 @@ local function urgent(file: string): boolean
 	local body = "\n" .. fs.readFileToString(file):lower() .. "\n"
 	return body:find("\n[ \t]*production fix:[ \t]*%S") ~= nil or body:find("\nblocks:[ \t]*ship[ \t\r]*\n") ~= nil
 end
-local function blockers(policy: Policy, root: string, deps: Deps): { string }
+local function blockers(lanes: Context): { string }
+	local policy, root, deps = lanes.policy, lanes.root, lanes.deps
 	local now = deps.now()
 	local store = Reports.store(root)
 	local unread, stale = policy.unreadSeconds or 900, policy.unresolvedSeconds or 14400
@@ -51,14 +52,15 @@ end
 local function releaseDir(policy: Policy, repo: string): string
 	return repo .. "/" .. (policy.releaseDir or policy.stateDir .. "/release")
 end
-local function pressure(policy: Policy, repo: string, root: string, deps: Deps): string?
+local function pressure(lanes: Context): string?
+	local policy, deps = lanes.policy, lanes.deps
 	if policy.landingFirst == false or not deps.load then
 		return nil
 	end
 	local release = if deps.releaseRunning
 		then deps.releaseRunning()
-		else fs.exists(releaseDir(policy, repo) .. "/running")
-	if release or LandQueue.inspect(root .. "/land-queue", deps.identity).alive then
+		else fs.exists(releaseDir(policy, lanes.repo) .. "/running")
+	if release or LandQueue.inspect(lanes.root .. "/land-queue", deps.identity).alive then
 		local sample = deps.load()
 		if Load.high(sample) then
 			return (if release then "release" else "landing") .. " running, " .. Load.describe(sample)

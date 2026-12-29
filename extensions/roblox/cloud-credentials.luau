@@ -9,24 +9,8 @@ OpenCloud.PROOF_SOURCE = "api_key_introspection"
 local MAX_SCOPES = 64
 local MAX_SCOPE_UNIVERSES = 16
 local MAX_SCOPE_OPERATIONS = 8
-local MAX_SCOPE_RESOURCES = 16
-local MIN_NONCE_LENGTH = 32
-local MIN_COMMIT_LENGTH = 7
-local MAX_COMMIT_LENGTH = 64
-local ASSET_SCOPE = "asset"
-local PERMISSION_SCOPE = "asset-permissions"
-local WILDCARD = "*"
-local RESOURCE_IDENTIFIERS = { "userIds", "groupIds", "universeIds" }
 local KEY_FIELDS = { name = true, authorizedUserId = true, scopes = true, enabled = true, expired = true }
 local KEY_OPTIONAL = { expirationTimeUtc = true }
-local SCOPE_OPTIONAL: { [string]: boolean } = {
-	operations = true,
-	userIds = true,
-	groupIds = true,
-	universeIds = true,
-	universeDatastores = true,
-	resource = true,
-}
 export type Metadata = { method: string?, body: string?, headers: { [string]: string }?, timeout: number? }
 export type Response = { ok: boolean, status: number, body: string, headers: { [string]: string } }
 export type Request = (url: string, metadata: Metadata) -> Response
@@ -86,31 +70,22 @@ local function view(value: unknown): View?
 	result.length = #result.items
 	return result
 end
-local function size(set: { [string]: boolean }): number
-	local total = 0
-	for _ in set do
-		total += 1
-	end
-	return total
-end
 local function exact(record: View, required: { [string]: boolean }, optional: { [string]: boolean }?): boolean
 	local extra = optional or {}
 	if record.other or next(record.items) ~= nil then
 		return false
 	end
-	local seen = 0
 	for key in record.fields do
 		if required[key] ~= true and extra[key] ~= true then
 			return false
 		end
-		seen += 1
 	end
 	for key in required do
 		if record.fields[key] == nil then
 			return false
 		end
 	end
-	return seen <= size(required) + size(extra)
+	return true
 end
 function OpenCloud.exactFields(
 	value: unknown,
@@ -322,19 +297,8 @@ local function introspect(apiKey: string, request: Request): (boolean, unknown)
 	)
 end
 
-local api = OpenCloud
-
 return {
 	MAX_SCOPE_OPERATIONS = MAX_SCOPE_OPERATIONS,
-	MAX_SCOPE_RESOURCES = MAX_SCOPE_RESOURCES,
-	MIN_NONCE_LENGTH = MIN_NONCE_LENGTH,
-	MIN_COMMIT_LENGTH = MIN_COMMIT_LENGTH,
-	MAX_COMMIT_LENGTH = MAX_COMMIT_LENGTH,
-	ASSET_SCOPE = ASSET_SCOPE,
-	PERMISSION_SCOPE = PERMISSION_SCOPE,
-	WILDCARD = WILDCARD,
-	RESOURCE_IDENTIFIERS = RESOURCE_IDENTIFIERS,
-	SCOPE_OPTIONAL = SCOPE_OPTIONAL,
 	view = view,
 	exact = exact,
 	sequence = sequence,
@@ -345,5 +309,5 @@ return {
 	keyRecord = keyRecord,
 	send = send,
 	introspect = introspect,
-	api = api,
+	api = OpenCloud,
 }

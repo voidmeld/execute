@@ -1,19 +1,10 @@
 --!strict
 local Impacted = require("../luau/impacted-groups")
+local PathText = require("../luau/path-text")
 local json = require("@std/json")
 local ProjectLinks = {}
 local function within(base: string, rest: string): string?
-	local parts: { string } = {}
-	for part in (base .. "/" .. rest):gsub("\\", "/"):gmatch("[^/]+") do
-		if part == ".." then
-			if not table.remove(parts) then
-				return nil
-			end
-		elseif part ~= "." then
-			table.insert(parts, part)
-		end
-	end
-	return table.concat(parts, "/")
+	return PathText.normalize(((base .. "/" .. rest):gsub("\\", "/")))
 end
 local function join(base: string, rest: string): string
 	return (assert(within(base, rest), "a project path leaves the repository: " .. rest))
@@ -51,7 +42,7 @@ local function matches(path: string, glob: string): boolean
 	return matches(path, before .. ".*/" .. after)
 end
 function ProjectLinks.mounts(project: string, text: string, paths: { string }): { string }
-	local base = project:match("^(.*)/[^/]+$") or ""
+	local base = PathText.parent(project)
 	local manifest = assert(json.asObject(json.deserialize(text)), project .. " is not a project")
 	local ignored: { string } = {}
 	for _, glob in json.asArray(manifest.globIgnorePaths) or {} do
@@ -112,7 +103,7 @@ function ProjectLinks.links(read: (path: string) -> string?, paths: { string }):
 			return ProjectLinks.mounts(path, text, paths)
 		end
 		local found: { string } = {}
-		local folder = path:match("^(.*)/[^/]+$") or ""
+		local folder = PathText.parent(path)
 		for _, literal in text:gmatch("([\"'`])([%w_%-%./]+%.project%.json)%1") do
 			for _, base in { "", folder } do
 				local target = within(base, literal or "")

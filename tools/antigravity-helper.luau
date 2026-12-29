@@ -5,14 +5,13 @@ local net = require("@std/net")
 local process = require("@std/process")
 local task = require("@std/task")
 local Antigravity = require("./lib/antigravity-harness")
+local Files = require("./lib/ops-files")
 local function fail(code: number, message: string): number
 	io.ewrite("antigravity: " .. message .. "\n")
 	return code
 end
 local deps: Antigravity.Deps = {
-	readFile = function(path: string): string?
-		return if fs.exists(path) then fs.readFileToString(path) else nil
-	end,
+	readFile = Files.readFile,
 	listDirectory = function(path: string): { string }
 		local names = {}
 		if fs.exists(path) then

@@ -62,27 +62,18 @@ function Stall.detect(workers: { Worker }, now: number, policy: WatchPolicy, ali
 	for _, worker in workers do
 		local quiet = math.max(0, now - (worker.lastProgressAt or worker.startedAt))
 		local runtime = math.max(0, now - worker.startedAt)
-		if worker.pid ~= nil and alive ~= nil and not alive(worker.pid) then
+		local function flag(reason: string, seconds: number)
 			table.insert(
 				findings,
-				{ id = worker.id, pid = worker.pid, reason = "dead", stalledSeconds = quiet, detail = worker.detail }
+				{ id = worker.id, pid = worker.pid, reason = reason, stalledSeconds = seconds, detail = worker.detail }
 			)
+		end
+		if worker.pid ~= nil and alive ~= nil and not alive(worker.pid) then
+			flag("dead", quiet)
 		elseif policy.maxSeconds ~= nil and runtime >= policy.maxSeconds then
-			table.insert(findings, {
-				id = worker.id,
-				pid = worker.pid,
-				reason = "runtime-cap",
-				stalledSeconds = runtime,
-				detail = worker.detail,
-			})
+			flag("runtime-cap", runtime)
 		elseif quiet >= policy.quietSeconds then
-			table.insert(findings, {
-				id = worker.id,
-				pid = worker.pid,
-				reason = "no-progress",
-				stalledSeconds = quiet,
-				detail = worker.detail,
-			})
+			flag("no-progress", quiet)
 		end
 	end
 	table.sort(findings, function(left: Finding, right: Finding): boolean

@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local Reports = require("./lane-reports")
 local Evidence = {}
 export type Waiver = "tooling-only" | "text-only"
@@ -247,9 +248,7 @@ local function frames(policy: Policy, interface: boolean, moving: boolean, files
 	local function add(group: { string }, needed: boolean)
 		for _, label in group do
 			assert(label:match("^[a-z0-9][a-z0-9_]*$"), "use lowercase device labels with underscores: " .. label)
-			if not table.find(labels, label) then
-				table.insert(labels, label)
-			end
+			Ops.addUnique(labels, label)
 			if needed then
 				required[label] = true
 			end
@@ -393,10 +392,7 @@ function Evidence.report(policy: Policy, run: Run, disk: Disk): (string, string)
 		local branch = "refs/heads/" .. policy.branchPrefix .. lane .. "^{commit}"
 		local tip = assert(git("rev-parse", "--verify", branch):match("^%x+"))
 		local base = assert(git("merge-base", policy.upstream, tip):match("^%x+"))
-		local paths = {}
-		for name in git("diff", "--no-renames", "--name-only", "-z", base, tip):gmatch("[^%z]+") do
-			table.insert(paths, name)
-		end
+		local paths = Ops.matches(git("diff", "--no-renames", "--name-only", "-z", base, tip), "[^%z]+")
 		local selectPaths = policy.paths
 		local folder = policy.folder .. "/" .. lane
 		local function files(): { string }

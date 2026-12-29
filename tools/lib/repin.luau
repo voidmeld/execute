@@ -1,8 +1,10 @@
 --!strict
+local Ops = require("./ops-util")
 export type Pins = { [string]: { source: string, rev: string } }
 export type Change = { read name: string, read from: string, read to: string, read commit: string? }
 export type Recorded = { read source: string, read rev: string, read commit: string, read follows: string? }
 export type Audit = { rev: string, commit: string, behind: boolean, moved: boolean }
+local Repin = {}
 local function escape(text: string): string
 	return (text:gsub("%p", "%%%0"))
 end
@@ -21,7 +23,7 @@ local function newer(left: { number }, right: { number }): boolean
 	end
 	return false
 end
-local function latest(listing: string): string?
+function Repin.latest(listing: string): string?
 	local best: string? = nil
 	local bestVersion: { number }? = nil
 	for tag in listing:gmatch("refs/tags/([^%s%^]+)") do
@@ -53,7 +55,7 @@ local function entries(text: string, visit: (name: string, start: number, body: 
 		end
 	end
 end
-local function pins(manifest: string): Pins
+function Repin.pins(manifest: string): Pins
 	local found: Pins = {}
 	entries(manifest, function(name, _, body)
 		local source, rev = body:match('source%s*=%s*"([^"]*)"'), body:match('rev%s*=%s*"([^"]*)"')
@@ -63,9 +65,9 @@ local function pins(manifest: string): Pins
 	end)
 	return found
 end
-local function declares(manifest: string): Pins
+function Repin.declares(manifest: string): Pins
 	local block = manifest:match("[^%w_]dependencies%s*=%s*(%b{})")
-	return if block then pins(block) else {}
+	return if block then Repin.pins(block) else {}
 end
 local function repository(source: string): string
 	return (source:gsub("/+$", ""):gsub("%.git$", ""))
@@ -87,7 +89,7 @@ local function record(body: string, change: Change): (string, number)
 	end
 	return body:gsub(escape(prefix .. recorded), (prefix .. target):gsub("%%", "%%%%"), 1)
 end
-local function rewrite(text: string, change: Change, source: string?): (string, number)
+function Repin.rewrite(text: string, change: Change, source: string?): (string, number)
 	local count = 0
 	local pieces: { string } = {}
 	local cursor = 1
@@ -107,11 +109,6 @@ local function rewrite(text: string, change: Change, source: string?): (string, 
 	end)
 	table.insert(pieces, text:sub(cursor))
 	local result = table.concat(pieces)
-	local function swap(pattern: string, replacement: string)
-		local hits
-		result, hits = result:gsub(pattern, (replacement:gsub("%%", "%%%%")))
-		count += hits
-	end
 	local mount = change.name .. "@" .. change.from
 	local kept: { string } = {}
 	local from = 1
@@ -135,26 +132,26 @@ local function rewrite(text: string, change: Change, source: string?): (string, 
 	if source then
 		local base = repository(source)
 		for _, kind in { "blob", "tree" } do
-			swap(
-				escape(base .. "/" .. kind .. "/" .. change.from .. "/"),
-				base .. "/" .. kind .. "/" .. change.to .. "/"
-			)
+			local folder, hits = base .. "/" .. kind .. "/", 0
+			local replacement = (folder .. change.to .. "/"):gsub("%%", "%%%%")
+			result, hits = result:gsub(escape(folder .. change.from .. "/"), replacement)
+			count += hits
 		end
 	end
 	return result, count
 end
-local function valid(rev: string): boolean
-	return rev:match("^v%d+%.%d+%.%d+$") ~= nil or (#rev == 40 and rev:match("^%x+$") ~= nil)
+function Repin.valid(rev: string): boolean
+	return rev:match("^v%d+%.%d+%.%d+$") ~= nil or commit(rev)
 end
-local function plan(manifest: string, requested: { [string]: string }): ({ Change }?, string?)
-	local current = pins(manifest)
+function Repin.plan(manifest: string, requested: { [string]: string }): ({ Change }?, string?)
+	local current = Repin.pins(manifest)
 	local changes: { Change } = {}
 	for name, rev in requested do
 		local pin = current[name]
 		if not pin then
 			return nil, "pkg.luau pins no " .. name .. ": add the dependency first"
 		end
-		if not valid(rev) then
+		if not Repin.valid(rev) then
 			return nil, name .. "=" .. rev .. " is not a release tag or a full commit"
 		end
 		if pin.rev ~= rev then
@@ -166,7 +163,7 @@ local function plan(manifest: string, requested: { [string]: string }): ({ Chang
 	end)
 	return changes, nil
 end
-local function tagCommit(listing: string, tag: string): string?
+function Repin.tagCommit(listing: string, tag: string): string?
 	local direct: string? = nil
 	for sha, ref in listing:gmatch("(%x+)%s+refs/tags/(%S+)") do
 		if ref == tag .. "^{}" then
@@ -177,19 +174,19 @@ local function tagCommit(listing: string, tag: string): string?
 	end
 	return direct
 end
-local function audit(pin: Recorded, listing: string, newest: boolean): (Audit?, string?)
+function Repin.audit(pin: Recorded, listing: string, newest: boolean): (Audit?, string?)
 	local wanted = pin.rev
 	if newest and pin.follows == nil then
-		wanted = latest(listing) or pin.rev
+		wanted = Repin.latest(listing) or pin.rev
 	end
-	local current = tagCommit(listing, pin.rev)
-	local target = tagCommit(listing, wanted)
+	local current = Repin.tagCommit(listing, pin.rev)
+	local target = Repin.tagCommit(listing, wanted)
 	if not current or not target then
 		return nil, pin.source .. " has no tag " .. (if current then wanted else pin.rev)
 	end
 	return { rev = wanted, commit = target, behind = wanted ~= pin.rev, moved = current ~= pin.commit }, nil
 end
-local function latestFor(
+function Repin.latestFor(
 	current: Pins,
 	listings: { [string]: string },
 	explicit: { [string]: string }
@@ -198,12 +195,12 @@ local function latestFor(
 	for name, pin in current do
 		local listing = listings[name]
 		if requested[name] == nil and listing and not commit(pin.rev) then
-			requested[name] = latest(listing) or pin.rev
+			requested[name] = Repin.latest(listing) or pin.rev
 		end
 	end
 	return requested
 end
-local function follow(
+function Repin.follow(
 	current: Pins,
 	requested: { [string]: string },
 	explicit: { [string]: string },
@@ -211,17 +208,9 @@ local function follow(
 ): ({ [string]: string }?, string?)
 	local resolved = table.clone(requested)
 	local decided: { [string]: string } = {}
-	local leaders: { string } = {}
-	for leader in declared do
-		table.insert(leaders, leader)
-	end
-	table.sort(leaders)
+	local leaders = Ops.sortedKeys(declared)
 	for _, leader in leaders do
-		local names: { string } = {}
-		for name in declared[leader] do
-			table.insert(names, name)
-		end
-		table.sort(names)
+		local names = Ops.sortedKeys(declared[leader])
 		for _, name in names do
 			local want = declared[leader][name].rev
 			if current[name] and current[leader] then
@@ -255,8 +244,8 @@ local function follow(
 	end
 	return resolved, nil
 end
-local function exists(source: string, rev: string, fetch: (source: string, rev: string) -> string?): (string?, string?)
-	if not valid(rev) then
+function Repin.exists(source: string, rev: string, fetch: (source: string, rev: string) -> string?): (string?, string?)
+	if not Repin.valid(rev) then
 		return nil, rev .. " is not a release tag or a full commit"
 	end
 	local manifest = fetch(source, if commit(rev) then rev else "refs/tags/" .. rev)
@@ -265,16 +254,4 @@ local function exists(source: string, rev: string, fetch: (source: string, rev: 
 	end
 	return manifest, nil
 end
-return table.freeze({
-	audit = audit,
-	declares = declares,
-	exists = exists,
-	follow = follow,
-	latest = latest,
-	latestFor = latestFor,
-	pins = pins,
-	plan = plan,
-	rewrite = rewrite,
-	tagCommit = tagCommit,
-	valid = valid,
-})
+return table.freeze(Repin)

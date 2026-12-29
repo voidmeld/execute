@@ -1,4 +1,5 @@
 --!strict
+local Fixtures = require("./test-fixtures")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local Luau = require("@std/luau")
@@ -12,13 +13,7 @@ return spec(function(_, expect, _, inDirectory)
 			local project = "build/game.project.json"
 			local license = 'Copyright "A"\r\n\nPermission ]=] ©\n'
 			local notice = "# Third-party notices\n\n`Notice`\n"
-			local function write(path: string, value: string)
-				local parent = repo .. "/" .. assert(path:match("^(.*)/") or ".")
-				if not fs.exists(parent) then
-					fs.createDirectory(parent, { makeParents = true })
-				end
-				fs.writeStringToFile(repo .. "/" .. path, value)
-			end
+			local write = Fixtures.writer(repo)
 			local tool = tostring(process.cwd()) .. "/tools/package-notices.luau"
 			local function run(...: string)
 				return process.run(

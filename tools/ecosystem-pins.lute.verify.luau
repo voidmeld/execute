@@ -2,6 +2,13 @@
 local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
+local function environment(): { [string]: string }
+	local env: { [string]: string } = {}
+	for name, value in process.env do
+		env[name] = value
+	end
+	return env
+end
 return spec(function(_, expect, _, inDirectory)
 	inDirectory(
 		"reports a stale pin, a moved tag and an unreachable remote in the scheduled run's summary",
@@ -19,10 +26,7 @@ return spec(function(_, expect, _, inDirectory)
 			local function step(status: string): (process.ProcessResult, string)
 				local summary = root .. "/summary-" .. status
 				fs.writeStringToFile(summary, "")
-				local env: { [string]: string } = {}
-				for name, value in process.env do
-					env[name] = value
-				end
+				local env = environment()
 				env.PATH = root .. "/bin:" .. (env.PATH or "")
 				env.RUNNER_TEMP = root
 				env.GITHUB_STEP_SUMMARY = summary
@@ -48,10 +52,7 @@ return spec(function(_, expect, _, inDirectory)
 			end
 		end
 		fs.createDirectory(root .. "/home")
-		local env: { [string]: string } = {}
-		for name, value in process.env do
-			env[name] = value
-		end
+		local env = environment()
 		env.HOME = root .. "/home"
 		local result = process.run({
 			tostring(process.execPath()),

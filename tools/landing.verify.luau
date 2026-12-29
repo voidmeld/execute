@@ -5,22 +5,17 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local spec = require("./spec")
 local Landing = require("./lib/landing")
-local Peers = require("./lib/lane-peers")
 local Fixtures = require("./test-fixtures")
-local runGit = Host.git(process.run)
+local Landings = require("./test-landing")
+local git = Host.git(process.run)
 return spec(function(_, expect, describe, inDirectory)
 	describe("reviewed landings", function()
 		inDirectory(
 			"rebases reviewed worktrees onto one tip, pushes once and restores the failing lane",
 			"batch-landing",
 			function(home)
-				local git = runGit
-				local origin, repo, trees = Fixtures.landingSandbox(git, home)
-				local originals: { [string]: string } = {}
-				for _, name in { "good", "bad", "also" } do
-					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
-					originals[name] = git(trees .. "/" .. name, "rev-parse", "HEAD")
-				end
+				local origin, repo, trees = Landings.sandbox(git, home, { "good", "bad", "also" })
+				local reviewed = git(trees .. "/bad", "rev-parse", "HEAD")
 				local releases: { string } = {}
 				local checked: { string } = {}
 				local policy = Host.landing(home, "land.lock", repo, trees)
@@ -36,25 +31,17 @@ return spec(function(_, expect, describe, inDirectory)
 				}
 				policy.groups = groupsConfig
 				policy.config = function(_, lane: string, reason: string?): Landing.Config
-					return {
-						repo = repo,
-						worktree = trees .. "/" .. lane,
-						branch = "work/" .. lane,
-						main = "main",
-						remote = "origin",
-						setup = { "true" },
-						check = { "true" },
-						release = if reason
-							then { "/bin/sh", "-c", 'test "$0" != Refused && echo "$0" >>../released', reason }
-							else { "git", "merge", "--ff-only" },
-					}
+					local config = Landings.config(repo, trees .. "/" .. lane, "work/" .. lane)
+					if reason then
+						config.release = { "/bin/sh", "-c", 'test "$0" != Refused && echo "$0" >>../released', reason }
+					end
+					return config
 				end
 				local commands = Host.commands(function(argv, cwd)
 					if argv[1] == "/bin/sh" and argv[3]:find("released", 1, true) then
 						table.insert(releases, argv[4])
 					end
-					local result = process.run(argv, { cwd = cwd })
-					return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					return Landings.execute(argv, cwd)
 				end)
 				local outcome = Landing.run(policy, home, {
 					{ name = "good", reason = "Clearer errors" },
@@ -70,12 +57,9 @@ return spec(function(_, expect, describe, inDirectory)
 				expect(git(origin, "rev-parse", "main")):toBe(outcome.tip)
 				expect(fs.exists(trees .. "/good")):toBeFalsy()
 				expect(fs.exists(trees .. "/also")):toBeFalsy()
-				expect(git(trees .. "/bad", "rev-parse", "HEAD")):toBe(originals.bad)
+				expect(git(trees .. "/bad", "rev-parse", "HEAD")):toBe(reviewed)
 				expect(git(origin, "show", "main:also")):toBe("also")
-				git(repo, "worktree", "add", "-q", "-b", "work/late", trees .. "/late", outcome.tip)
-				fs.writeStringToFile(trees .. "/late/late", "late\n")
-				git(trees .. "/late", "add", ".")
-				git(trees .. "/late", "commit", "-qm", "late")
+				Landings.lane(git, repo, trees .. "/late", "late", "late", outcome.tip)
 				local held =
 					Landing.run(policy, home, { { name = "late", reason = "Refused" } }, commands, Host.quiet())
 				expect(held.landed):toEqual({ "late" })
@@ -90,36 +74,22 @@ return spec(function(_, expect, describe, inDirectory)
 			"pushes nothing when setup or the check changes the lane, the check is killed or a push fails",
 			"landing-refusals",
 			function(home)
-				local git = runGit
-				local origin, repo, lane = home .. "/origin.git", home .. "/repo", home .. "/lane"
-				Host.clone(git, home, origin, repo)
-				git(repo, "commit", "-q", "--allow-empty", "-m", "base")
-				git(repo, "push", "-q", "origin", "HEAD:main")
+				local lane = home .. "/lane"
+				local origin, repo = Landings.emptyTrunk(git, home)
 				git(repo, "worktree", "add", "-q", "-b", "work/lane", lane, "main")
 				git(lane, "commit", "-q", "--allow-empty", "-m", "change")
 				local reviewed, trunk = git(lane, "rev-parse", "HEAD"), git(origin, "rev-parse", "main")
 				local setup, check = "true", "true"
 				local policy = Host.landing(home, "land.lock", repo, home)
 				policy.config = function(): Landing.Config
-					return {
-						repo = repo,
-						worktree = lane,
-						branch = "work/lane",
-						main = "main",
-						remote = "origin",
-						setup = { "/bin/sh", "-c", setup },
-						check = { "/bin/sh", "-c", check },
-						release = { "git", "merge", "--ff-only" },
-					}
+					local config = Landings.config(repo, lane, "work/lane")
+					config.setup = { "/bin/sh", "-c", setup }
+					config.check = { "/bin/sh", "-c", check }
+					return config
 				end
+				local commands = Host.commands(Landings.execute)
 				local function land(): Landing.Outcome
-					return Landing.run(policy, home, { { name = "lane" } }, {
-						run = function(argv, cwd)
-							return process.run(argv, { cwd = cwd })
-						end,
-						releaseRunning = Double.returns(false),
-						waitForPoll = function() end,
-					}, Host.quiet())
+					return Landing.run(policy, home, { { name = "lane" } }, commands, Host.quiet())
 				end
 				local function refused(problem: string)
 					local outcome = land()
@@ -153,7 +123,6 @@ return spec(function(_, expect, describe, inDirectory)
 			"keeps the fetched trunk tip when another fetch rewrites FETCH_HEAD mid-batch",
 			"landing-fetch-head-race",
 			function(home)
-				local git = runGit
 				local origin, repo, tree = home .. "/origin.git", home .. "/repo", home .. "/tree"
 				Fixtures.gitRepo(git, home, origin, repo)
 				git(repo, "switch", "-qc", "decoy")
@@ -163,13 +132,11 @@ return spec(function(_, expect, describe, inDirectory)
 				git(repo, "push", "-q", "origin", "HEAD:decoy")
 				git(repo, "switch", "-q", "main")
 				local trunk = git(repo, "rev-parse", "HEAD")
-				git(repo, "worktree", "add", "-q", "-b", "work/lane", tree, "main")
-				fs.writeStringToFile(tree .. "/lane", "lane\n")
-				git(tree, "add", ".")
-				git(tree, "commit", "-qm", "lane")
+				Landings.lane(git, repo, tree, "lane", "lane")
 				local raced = false
-				local commands = Host.commands(function(argv, cwd)
-					local result = process.run(argv, { cwd = cwd })
+				local policy = Host.landing(home, "land.lock", repo, home, tree)
+				local commands = Landings.connect(policy, function(argv, cwd)
+					local result = Landings.execute(argv, cwd)
 					if
 						argv[1] == "git"
 						and argv[2] == "fetch"
@@ -182,9 +149,8 @@ return spec(function(_, expect, describe, inDirectory)
 						assert(interloper.ok, interloper.stderr)
 						raced = true
 					end
-					return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					return result
 				end)
-				local policy = Host.landing(home, "land.lock", repo, home, tree)
 				local groupsConfig: index<Landing.Policy, "groups"> = {
 					rules = {},
 					named = function(_repo: string, _lane: string): { string }
@@ -195,19 +161,6 @@ return spec(function(_, expect, describe, inDirectory)
 					end,
 				}
 				policy.groups = groupsConfig
-				policy.commands = function()
-					return commands
-				end
-				policy.peers = function(): Peers.Source
-					return {
-						processes = function(): { { pid: number, command: string } }
-							return {}
-						end,
-						pause = function(_pid: number): (() -> ())?
-							return nil
-						end,
-					}
-				end
 				local outcome = Landing.run(policy, home, { { name = "lane" } }, commands, Host.quiet())
 				expect(raced):toBe(true)
 				expect(outcome.landed):toEqual({ "lane" })
@@ -220,11 +173,7 @@ return spec(function(_, expect, describe, inDirectory)
 			"adds groups impacted by the candidate's changed paths and runs the adopter's merged commands",
 			"impacted-landing",
 			function(home)
-				local git = runGit
-				local origin, repo, trees = Fixtures.landingSandbox(git, home)
-				for _, name in { "ui", "core" } do
-					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
-				end
+				local origin, repo, trees = Landings.sandbox(git, home, { "ui", "core" })
 				local asked: { string } = {}
 				local merged: { string } = {}
 				local policy = Host.landing(home, "land.lock", repo, trees)
@@ -233,9 +182,7 @@ return spec(function(_, expect, describe, inDirectory)
 					named = function(_, lane)
 						return { lane }
 					end,
-					command = function()
-						error("merged commands replace per-group commands")
-					end,
+					command = Double.fail("merged commands replace per-group commands"),
 					impacted = function(worktree, paths, from, tip)
 						expect(git(worktree, "diff", "--no-renames", "--name-only", from, tip)):toBe(
 							table.concat(paths, "\n")
@@ -251,10 +198,7 @@ return spec(function(_, expect, describe, inDirectory)
 					end,
 				}
 				policy.groups = groupsConfig
-				local commands = Host.commands(function(argv, cwd)
-					local result = process.run(argv, { cwd = cwd })
-					return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
-				end)
+				local commands = Host.commands(Landings.execute)
 				local outcome =
 					Landing.run(policy, home, { { name = "ui" }, { name = "core" } }, commands, Host.quiet())
 				expect(outcome.landed):toEqual({ "ui" })
@@ -269,21 +213,15 @@ return spec(function(_, expect, describe, inDirectory)
 			"streams each step and result line and rechecks only the groups the remaining lanes impact",
 			"streamed-landing",
 			function(home)
-				local git = runGit
-				local origin, repo, trees = Fixtures.landingSandbox(git, home)
-				for _, name in { "a", "b" } do
-					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
-				end
+				local origin, repo, trees = Landings.sandbox(git, home, { "a", "b" })
 				local written: { string } = {}
-				local quiet: Peers.Source = Host.quiet()
-				local commands = Host.commands(function(argv, cwd)
+				local policy = Host.landing(home, "land.lock", repo, trees)
+				Landings.connect(policy, function(argv, cwd)
 					if argv[1] == "/bin/sh" then
 						table.insert(written, "group " .. argv[4])
 					end
-					local result = process.run(argv, { cwd = cwd })
-					return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
+					return Landings.execute(argv, cwd)
 				end)
-				local policy = Host.landing(home, "land.lock", repo, trees)
 				local groupsConfig: index<Landing.Policy, "groups"> = {
 					rules = {},
 					named = function(_, lane)
@@ -299,15 +237,7 @@ return spec(function(_, expect, describe, inDirectory)
 					end,
 				}
 				policy.groups = groupsConfig
-				policy.progress = function(line: string)
-					table.insert(written, line)
-				end
-				policy.commands = function()
-					return commands
-				end
-				policy.peers = function(): Peers.Source
-					return quiet
-				end
+				policy.progress = Double.collect(written)
 				local ok, message = Landing.command(policy, home, { "land", "--", "a", "", "b", "" })
 				expect(ok):toBe(true)
 				local groups: { string } = {}
@@ -339,45 +269,27 @@ return spec(function(_, expect, describe, inDirectory)
 			"attributes a merged group failure to the shard its long output names, not its command text",
 			"shard-attribution",
 			function(home)
-				local git = runGit
-				local origin, repo, trees = Fixtures.landingSandbox(git, home)
-				for _, name in { "a", "b" } do
-					Host.worktree(git, fs.writeStringToFile, repo, trees, name)
-				end
+				local origin, repo, trees = Landings.sandbox(git, home, { "a", "b" })
 				local script = ': Shard a failed: is never printed; IFS=,; for group in $0; do echo "[$group]"; i=0; '
 					.. "while [ $i -lt 40 ]; do "
 					.. 'echo "$group journey $i passed and unchanged"; i=$((i+1)); done; '
 					.. 'if [ "$group" = b ]; then echo "✗ $group journey › keeps the long case name (1.00ms)"; '
 					.. 'echo "    expected the gate"; echo "Shard $group failed: exit 1"; failed=1; fi; done; exit ${failed:-0}'
 				local written: { string } = {}
-				local quiet: Peers.Source = Host.quiet()
-				local commands = Host.commands(function(argv, cwd)
-					local result = process.run(argv, { cwd = cwd })
-					return { stdout = result.stdout, stderr = result.stderr, exitcode = result.exitcode }
-				end)
 				local policy = Host.landing(home, "land.lock", repo, trees)
+				Landings.connect(policy, Landings.execute)
 				local groupsConfig: index<Landing.Policy, "groups"> = {
 					rules = {},
 					named = function(_, lane)
 						return { lane }
 					end,
-					command = function()
-						error("merged commands replace per-group commands")
-					end,
+					command = Double.fail("merged commands replace per-group commands"),
 					commands = function(groups)
 						return { { "/bin/sh", "-c", script, table.concat(groups, ",") } }
 					end,
 				}
 				policy.groups = groupsConfig
-				policy.progress = function(line: string)
-					table.insert(written, line)
-				end
-				policy.commands = function()
-					return commands
-				end
-				policy.peers = function(): Peers.Source
-					return quiet
-				end
+				policy.progress = Double.collect(written)
 				local ok, message = Landing.command(policy, home, { "land", "--", "a", "", "b", "" })
 				expect(ok):toBe(false)
 				local text = table.concat(written, "\n")

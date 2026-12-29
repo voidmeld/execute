@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local fs = require("@std/fs")
 local Failure = {}
 local MAX_CASES = 4
@@ -18,14 +19,12 @@ function Failure.names(detail: string): { shards: { string }, cases: { string } 
 	local shards: { string } = {}
 	local cases: { string } = {}
 	for shard in detail:gmatch("Shard ([%w_%.%-]+) failed:") do
-		if not table.find(shards, shard) then
-			table.insert(shards, shard)
-		end
+		Ops.addUnique(shards, shard)
 	end
 	for line in detail:gmatch("[^\r\n]+") do
 		local case = caseOf(line)
-		if case and not table.find(cases, case) then
-			table.insert(cases, case)
+		if case then
+			Ops.addUnique(cases, case)
 		end
 	end
 	return { shards = shards, cases = cases }
@@ -37,9 +36,7 @@ function Failure.shards(detail: string): { { name: string, reason: string, cases
 		local case = caseOf(line)
 		local name, reason = line:match("Shard ([%w_%.%-]+) failed:%s*(.-)%s*$")
 		if case then
-			if not table.find(pending, case) then
-				table.insert(pending, case)
-			end
+			Ops.addUnique(pending, case)
 		elseif name and reason then
 			table.insert(found, { name = name, reason = reason, cases = pending })
 			pending = {}

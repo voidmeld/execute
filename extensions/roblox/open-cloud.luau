@@ -53,29 +53,13 @@ local function numericId(value: unknown): string?
 	return if type(value) ~= "string" or value:match("^[1-9]%d*$") == nil then nil else value
 end
 local function policyOwner(policy: Policy): (CreatorType?, string?)
-	local hasGroup = policy.groupId ~= nil
-	local hasUser = policy.userId ~= nil
-	if hasGroup and hasUser then
+	if policy.groupId ~= nil and policy.userId ~= nil then
 		return nil, nil
 	end
-	local kind: CreatorType? = policy.creatorType
-	if kind == nil then
-		kind = if hasUser then "user" elseif hasGroup then "group" else nil
-	end
-	if kind == "group" then
-		local id = numericId(policy.groupId)
-		if id == nil or hasUser then
-			return nil, nil
-		end
-		return "group", id
-	elseif kind == "user" then
-		local id = numericId(policy.userId)
-		if id == nil or hasGroup then
-			return nil, nil
-		end
-		return "user", id
-	end
-	return nil, nil
+	local kind: CreatorType = policy.creatorType or (if policy.userId ~= nil then "user" else "group")
+	local owner = if kind == "group" then policy.groupId elseif kind == "user" then policy.userId else nil
+	local id = numericId(owner)
+	return if id then kind else nil, id
 end
 function OpenCloud.destinationVisibility(value: unknown, policy: Policy, universeId: string): string?
 	local universe = view(value)

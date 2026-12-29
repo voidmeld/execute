@@ -4,14 +4,15 @@ local fs = require("@std/fs")
 local Files = require("./ops-files")
 local Objectives = require("./lane-objectives")
 local Reports = require("./lane-reports")
+local State = require("./lane-state")
 local PackageSkills = require("./package-skills")
 local Rules = require("./lane-rules")
-type Policy = Rules.Policy
-type Deps = Rules.Deps
+type Context = Rules.Context
 type Brief = Rules.Brief
 local Owners = require("./lane-owners")
 local Capacity = require("./lane-capacity")
-local function premise(policy: Policy, repo: string, body: string, started: boolean, deps: Deps): string?
+local function premise(lanes: Context, body: string, started: boolean): string?
+	local policy = lanes.policy
 	local rule = policy.premise
 	if not rule then
 		return nil
@@ -29,7 +30,8 @@ local function premise(policy: Policy, repo: string, body: string, started: bool
 	if not revision then
 		return "name the commit the brief was checked against with verified: <commit>"
 	end
-	local distance = assert(deps.behind, "supply a behind function for the premise rule")(repo, revision, policy.main)
+	local distance =
+		assert(lanes.deps.behind, "supply a behind function for the premise rule")(lanes.repo, revision, policy.main)
 	if not distance then
 		return ("verified commit %s is not on %s"):format(revision, policy.main)
 	elseif not started and distance > rule.behind then
@@ -42,15 +44,12 @@ local function premise(policy: Policy, repo: string, body: string, started: bool
 	return nil
 end
 local MODEL_RULE = "use one model: heavy, model: medium or model: light"
-local function parseBrief(
-	policy: Policy,
-	name: string,
-	path: string,
-	anchors: () -> { [string]: boolean },
-	repo: string,
-	deps: Deps,
-	started: boolean?
-): (Brief?, string?)
+local function anchored(lanes: Context, anchor: string): boolean
+	local backlog = lanes.repo .. "/" .. assert(lanes.policy.objectives)
+	return Objectives.anchors(Files.readFile(backlog) or "")[anchor] == true
+end
+local function parseBrief(lanes: Context, name: string, path: string, started: boolean?): (Brief?, string?)
+	local policy = lanes.policy
 	if not name:match(Ops.LANE_NAME) then
 		return nil, "invalid lane name"
 	end
@@ -91,7 +90,7 @@ local function parseBrief(
 			end
 			rank = tonumber(position)
 		elseif anchor then
-			if objective or not anchors()[anchor] then
+			if objective or not anchored(lanes, anchor) then
 				return nil, "use one objective: <anchor> naming an anchor in " .. assert(policy.objectives)
 			end
 			objective = anchor
@@ -111,11 +110,11 @@ local function parseBrief(
 	if not cap or not assignment then
 		return nil, "supply a time cap and a helper assignment"
 	end
-	local problem = premise(policy, repo, rest, started == true, deps)
+	local problem = premise(lanes, rest, started == true)
 	if problem then
 		return nil, problem
 	end
-	local refused = if policy.checkBrief then policy.checkBrief(body, repo) else nil
+	local refused = if policy.checkBrief then policy.checkBrief(body, lanes.repo) else nil
 	if refused then
 		return nil, refused
 	end
@@ -131,46 +130,35 @@ local function parseBrief(
 	},
 		nil
 end
-local function briefs(
-	policy: Policy,
-	directory: string,
-	known: { [string]: boolean },
-	anchors: () -> { [string]: boolean },
-	repo: string,
-	deps: Deps
-): ({ Brief }, { string })
+local function briefs(lanes: Context, known: { [string]: boolean }): ({ Brief }, { string })
+	local directory = lanes.root .. "/queue"
 	local pending: { Brief } = {}
 	local invalid: { string } = {}
-	if fs.exists(directory) then
-		for _, entry in fs.listDirectory(directory) do
-			local name = entry.name:match("^(.*)%.txt$")
-			if not name or entry.type ~= "file" or known[name] ~= nil then
-				continue
-			end
-			local path = directory .. "/" .. entry.name
-			local brief, reason = parseBrief(policy, name, path, anchors, repo, deps)
-			if brief then
-				table.insert(pending, brief)
-			else
-				local filename = entry.name:gsub("%c", function(char)
-					return ("\\x%02x"):format(string.byte(char))
-				end)
-				table.insert(invalid, "INVALID " .. filename .. ": " .. assert(reason))
-			end
+	for _, name in State.names(directory) do
+		if known[name] ~= nil then
+			continue
+		end
+		local brief, reason = parseBrief(lanes, name, directory .. "/" .. name .. ".txt")
+		if brief then
+			table.insert(pending, brief)
+		else
+			local filename = name:gsub("%c", function(char)
+				return ("\\x%02x"):format(string.byte(char))
+			end)
+			table.insert(invalid, "INVALID " .. filename .. ".txt: " .. assert(reason))
 		end
 	end
 	table.sort(invalid)
 	return pending, invalid
 end
-local function helperPrompt(policy: Policy, repo: string, trees: string, root: string, name: string, deps: Deps): string
+local function helperPrompt(lanes: Context, name: string): string
+	local policy, repo, trees, root, deps = lanes.policy, lanes.repo, lanes.trees, lanes.root, lanes.deps
 	local setup = assert(policy.prompt, "prompt not configured")
 	assert(name:match(Ops.LANE_NAME), "invalid lane name")
-	local markers = assert(Owners.markerDirectory(policy, root), "native claims not configured")
+	local markers = assert(Owners.markerDirectory(lanes), "native claims not configured")
 	local file = markers .. "/" .. name .. ".txt"
 	assert(fs.exists(file), name .. " is not claimed: claim it first")
-	local brief, problem = parseBrief(policy, name, file, function()
-		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
-	end, repo, deps, true)
+	local brief, problem = parseBrief(lanes, name, file, true)
 	assert(brief, problem)
 	local effort = Rules.api.effort(deps.primary.efforts, brief.model, brief.effort)
 	local lines = {
@@ -205,22 +193,21 @@ local function helperPrompt(policy: Policy, repo: string, trees: string, root: s
 	table.insert(lines, "End with that summary block as your final message.")
 	return table.concat(lines, "\n")
 end
-local function admit(policy: Policy, repo: string, file: string, deps: Deps): string?
+local function admit(lanes: Context, file: string): string?
+	local policy, deps = lanes.policy, lanes.deps
 	local name = file:match("([^/]+)%.txt$")
 	if not name then
 		return "supply a brief named <lane>.txt"
 	end
-	local _, problem = parseBrief(policy, name, file, function()
-		return Objectives.anchors(Files.readFile(repo .. "/" .. (policy.objectives or "")) or "")
-	end, repo, deps)
+	local _, problem = parseBrief(lanes, name, file)
 	if not problem and not Capacity.urgent(file) then
-		for _, line in Capacity.blockers(policy, repo .. "/" .. policy.stateDir, deps) do
+		for _, line in Capacity.blockers(lanes) do
 			deps.print("WARN " .. name .. " held by " .. line)
 		end
 	end
 	local stacked = deps.stacked
 	if not problem and stacked then
-		local bases = stacked(repo, policy.branchPrefix .. name, policy.main, policy.branchPrefix)
+		local bases = stacked(lanes.repo, policy.branchPrefix .. name, policy.main, policy.branchPrefix)
 		if #bases > 0 then
 			deps.print(
 				("WARN %s is based on lane %s, not %s; it cannot land until they do, so restack it onto %s first"):format(

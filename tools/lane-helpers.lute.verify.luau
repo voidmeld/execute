@@ -4,6 +4,7 @@ local fs = require("@std/fs")
 local process = require("@std/process")
 local LandQueue = require("./lib/land-queue")
 local LaneProcess = require("./lib/lane-process")
+local Lanes = require("./test-lanes")
 local Queue = require("./lib/lane-operations")
 local spec = require("./spec")
 type Fake = { parent: number, command: string, cpu: string, stopped: boolean, identity: string }
@@ -17,131 +18,94 @@ type World = {
 	deps: Queue.Deps,
 	load: { average: number, cores: number },
 	clock: { now: number },
+	lane: Lanes.Lane,
 	tick: () -> (),
+	spawn: (pid: number, parent: number, command: string) -> (),
+	record: (name: string, pid: string, ending: string) -> (),
 	helper: (name: string, pid: number, children: { [number]: string }) -> (),
 }
 local function world(directory: string): World
-	local root, trees = directory .. "/ops", directory .. "/trees"
-	fs.createDirectory(root .. "/queue", { makeParents = true })
-	fs.createDirectory(root .. "/reports", { makeParents = true })
-	fs.createDirectory(trees)
+	local lane = Lanes.open(directory, 9, true)
+	local deps, root, trees = lane.deps, lane.root, lane.trees
+	Lanes.directories(root .. "/reports", trees)
+	lane.clock.now = 1000
 	local processes: { [number]: Fake } = {}
 	local signals: { string } = {}
-	local printed: { string } = {}
 	local load = { average = 20, cores = 8 }
-	local clock = { now = 1000 }
-	local policy: Queue.Policy = {
-		stateDir = "ops",
-		startInterval = 0,
-		resource = "editor",
-		slots = Double.returns(9),
-		caps = { minimum = 60, maximum = 3600 },
-		main = "trunk",
-		branchPrefix = "work/",
-	}
-	local deps: Queue.Deps = {
-		land = Double.returns(900),
-		now = function()
-			return clock.now
-		end,
-		hygiene = function() end,
-		load = function()
-			return load
-		end,
-		identity = function(pid)
-			local found = processes[pid]
-			return if found then found.identity else nil
-		end,
-		tree = function(pid)
-			local entries: { LaneProcess.Entry } = {}
-			local function add(id: number)
-				local found = processes[id]
-				if not found then
-					return
-				end
-				table.insert(entries, {
-					pid = id,
-					parent = found.parent,
-					stopped = found.stopped,
-					cpu = found.cpu,
-					command = found.command,
-				})
-				for child = id + 1, id + 9 do
-					if processes[child] and processes[child].parent == id then
-						add(child)
-					end
-				end
-			end
-			add(pid)
-			return entries
-		end,
-		signal = function(pid, signal)
-			local found = processes[pid]
-			table.insert(signals, signal .. " " .. pid)
+	deps.land = Double.returns(900)
+	deps.load = function()
+		return load
+	end
+	deps.identity = function(pid: number)
+		local found = processes[pid]
+		return if found then found.identity else nil
+	end
+	deps.tree = function(pid: number)
+		local entries: { LaneProcess.Entry } = {}
+		local function add(id: number)
+			local found = processes[id]
 			if not found then
-				return false
+				return
 			end
-			if signal == "STOP" or signal == "CONT" then
-				found.stopped = signal == "STOP"
-			elseif signal == "KILL" then
-				processes[pid] = nil
+			table.insert(entries, {
+				pid = id,
+				parent = found.parent,
+				stopped = found.stopped,
+				cpu = found.cpu,
+				command = found.command,
+			})
+			for child = id + 1, id + 9 do
+				if processes[child] and processes[child].parent == id then
+					add(child)
+				end
 			end
-			return true
-		end,
-		helpers = function()
-			return {}
-		end,
-		primary = {
-			engine = "native",
-			models = { heavy = "large", medium = "mid", light = "small" },
-			native = true,
-		},
-		secondary = {
-			engine = "extra",
-			models = { heavy = "large", medium = "mid", light = "small" },
-			reportOnStdout = false,
-			args = function()
-				return {}
-			end,
-			exhaustedUntil = Double.returns(nil),
-		},
-		executable = function(name)
-			return name
-		end,
-		print = function(line)
-			table.insert(printed, line)
-		end,
-		run = function()
-			error("unexpected command")
-		end,
-	}
+		end
+		add(pid)
+		return entries
+	end
+	deps.signal = function(pid: number, signal: string)
+		local found = processes[pid]
+		table.insert(signals, signal .. " " .. pid)
+		if not found then
+			return false
+		end
+		if signal == "STOP" or signal == "CONT" then
+			found.stopped = signal == "STOP"
+		elseif signal == "KILL" then
+			processes[pid] = nil
+		end
+		return true
+	end
+	deps.secondary = Lanes.harness("extra")
+	local function spawn(pid: number, parent: number, command: string)
+		processes[pid] =
+			{ parent = parent, command = command, cpu = "0:01", stopped = false, identity = "start " .. pid }
+	end
+	local function record(name: string, pid: string, ending: string)
+		local before = if lane.has("runs.tsv") then lane.read("runs.tsv") else ""
+		lane.put("runs.tsv", before .. ("%s\tno\t600\t900\t%s\tstart %s\t%s\n"):format(name, pid, pid, ending))
+	end
 	return {
 		root = root,
 		trees = trees,
 		processes = processes,
 		signals = signals,
-		printed = printed,
-		policy = policy,
+		printed = lane.printed,
+		policy = lane.policy,
 		deps = deps,
 		load = load,
-		clock = clock,
-		tick = function()
-			Queue.run(policy, "tick", directory, trees, deps)
-		end,
+		clock = lane.clock,
+		lane = lane,
+		tick = lane.tick,
+		spawn = spawn,
+		record = record,
 		helper = function(name, pid, children)
-			processes[pid] =
-				{ parent = 1, command = "helper", cpu = "0:01", stopped = false, identity = "start " .. pid }
+			spawn(pid, 1, "helper")
 			for child, command in children do
-				processes[child] =
-					{ parent = pid, command = command, cpu = "0:01", stopped = false, identity = "start " .. child }
+				spawn(child, pid, command)
 			end
 			fs.createDirectory(trees .. "/" .. name)
-			local file = root .. "/runs.tsv"
-			local before = if fs.exists(file) then fs.readFileToString(file) else ""
-			fs.writeStringToFile(
-				file,
-				before .. ("%s\tno\t600\t900\t%d\tstart %d\trunning\textra\n"):format(name, pid, pid)
-			)
+			record(name, tostring(pid), "running\textra")
 		end,
 	}
 end
@@ -157,7 +121,7 @@ return spec(function(_, expect, describe, inDirectory)
 		return found
 	end
 	local function landing(at: World)
-		at.processes[900] = { parent = 1, command = "landing", cpu = "0:01", stopped = false, identity = "start 900" }
+		at.spawn(900, 1, "landing")
 		LandQueue.enqueue(at.root .. "/land-queue", "ready")
 		at.tick()
 		assert(LandQueue.inspect(at.root .. "/land-queue", at.deps.identity).alive)
@@ -171,8 +135,7 @@ return spec(function(_, expect, describe, inDirectory)
 				at.helper("a", 10, { [11] = "tool" })
 				at.helper("b", 20, { [21] = "tool", [22] = "lute run check" })
 				at.helper("c", 30, {})
-				at.processes[23] =
-					{ parent = 22, command = "worker", cpu = "0:01", stopped = false, identity = "start 23" }
+				at.spawn(23, 22, "worker")
 				landing(at)
 				expect(stopped(at)):toEqual({})
 				at.policy.landingPause = { keep = 1, spare = { "run check" } }
@@ -186,16 +149,16 @@ return spec(function(_, expect, describe, inDirectory)
 				local before = #at.signals
 				at.tick()
 				expect(#at.signals):toBe(before)
-				Queue.run(at.policy, "status", directory, at.trees, at.deps)
+				at.lane.run("status")
 				expect(at.printed):toContain("b\tpaused for a landing\t2 stopped")
-				fs.writeStringToFile(at.root .. "/reports/c.txt", "ready")
+				at.lane.put("reports/c.txt", "ready")
 				at.tick()
 				expect(stopped(at)):toEqual({ 20, 21 })
 				at.load.average = 2
 				at.tick()
 				expect(stopped(at)):toEqual({})
 				expect(at.printed):toContain("RESUMED b: load 2.00 on 8 cores")
-				expect(fs.exists(at.root .. "/landing-pauses")):toBe(false)
+				expect(at.lane.has("landing-pauses")):toBe(false)
 			end
 		)
 		inDirectory(
@@ -209,7 +172,7 @@ return spec(function(_, expect, describe, inDirectory)
 				local signal = assert(at.deps.signal)
 				at.deps.signal = function(pid, name)
 					if pid == 11 then
-						expect(fs.readFileToString(at.root .. "/landing-pauses")):toContain("a\t10\tstart 10\na\t11\t")
+						expect(at.lane.read("landing-pauses")):toContain("a\t10\tstart 10\na\t11\t")
 						error("killed here")
 					end
 					return signal(pid, name)
@@ -272,7 +235,7 @@ return spec(function(_, expect, describe, inDirectory)
 				at.tick()
 				at.load.average = 1
 				at.policy.landingPause = { keep = 1 }
-				fs.writeStringToFile(at.root .. "/queue/b.txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
+				at.lane.brief("b")
 				landing(at)
 				expect(at.printed):toContain("HELD b: total helper cap (1) reached while a landing runs")
 				at.policy.landingPause = { keep = 0.5 }
@@ -305,8 +268,8 @@ return spec(function(_, expect, describe, inDirectory)
 					end
 					at.deps.tree, at.deps.signal = host.tree, host.signal
 					at.policy.landingPause = { keep = 0 }
-					fs.writeStringToFile(
-						at.root .. "/runs.tsv",
+					at.lane.put(
+						"runs.tsv",
 						("a\tno\t600\t900\t%d\t%s\trunning\textra\n"):format(pid, assert(host.identity(pid)))
 					)
 					fs.createDirectory(at.trees .. "/a")
@@ -329,7 +292,7 @@ return spec(function(_, expect, describe, inDirectory)
 	describe("reported helpers", function()
 		local function report(at: World)
 			at.helper("a", 10, { [11] = "tool server" })
-			fs.writeStringToFile(at.root .. "/reports/a.txt", "ready")
+			at.lane.put("reports/a.txt", "ready")
 			at.policy.reportedIdleSeconds = 300
 			at.deps.wait = function() end
 		end
@@ -361,8 +324,7 @@ return spec(function(_, expect, describe, inDirectory)
 				local at = world(directory)
 				report(at)
 				at.policy.reportedIdleChildren = { "^tool server$" }
-				at.processes[12] =
-					{ parent = 10, command = "release", cpu = "0:01", stopped = false, identity = "start 12" }
+				at.spawn(12, 10, "release")
 				at.tick()
 				at.clock.now += 600
 				at.tick()
@@ -379,17 +341,9 @@ return spec(function(_, expect, describe, inDirectory)
 		)
 	end)
 	describe("stale continuations", function()
-		local function continuation(at: World, name: string, pid: string)
-			local file = at.root .. "/runs.tsv"
-			local before = if fs.exists(file) then fs.readFileToString(file) else ""
-			fs.writeStringToFile(
-				file,
-				before .. ("%s\tno\t600\t900\t%s\tstart %s\treported\textra\tcontinue\n"):format(name, pid, pid)
-			)
-		end
 		local function pending(at: World): { string }
 			local names: { string } = {}
-			for name in fs.readFileToString(at.root .. "/runs.tsv"):gmatch("([^\t\n]+)\t[^\n]+\tcontinue\n") do
+			for name in at.lane.read("runs.tsv"):gmatch("([^\t\n]+)\t[^\n]+\tcontinue\n") do
 				table.insert(names, name)
 			end
 			return names
@@ -400,17 +354,15 @@ return spec(function(_, expect, describe, inDirectory)
 			function(directory)
 				local at = world(directory)
 				for _, name in { "1-landed", "2-relaned", "3-present", "4-lost", "5-queued", "6-live" } do
-					continuation(at, name, if name == "6-live" then "60" else "-")
+					at.record(name, if name == "6-live" then "60" else "-", "reported\textra\tcontinue")
 				end
-				at.processes[60] =
-					{ parent = 1, command = "helper", cpu = "0:01", stopped = false, identity = "start 60" }
+				at.spawn(60, 1, "helper")
 				fs.createDirectory(at.trees .. "/3-present")
-				fs.createDirectory(at.root .. "/land-queue")
-				fs.writeStringToFile(
-					at.root .. "/land-queue/results",
+				at.lane.put(
+					"land-queue/results",
 					"1\tLANDED 1-landed abc\n2\tLANDED 2rr-relaned abc\n3\tLANDED 3-present abc\n4\tLANDED 6-live abc\n"
 				)
-				fs.writeStringToFile(at.root .. "/queue/5-queued.txt", "editor: no\ncap: 10m\nmodel: heavy\nWork.\n")
+				at.lane.brief("5-queued")
 				at.tick()
 				expect(#pending(at)):toBe(6)
 				at.policy.pruneContinuations = "landed"

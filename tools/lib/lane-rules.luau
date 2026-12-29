@@ -155,6 +155,7 @@ export type Deps = {
 	stacked: ((repo: string, branch: string, trunk: string, prefix: string) -> { string })?,
 	branchCreated: ((repo: string, branch: string) -> number?)?,
 }
+export type Context = { policy: Policy, repo: string, trees: string, root: string, deps: Deps }
 function Queue.classify(lane: Observation, now: number, capSeconds: number): Status
 	assert(capSeconds > 0 and capSeconds < math.huge, "expected a positive time cap in seconds")
 	if lane.reported then

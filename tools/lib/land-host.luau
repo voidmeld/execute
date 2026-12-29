@@ -98,12 +98,19 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		assert(Command.passed(result), table.concat(command, " ") .. ": " .. policy.summary(Runner.detail(result)))
 		return result
 	end
-	local function beforeRelease(cwd: string)
+	local function openReleaseLog(cwd: string): string
 		if policy.beforeRelease then
 			policy.beforeRelease(function(argv)
 				return capture(argv, cwd, policy.timeout(argv))
 			end)
 		end
+		local log = policy.releaseLog(config)
+		fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
+		return log
+	end
+	local function shipFailure(log: string): string
+		local summary = if policy.releaseHold then policy.releaseHold(log) else nil
+		return ("ship failed%s (log %s)"):format(if summary and summary ~= "" then ": " .. summary else "", log)
 	end
 	local function advance(command: { string }, cwd: string): process.ProcessResult
 		local branch = checked({ "git", "branch", "--show-current" }, cwd)
@@ -160,11 +167,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 				record(("RELEASED %s %s"):format(current.tip, current.log))
 				return true, nil
 			end
-			local summary = if policy.releaseHold then policy.releaseHold(current.log) else nil
-			local note = ("release held: ship failed%s (log %s)"):format(
-				if summary and summary ~= "" then ": " .. summary else "",
-				current.log
-			)
+			local note = "release held: " .. shipFailure(current.log)
 			record(("HELD %s %s"):format(current.tip, note))
 			return true, note
 		end
@@ -191,9 +194,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 				if mergeOnly(command) then
 					return ""
 				end
-				beforeRelease(cwd)
-				local log = policy.releaseLog(config)
-				fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
+				local log = openReleaseLog(cwd)
 				fs.createDirectory(directory, { makeParents = true })
 				local token = Files.unique()
 				local resume = table.clone(detach.resume(config))
@@ -237,9 +238,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 		if mergeOnly(command) then
 			return merged
 		end
-		beforeRelease(cwd)
-		local log = policy.releaseLog(config)
-		fs.createDirectory(assert(log:match("^(.+)/[^/]+$")), { makeParents = true })
+		local log = openReleaseLog(cwd)
 		print("SHIP " .. config.branch .. " log=" .. log)
 		local function shipSequence(window: string?): process.ProcessResult
 			local argv = { "/bin/sh", "-c", 'exec "$@" >"$0" 2>&1', log }
@@ -255,8 +254,7 @@ function LandHost.new(policy: Policy, config: Landing.Config, injected: Deps?): 
 			policy.releaseOutput(log)
 		end
 		if not Command.passed(ship) then
-			local summary = if policy.releaseHold then policy.releaseHold(log) else nil
-			error(("ship failed%s (log %s)"):format(if summary and summary ~= "" then ": " .. summary else "", log), 0)
+			error(shipFailure(log), 0)
 		end
 		return ship
 	end

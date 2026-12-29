@@ -1,6 +1,7 @@
 --!strict
 local json = require("@std/json")
 local OperatorBrief = require("../../tools/lib/operator-brief")
+local selectNamed = require("./select-named")
 export type Project = { name: string, path: string, port: number?, pid: number?, locked: boolean? }
 export type Observed = { sockets: string, memory: string }
 export type Window = {
@@ -105,18 +106,9 @@ function Workbench.select(windows: { Window }, names: { string }): ({ Window }?,
 	if #names == 0 then
 		return windows, nil
 	end
-	local selected: { Window } = {}
-	local found: { [string]: boolean } = {}
-	for _, window in windows do
-		if table.find(names, window.name) then
-			found[window.name] = true
-			table.insert(selected, window)
-		end
-	end
-	for _, name in names do
-		if not found[name] then
-			return nil, "workbench_unknown:" .. name
-		end
+	local selected, unknown = selectNamed(windows, names)
+	if unknown then
+		return nil, "workbench_unknown:" .. unknown
 	end
 	return selected, nil
 end

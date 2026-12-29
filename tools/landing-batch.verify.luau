@@ -1,12 +1,15 @@
 --!strict
 local Double = require("./test-double")
+local Landings = require("./test-landing")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Batch = require("./lib/land-batch")
-local Landing = require("./lib/landing")
 local Queue = require("./lib/land-queue")
 local Peers = require("./lib/lane-peers")
 local LandHost = require("./lib/land-host")
+local function stack(name: string, tip: string): string
+	return tip .. "+" .. name
+end
 return spec(function(it, expect, describe, inDirectory)
 	describe("reviewed landings", function()
 		it("bisects failures and releases each verified prefix with its own reasons", function()
@@ -70,9 +73,7 @@ return spec(function(it, expect, describe, inDirectory)
 			local events: { string } = {}
 			local released: { string } = {}
 			local steps: Batch.Steps = {
-				apply = function(name, tip)
-					return tip .. "+" .. name
-				end,
+				apply = stack,
 				check = function(tip)
 					table.insert(events, "check " .. tip)
 					assert(not tip:find("+d", 1, true), "check failed")
@@ -129,9 +130,7 @@ return spec(function(it, expect, describe, inDirectory)
 			problem ..= "full diagnostic"
 			local function steps(broken: string, blamed: { string }): Batch.Steps
 				return {
-					apply = function(name, tip)
-						return tip .. "+" .. name
-					end,
+					apply = stack,
 					check = function(tip, lanes, from)
 						table.insert(events, ("check %s since %s"):format(table.concat(lanes, ","), from))
 						if tip:find("+" .. broken, 1, true) then
@@ -153,9 +152,7 @@ return spec(function(it, expect, describe, inDirectory)
 					decided = function(decision)
 						table.insert(events, (if decision.failure then "FAIL " else "LANDED ") .. decision.name)
 					end,
-					progress = function(line)
-						table.insert(lines, line)
-					end,
+					progress = Double.collect(lines),
 				}
 			end
 			local entries: { Batch.Entry } = { { name = "a" }, { name = "b" }, { name = "c" }, { name = "d" } }
@@ -217,16 +214,7 @@ return spec(function(it, expect, describe, inDirectory)
 					Queue.enqueue(dir, lane)
 				end
 				local batches: { string } = {}
-				local function land(_: string, entries: { Queue.Request }): string
-					local names: { string } = {}
-					local lines: { string } = {}
-					for _, entry in entries do
-						table.insert(names, entry.name)
-						table.insert(lines, "LANDED " .. entry.name .. " abc")
-					end
-					table.insert(batches, table.concat(names, " "))
-					return table.concat(lines, "\n")
-				end
+				local land = Landings.lander(batches)
 				Queue.drain(dir, dir, land, function() end, nil, nil, nil, 2)
 				expect(batches):toEqual({ "one two" })
 				expect(Queue.held(dir).three):toBeTruthy()
@@ -240,16 +228,7 @@ return spec(function(it, expect, describe, inDirectory)
 			"queue-order",
 			function(dir)
 				local batches: { string } = {}
-				local function land(_: string, entries: { Queue.Request }): string
-					local names: { string } = {}
-					local lines: { string } = {}
-					for _, entry in entries do
-						table.insert(names, entry.name)
-						table.insert(lines, "LANDED " .. entry.name .. " abc")
-					end
-					table.insert(batches, table.concat(names, " "))
-					return table.concat(lines, "\n")
-				end
+				local land = Landings.lander(batches)
 				local born: { [string]: number } = { young = 300, old = 100, middle = 200 }
 				local function age(lane: string): number?
 					return born[lane]
@@ -311,9 +290,7 @@ return spec(function(it, expect, describe, inDirectory)
 							expect(entries[1].name):toBe("older")
 							return 77
 						end,
-						function(line)
-							table.insert(lines, line)
-						end,
+						Double.collect(lines),
 						function()
 							return owner
 						end,
@@ -354,16 +331,8 @@ return spec(function(it, expect, describe, inDirectory)
 			end
 		)
 		inDirectory("summarizes a failed release log through the host policy", "release-summary", function(dir)
-			local config: Landing.Config = {
-				repo = dir .. "/repo",
-				worktree = dir .. "/lane",
-				branch = "work/lane",
-				main = "main",
-				remote = "origin",
-				setup = { "true" },
-				check = { "true" },
-				release = { "publish", "reason" },
-			}
+			local config = Landings.config(dir .. "/repo", dir .. "/lane", "work/lane")
+			config.release = { "publish", "reason" }
 			local function host(summary: string?): Peers.Commands
 				return LandHost.new(
 					{
@@ -373,9 +342,7 @@ return spec(function(it, expect, describe, inDirectory)
 							return text
 						end,
 						releaseRunning = Double.returns(false),
-						releaseLog = function()
-							return dir .. "/logs/release.log"
-						end,
+						releaseLog = Double.returns(dir .. "/logs/release.log"),
 						releaseHold = function(log)
 							expect(log):toBe(dir .. "/logs/release.log")
 							return summary

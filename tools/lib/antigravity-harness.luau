@@ -68,6 +68,10 @@ function Antigravity.fileUri(path: string): string
 	end)
 	return "file://" .. encoded
 end
+local function decodeObject(text: string): json.Object?
+	local ok, decoded = pcall(json.deserialize, text)
+	return if ok and type(decoded) == "table" then json.asObject(decoded) else nil
+end
 function Antigravity.call(connection: Connection, method: string, body: json.Object): (json.Object?, string?)
 	local product = string.sub(method, 1, #CONVERSATIONS) == CONVERSATIONS
 	local headers = {
@@ -84,8 +88,7 @@ function Antigravity.call(connection: Connection, method: string, body: json.Obj
 				then `{name} could not reach the language server: {detail}`
 				else `{name} returned HTTP {status}: {detail}`
 	end
-	local ok, decoded = pcall(json.deserialize, text)
-	local object = if ok and type(decoded) == "table" then json.asObject(decoded) else nil
+	local object = decodeObject(text)
 	if not object then
 		return nil, `{name} returned a body that is not a JSON object`
 	end
@@ -105,9 +108,7 @@ function Antigravity.connect(home: string, deps: Deps): (Connection?, string?)
 	local daemon = home .. "/.gemini/antigravity/daemon"
 	local reasons = {}
 	for _, file in hubFiles(daemon, deps) do
-		local text = deps.readFile(file)
-		local ok, decoded = pcall(json.deserialize, text or "")
-		local hub = if ok and type(decoded) == "table" then json.asObject(decoded) else nil
+		local hub = decodeObject(deps.readFile(file) or "")
 		local port, token = hub and hub.httpPort, hub and hub.csrfToken
 		if type(port) ~= "number" or type(token) ~= "string" or token == "" then
 			table.insert(reasons, file .. " has no httpPort and csrfToken")
@@ -160,10 +161,9 @@ function Antigravity.resolveModel(catalog: json.Object, name: string): (string?,
 	end
 	local offered = {}
 	for id in models do
-		if type(id) ~= "string" then
-			continue
+		if type(id) == "string" then
+			table.insert(offered, id)
 		end
-		table.insert(offered, id)
 	end
 	table.sort(offered)
 	return nil, `model {name} is not offered; use flash_lite, flash, pro or one of: {table.concat(offered, ", ")}`
@@ -378,6 +378,10 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 	local settledAt: number? = nil
 	local quiet = 0
 	local delegated = false
+	local function ended(outcome: Outcome, detail: string): Result
+		local report = summary(outcome, conversation, detail, lastResponse(steps))
+		return { conversation = conversation, outcome = outcome, report = report }
+	end
 	while true do
 		deps.sleep(request.poll)
 		local run, problem = poll(connection, conversation, steps)
@@ -391,12 +395,7 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 		if not run then
 			failures += 1
 			if failures >= 5 then
-				local detail = `Antigravity stopped answering: {problem}`
-				return {
-					conversation = conversation,
-					outcome = "failed",
-					report = summary("failed", conversation, detail, lastResponse(steps)),
-				}
+				return ended("failed", `Antigravity stopped answering: {problem}`)
 			end
 			continue
 		end
@@ -408,23 +407,12 @@ function Antigravity.wait(connection: Connection, conversation: string, request:
 		if quiet >= (if delegated then 3 else 1) then
 			return { conversation = conversation, outcome = "done", report = detail }
 		elseif outcome == "blocked" or (outcome == "failed" and idle >= 2) then
-			return {
-				conversation = conversation,
-				outcome = outcome,
-				report = summary(outcome, conversation, detail, lastResponse(steps)),
-			}
+			return ended(outcome, detail)
 		end
 		if deadline and deps.now() >= deadline then
 			local cancelled = Antigravity.cancel(connection, conversation)
-			local expired = ("no final message within %ds%s"):format(
-				assert(request.timeout),
-				if cancelled then "; cancelling failed: " .. cancelled else "; the run was cancelled"
-			)
-			return {
-				conversation = conversation,
-				outcome = "timeout",
-				report = summary("timeout", conversation, expired, lastResponse(steps)),
-			}
+			local cancellation = if cancelled then "; cancelling failed: " .. cancelled else "; the run was cancelled"
+			return ended("timeout", ("no final message within %ds%s"):format(assert(request.timeout), cancellation))
 		end
 	end
 end

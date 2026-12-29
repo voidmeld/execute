@@ -1,18 +1,16 @@
 --!strict
+local Fields = require("./release-fields")
 local Promotion = require("./promotion")
 export type Host = {
 	read: (string) -> string?,
 	batch: ({ string }) -> string?,
 	resolve: (string) -> string,
 }
-local function immutable(revision: string): boolean
-	return #revision == 40 and revision:match("^[0-9a-f]+$") ~= nil
-end
 local function new(host: Host)
 	local cache: { [string]: { value: string? } } = {}
 	local function read(revision: string, path: string): string?
 		local key = revision .. ":" .. path
-		local stable = immutable(revision)
+		local stable = Fields.sha1(revision)
 		if stable and cache[key] then
 			return cache[key].value
 		end
@@ -24,7 +22,7 @@ local function new(host: Host)
 		return value
 	end
 	local function prefetch(revision: string, paths: { string })
-		if not immutable(revision) then
+		if not Fields.sha1(revision) then
 			return
 		end
 		local wanted = {}

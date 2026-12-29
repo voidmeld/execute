@@ -1,5 +1,8 @@
 --!strict
 local json = require("@std/json")
+local Fields = require("../../tools/lib/release-fields")
+local Double = require("../../tools/test-double")
+local Extensions = require("../../tools/test-extensions")
 local OpenCloud = require("./open-cloud")
 local spec = require("../../tools/spec")
 local OPERATOR = "4401"
@@ -21,13 +24,10 @@ local refusal = Fixtures.refusal
 local cloud = Fixtures.cloudMock
 local function failure(value: unknown): { [string]: unknown }
 	assert(type(value) == "table", "expected a structured failure")
-	local row: { [string]: unknown } = {}
-	for key, field in value do
-		if type(key) == "string" then
-			row[key] = field
-		end
-	end
-	return row
+	return Fields.row(value)
+end
+local function publishFailure(deps: OpenCloud.Deps, universe: string): { [string]: unknown }
+	return failure(Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, universe, PLACE, "artifact")))
 end
 local NONCE = string.rep("a", 32)
 local function assetKey(scopes: { { [string]: unknown } }): { [string]: unknown }
@@ -76,9 +76,7 @@ return spec(function(it, expect, describe)
 				"PRIVATE",
 				{ refusal(429, "slow down"), refusal(429, "slow down"), refusal(429, "slow down") }
 			)
-			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-			expect(ok):toBe(false)
-			local row = failure(raised)
+			local row = publishFailure(deps, PRIVATE)
 			expect(row.contract):toBe("example.response.v1")
 			expect(row.status):toBe(429)
 			expect(row.attempts):toBe(3)
@@ -89,8 +87,7 @@ return spec(function(it, expect, describe)
 		end)
 		it("does not retry a refusal that repeating cannot fix", function()
 			local deps, record = cloud(PRIVATE, "PRIVATE", { refusal(413, "Request entity too large") })
-			local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-			expect(ok):toBe(false)
+			local raised = Fixtures.expectErr(pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact"))
 			expect(failure(raised).attempts):toBe(1)
 			expect(record.sent):toBe(1)
 			expect(#record.sleeps):toBe(0)
@@ -104,36 +101,25 @@ return spec(function(it, expect, describe)
 				}
 			do
 				local deps = cloud(PRIVATE, "PRIVATE", { response })
-				local ok, raised = pcall(OpenCloud.publish, deps, policy, PRIVATE, PLACE, "artifact")
-				expect(ok):toBe(false)
-				local row = failure(raised)
+				local row = publishFailure(deps, PRIVATE)
 				expect(row.status):toBe(200)
 				expect(row.body):toBe(response.body)
 				expect(type(row.message) == "string" and row.message ~= ""):toBe(true)
 			end
 		end)
 		it("refuses before any upload when the key or destination fails its preflight", function()
-			local cases: { { universe: string, visibility: string, key: { [string]: unknown }?, reason: string } } = {
-				{ universe = "9999", visibility = "PRIVATE", reason = "preflight_invalid" },
-				{ universe = PRIVATE, visibility = "PUBLIC", reason = "destination_preflight_failed" },
-				{
-					universe = PRIVATE,
-					visibility = "PRIVATE",
-					key = placeKey({ PUBLIC }),
-					reason = "operator_preflight_failed",
-				},
-			}
-			for _, case in cases do
-				local deps, record = cloud(case.universe, case.visibility, {}, case.key)
-				local ok, raised = pcall(OpenCloud.publish, deps, policy, case.universe, PLACE, "artifact")
-				expect(ok):toBe(false)
-				expect(failure(raised)):toEqual({
+			local function check(universe: string, visibility: string, reason: string, key: { [string]: unknown }?)
+				local deps, record = cloud(universe, visibility, {}, key)
+				expect(publishFailure(deps, universe)):toEqual({
 					contract = "example.refusal.v1",
-					reason = case.reason,
+					reason = reason,
 					mutationIssued = false,
 				})
 				expect(record.sent):toBe(0)
 			end
+			check("9999", "PRIVATE", "preflight_invalid")
+			check(PRIVATE, "PUBLIC", "destination_preflight_failed")
+			check(PRIVATE, "PRIVATE", "operator_preflight_failed", placeKey({ PUBLIC }))
 		end)
 	end)
 	describe("key and destination preflight", function()
@@ -253,17 +239,13 @@ return spec(function(it, expect, describe)
 				{ response = refusal(500, "{}"), problem = "http_500" },
 				{ response = { ok = true, status = 200, headers = {}, body = "not json" }, problem = "malformed" },
 			}
-			for _, case in cases do
-				local value, problem = OpenCloud.readEntry("fixture", function(): OpenCloud.Response
-					return case.response
-				end, PRIVATE, "store", "entry")
-				expect(value):toBeNil()
-				expect(problem):toBe(case.problem)
+			local function read(request: OpenCloud.Request): (unknown, string?)
+				return OpenCloud.readEntry("fixture", request, PRIVATE, "store", "entry")
 			end
-			local _, failed = OpenCloud.readEntry("fixture", function(): OpenCloud.Response
-				error("offline")
-			end, PRIVATE, "store", "entry")
-			expect(failed):toBe("request_failed")
+			for _, case in cases do
+				Extensions.expectRefusal(case.problem, read(Double.returns(case.response)))
+			end
+			expect(select(2, read(Double.fail("offline")))):toBe("request_failed")
 		end)
 		it("lists every entry under a prefix, page by page, or says why it cannot", function()
 			local urls: { string } = {}
@@ -295,14 +277,12 @@ return spec(function(it, expect, describe)
 			table.clear(urls)
 			expect(#(OpenCloud.listEntries("fixture", request, PRIVATE, "health", "run/") or {})):toBe(10000)
 			pages = { { dataStoreEntries = { { id = "run/1" } }, nextPageToken = "a" } }
-			local _, stuck = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
-				return respond({ nextPageToken = "same" })
-			end, PRIVATE, "health", "")
-			expect(stuck):toBe("malformed")
-			local _, odd = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
-				return respond({ dataStoreEntries = { { path = "x" } } })
-			end, PRIVATE, "health", "")
-			expect(odd):toBe("malformed")
+			local function problemOf(answer: OpenCloud.Response): string?
+				return (select(2, OpenCloud.listEntries("fixture", Double.returns(answer), PRIVATE, "health", "")))
+			end
+			expect(problemOf(respond({ nextPageToken = "same" }))):toBe("malformed")
+			expect(problemOf(respond({ dataStoreEntries = { { path = "x" } } }))):toBe("malformed")
+			expect(problemOf(refusal(404, "{}"))):toBe("missing")
 			local calls = 0
 			local partial, late = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
 				calls += 1
@@ -310,10 +290,6 @@ return spec(function(it, expect, describe)
 			end, PRIVATE, "health", "run/")
 			expect(partial):toBeNil()
 			expect(late):toBe("http_500")
-			local _, missing = OpenCloud.listEntries("fixture", function(): OpenCloud.Response
-				return refusal(404, "{}")
-			end, PRIVATE, "health", "")
-			expect(missing):toBe("missing")
 		end)
 		it("writes a whole entry in its scope and reports a write that did not finish", function()
 			local sent: { { url: string, method: string?, body: string? } } = {}
@@ -331,12 +307,11 @@ return spec(function(it, expect, describe)
 			local body = assert(json.asObject(json.deserialize(sent[1].body or "")))
 			expect(assert(json.asObject(body.value)).fixed):toBe(true)
 			expect(json.asArray(body.users)):toEqual({ "users/7" })
-			expect(OpenCloud.writeEntry("fixture", function(): OpenCloud.Response
-				return refusal(403, "{}")
-			end, PRIVATE, "inbox", "a", content)):toBe("unauthorized")
-			expect(OpenCloud.writeEntry("fixture", function(): OpenCloud.Response
-				error("offline")
-			end, PRIVATE, "inbox", "a", content)):toBe("request_failed")
+			local denied = Double.returns(refusal(403, "{}"))
+			local forbidden = OpenCloud.writeEntry("fixture", denied, PRIVATE, "inbox", "a", content)
+			expect(forbidden):toBe("unauthorized")
+			local lost = OpenCloud.writeEntry("fixture", Double.fail("offline"), PRIVATE, "inbox", "a", content)
+			expect(lost):toBe("request_failed")
 		end)
 	end)
 	describe("the live version of a place", function()
@@ -360,17 +335,12 @@ return spec(function(it, expect, describe)
 			expect(read({ version(12), version(11, true) }, "more")):toBe(11)
 			expect(read({})):toBe(0)
 			expect(read({ version(12) }, "")):toBe(0)
-			local unseen, incomplete = read({ version(12) }, "more")
-			expect(unseen):toBeNil()
-			expect(incomplete):toBe("incomplete")
+			Extensions.expectRefusal("incomplete", read({ version(12) }, "more"))
 			expect(select(2, read({ version(9, true), version(11, true) }))):toBe("order_unknown")
 			expect(select(2, read({ { path = "assets/8/versions/3", published = true } }))):toBe("malformed")
-			expect(select(
-				2,
-				OpenCloud.liveVersion("fixture", function(): OpenCloud.Response
-					return refusal(403, '{"code":"PERMISSION_DENIED","message":"User not authenticated"}')
-				end, "7")
-			)):toBe("unauthorized:asset:read")
+			local denied = refusal(403, '{"code":"PERMISSION_DENIED","message":"User not authenticated"}')
+			local _, problem = OpenCloud.liveVersion("fixture", Double.returns(denied), "7")
+			expect(problem):toBe("unauthorized:asset:read")
 		end)
 	end)
 	describe("asset credential scope", function()
@@ -441,17 +411,12 @@ return spec(function(it, expect, describe)
 			expect(select(2, OpenCloud.assetScope(dated, undated, operators))):toBe("key_expiration_unverifiable")
 		end)
 		it("introspects the key over the injected request and reports an undecodable answer", function()
-			local receipt, reason = OpenCloud.introspectAssetScope("fixture", function(): OpenCloud.Response
-				return refusal(401, "unauthorized")
-			end, requirement("upload_asset"), operators)
-			expect(receipt):toBeNil()
-			expect(reason):toBe("introspection_response_undecodable")
-			expect(select(
-				2,
-				OpenCloud.introspectAssetScope("", function(): OpenCloud.Response
-					return refusal(401, "unauthorized")
-				end, requirement("upload_asset"), operators)
-			)):toBe("introspection_deps_invalid")
+			local request = Double.returns(refusal(401, "unauthorized"))
+			local function introspect(apiKey: string): (OpenCloud.CredentialReceipt?, string)
+				return OpenCloud.introspectAssetScope(apiKey, request, requirement("upload_asset"), operators)
+			end
+			Extensions.expectRefusal("introspection_response_undecodable", introspect("fixture"))
+			expect(select(2, introspect(""))):toBe("introspection_deps_invalid")
 		end)
 	end)
 end)

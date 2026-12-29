@@ -1,16 +1,12 @@
 --!strict
 local spec = require("../../tools/spec")
+local Extensions = require("../../tools/test-extensions")
 local PublishTargets = require("./publish-targets")
 local function row(name: string, universeId: string, placeId: string, output: string?): PublishTargets.Row
 	return { name = name, universeId = universeId, placeId = placeId, project = "default.project.json", output = output }
 end
 local function matrix(): { PublishTargets.Target }
 	return assert(PublishTargets.matrix({ row("staging", "10", "11"), row("production", "20", "21", "out/live.rbxl") }))
-end
-local function refusal(rows: { PublishTargets.Row }): string?
-	local targets, problem = PublishTargets.matrix(rows)
-	assert(targets == nil, "expected the matrix to be refused")
-	return problem
 end
 return spec(function(it, expect, describe)
 	describe("publish targets", function()
@@ -34,52 +30,47 @@ return spec(function(it, expect, describe)
 			})
 		end)
 		it("refuses a matrix that cannot name one build and one place per target", function()
-			expect(refusal({})):toBe("publish_targets_empty")
-			expect(refusal({ row("staging", "10", "11"), row("bad name", "20", "21") })):toBe(
-				"publish_target_name_invalid:2"
-			)
-			expect(refusal({ row("", "10", "11") })):toBe("publish_target_name_invalid:1")
-			expect(refusal({ row("staging", "10", "11"), row("staging", "20", "21") })):toBe(
-				"publish_target_name_duplicate:staging"
-			)
-			expect(refusal({ row("staging", "ten", "11") })):toBe("publish_target_universe_invalid:staging")
-			expect(refusal({ row("staging", "10", "011") })):toBe("publish_target_place_invalid:staging")
-			expect(refusal({ row("staging", "10", "11"), row("production", "10", "11") })):toBe(
-				"publish_target_place_duplicate:production"
-			)
-			expect(refusal({ { name = "staging", universeId = "10", placeId = "11", project = "" } })):toBe(
-				"publish_target_project_missing:staging"
-			)
-			expect(refusal({ row("staging", "10", "11", "") })):toBe("publish_target_output_missing:staging")
-			expect(refusal({ { name = "staging", universeId = "10", placeId = "11", project = "--watch" } })):toBe(
-				"publish_target_project_invalid:staging"
-			)
-			expect(refusal({ row("staging", "10", "11", "-o") })):toBe("publish_target_output_invalid:staging")
-			expect(refusal({ row("staging", "10", "11"), row("production", "20", "21", "build/staging.rbxl") })):toBe(
-				"publish_target_output_duplicate:production"
-			)
-			expect(PublishTargets.matrix({ row("staging", "10", "11"), row("production", "10", "12") })):toBeTruthy()
+			local staging = row("staging", "10", "11")
+			local function project(path: string): PublishTargets.Row
+				return { name = "staging", universeId = "10", placeId = "11", project = path }
+			end
+			local cases: { [string]: { PublishTargets.Row } } = {
+				publish_targets_empty = {},
+				["publish_target_name_invalid:2"] = { staging, row("bad name", "20", "21") },
+				["publish_target_name_invalid:1"] = { row("", "10", "11") },
+				["publish_target_name_duplicate:staging"] = { staging, row("staging", "20", "21") },
+				["publish_target_universe_invalid:staging"] = { row("staging", "ten", "11") },
+				["publish_target_place_invalid:staging"] = { row("staging", "10", "011") },
+				["publish_target_place_duplicate:production"] = { staging, row("production", "10", "11") },
+				["publish_target_project_missing:staging"] = { project("") },
+				["publish_target_output_missing:staging"] = { row("staging", "10", "11", "") },
+				["publish_target_project_invalid:staging"] = { project("--watch") },
+				["publish_target_output_invalid:staging"] = { row("staging", "10", "11", "-o") },
+				["publish_target_output_duplicate:production"] = {
+					staging,
+					row("production", "20", "21", "build/staging.rbxl"),
+				},
+			}
+			for reason, rows in cases do
+				Extensions.expectRefusal(reason, PublishTargets.matrix(rows))
+			end
+			expect(PublishTargets.matrix({ staging, row("production", "10", "12") })):toBeTruthy()
 		end)
 		it("selects named targets in matrix order and refuses an unknown or empty selection", function()
 			local targets = matrix()
 			local selected = assert(PublishTargets.select(targets, { "production", "staging", "production" }))
-			expect(#selected):toBe(2)
-			expect(selected[1].name):toBe("staging")
-			expect(selected[2].name):toBe("production")
+			expect(selected):toEqual(targets)
 			expect(#assert(PublishTargets.select(targets, { "production" }))):toBe(1)
-			local none, problem = PublishTargets.select(targets, { "staging", "canary" })
-			expect(none):toBeNil()
-			expect(problem):toBe("publish_target_unknown:canary")
-			local empty, emptyProblem = PublishTargets.select(targets, {})
-			expect(empty):toBeNil()
-			expect(emptyProblem):toBe("publish_targets_empty")
+			local unknown = "publish_target_unknown:canary"
+			Extensions.expectRefusal(unknown, PublishTargets.select(targets, { "staging", "canary" }))
+			Extensions.expectRefusal("publish_targets_empty", PublishTargets.select(targets, {}))
 		end)
 		it("builds every target and reports each failure without stopping", function()
 			local commands: { string } = {}
 			local builds = PublishTargets.build(matrix(), function(command: { string }): PublishTargets.CommandResult
 				table.insert(commands, table.concat(command, " "))
 				if #commands == 1 then
-					return { exitcode = 2, stdout = "reading project\n", stderr = "missing file\n\n" }
+					return Extensions.ended(2, "reading project\n", "missing file\n\n")
 				end
 				return { exitcode = 0, stdout = "", stderr = "" }
 			end)

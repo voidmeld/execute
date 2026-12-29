@@ -10,6 +10,7 @@ local Rules = require("./lane-rules")
 type NativeHarness = Rules.NativeHarness
 type Harness = Rules.Harness
 type Policy = Rules.Policy
+type Context = Rules.Context
 type Deps = Rules.Deps
 type Closing = Rules.Closing
 type Brief = Rules.Brief
@@ -26,7 +27,9 @@ local function terminate(closing: { Closing }, deps: Deps)
 	end
 end
 local PREMISE = "Add a verified: <commit> line naming the trunk commit the follow-up was checked against.\n"
-local function readRuns(root: string, legacy: string): { Run }
+local function readRuns(lanes: Context): { Run }
+	local root = lanes.root
+	local legacy = lanes.policy.legacyHarness or lanes.deps.primary.engine
 	local runs: { Run } = {}
 	for line in (Files.readFile(root .. "/runs.tsv") or ""):gmatch("[^\n]+") do
 		local name, resource, cap, at, pid, identity, status, engine, exhausted = table.unpack(line:split("\t"))
@@ -56,6 +59,17 @@ local function readRuns(root: string, legacy: string): { Run }
 		})
 	end
 	return runs
+end
+local function latestRuns(runs: { Run }): { [string]: Run }
+	local latest: { [string]: Run } = {}
+	for _, run in runs do
+		latest[run.lane.name] = run
+	end
+	return latest
+end
+local function live(run: Run, deps: Deps): boolean
+	local pid = run.lane.pid
+	return pid ~= nil and run.identity ~= nil and deps.identity(pid) == run.identity
 end
 local function saveRuns(root: string, runs: { Run })
 	local lines: { string } = {}
@@ -121,19 +135,15 @@ local function waitingLine(primary: NativeHarness, reason: string, briefs: { str
 		if #briefs > 0 then ": " .. table.concat(briefs, ", ") else ""
 	)
 end
-local function launch(
-	policy: Policy,
-	repo: string,
-	trees: string,
-	root: string,
-	brief: Brief,
-	harness: Harness,
-	executable: string,
-	deadline: number?,
-	deps: Deps
-): Run
+local function addWorktree(lanes: Context, name: string)
+	local policy, tree = lanes.policy, lanes.trees .. "/" .. name
+	local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
+	lanes.deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, lanes.repo)
+end
+local function launch(lanes: Context, brief: Brief, harness: Harness, executable: string, deadline: number?): Run
+	local policy, root, deps = lanes.policy, lanes.root, lanes.deps
 	local name = brief.name
-	local tree = trees .. "/" .. name
+	local tree = lanes.trees .. "/" .. name
 	local base = root .. "/reports/" .. name
 	local report = base .. ".txt"
 	local input = brief.brief
@@ -151,8 +161,7 @@ local function launch(
 	else
 		assert(not fs.exists(tree), "worktree path already exists: " .. tree)
 		assert(not fs.exists(report), "report already exists: " .. report)
-		local add = { "git", "worktree", "add", "-b", policy.branchPrefix .. name, "--", tree, policy.main }
-		deps.run(if policy.worktreeCommand then policy.worktreeCommand(add) else add, repo)
+		addWorktree(lanes, name)
 	end
 	local skills = PackageSkills.prompt(fs, tree)
 	if skills then
@@ -214,13 +223,14 @@ local function idleSample(policy: Policy, pid: number, deps: Deps): (string?, { 
 	table.sort(used)
 	return if #used > 0 then table.concat(used, " ") else nil, entries
 end
-local function reapReported(policy: Policy, root: string, run: Run, limit: number, deps: Deps)
+local function reapReported(lanes: Context, run: Run, limit: number)
+	local deps = lanes.deps
 	local pid, identity = run.lane.pid, run.identity
 	if not pid or not identity or not deps.signal or not (deps.cpuTime or deps.tree) then
 		return
 	end
-	local file = root .. "/reports/" .. run.lane.name .. ".cpu"
-	local cpu, entries = idleSample(policy, pid, deps)
+	local file = lanes.root .. "/reports/" .. run.lane.name .. ".cpu"
+	local cpu, entries = idleSample(lanes.policy, pid, deps)
 	local last, sample = (Files.readFile(file) or ""):match("^(%d+)\n(.*)$")
 	local now = deps.now()
 	local key = if cpu then table.concat({ tostring(pid), identity, tostring(run.lane.startedAt), cpu }, "\t") else nil
@@ -260,24 +270,16 @@ local function reapReported(policy: Policy, root: string, run: Run, limit: numbe
 		end
 	end
 end
-local function pruneContinuations(policy: Policy, trees: string, root: string, runs: { Run }, deps: Deps)
-	local rule = policy.pruneContinuations
+local function pruneContinuations(lanes: Context, runs: { Run })
+	local trees, root, deps = lanes.trees, lanes.root, lanes.deps
+	local rule = lanes.policy.pruneContinuations
 	if not rule or not fs.exists(trees) then
 		return
 	end
-	local latest: { [string]: Run } = {}
-	for _, run in runs do
-		latest[run.lane.name] = run
-	end
 	local settled = LandQueue.enqueuedOrLanded(root .. "/land-queue")
 	local notices: { string } = {}
-	for name, run in latest do
-		local pid = run.lane.pid
-		if
-			not run.requested
-			or fs.exists(trees .. "/" .. name)
-			or (pid and run.identity and deps.identity(pid) == run.identity)
-		then
+	for name, run in latestRuns(runs) do
+		if not run.requested or fs.exists(trees .. "/" .. name) or live(run, deps) then
 			continue
 		end
 		local reason: string? = nil
@@ -310,6 +312,9 @@ return {
 	terminate = terminate,
 	readRuns = readRuns,
 	saveRuns = saveRuns,
+	latest = latestRuns,
+	live = live,
+	addWorktree = addWorktree,
 	observeIdle = observeIdle,
 	startupDeath = startupDeath,
 	exhaustion = exhaustion,

@@ -43,24 +43,27 @@ local function ageText(seconds: number): string
 	end
 	return ("%.1fh"):format(clamped / 3600)
 end
+local function section(lines: { string }, label: string, items: { string }, separator: string)
+	table.insert(
+		lines,
+		if #items == 0 then label .. ": none" else ("%s: %d - %s"):format(label, #items, table.concat(items, separator))
+	)
+end
 function StatusFeed.formatText(snapshot: Snapshot, now: number?): string
 	local clock = now or snapshot.timestamp
 	local lines: { string } = {}
 	if snapshot.acceptance then
 		local acc = snapshot.acceptance
 		local parts: { string } = {}
-		if acc.sourcePass ~= nil then
-			table.insert(parts, ("source-pass %d"):format(acc.sourcePass))
+		local function part(label: string, count: number?)
+			if count ~= nil then
+				table.insert(parts, ("%s %d"):format(label, count))
+			end
 		end
-		if acc.partial ~= nil then
-			table.insert(parts, ("partial %d"):format(acc.partial))
-		end
-		if acc.fail ~= nil then
-			table.insert(parts, ("fail %d"):format(acc.fail))
-		end
-		if acc.unmeasured ~= nil then
-			table.insert(parts, ("unmeasured %d"):format(acc.unmeasured))
-		end
+		part("source-pass", acc.sourcePass)
+		part("partial", acc.partial)
+		part("fail", acc.fail)
+		part("unmeasured", acc.unmeasured)
 		local detail = if #parts > 0 then " (" .. table.concat(parts, ", ") .. ")" else ""
 		table.insert(lines, ("Acceptance: %d/%d pass%s"):format(acc.pass, acc.total, detail))
 	end
@@ -83,56 +86,31 @@ function StatusFeed.formatText(snapshot: Snapshot, now: number?): string
 	if snapshot.activeWorkers ~= nil then
 		table.insert(lines, ("Workers: %d active"):format(snapshot.activeWorkers))
 	end
-	local stalled = snapshot.stalled or {}
-	if #stalled == 0 then
-		table.insert(lines, "Stalled: none")
-	else
-		local items: { string } = {}
-		for _, item in stalled do
-			table.insert(items, ("%s (%s %s)"):format(item.id, item.reason, ageText(item.stalledSeconds)))
-		end
-		table.insert(lines, ("Stalled: %d - %s"):format(#stalled, table.concat(items, ", ")))
+	local stalled: { string } = {}
+	for _, item in snapshot.stalled or {} do
+		table.insert(stalled, ("%s (%s %s)"):format(item.id, item.reason, ageText(item.stalledSeconds)))
 	end
+	section(lines, "Stalled", stalled, ", ")
 	if snapshot.bloated then
 		local items: { string } = {}
 		for _, item in snapshot.bloated do
 			table.insert(items, HostLoad.describeBloat(item))
 		end
-		table.insert(
-			lines,
-			if #items == 0
-				then "Bloated idle processes: none"
-				else ("Bloated idle processes: %d - %s"):format(#items, table.concat(items, ", "))
-		)
+		section(lines, "Bloated idle processes", items, ", ")
 	end
 	if snapshot.orphans then
 		local items: { string } = {}
 		for _, item in snapshot.orphans do
 			table.insert(items, ("%s pid %d (%s)"):format(item.name, item.pid, ageText(item.ageSeconds)))
 		end
-		table.insert(
-			lines,
-			if #items == 0
-				then "Orphaned daemons: none"
-				else ("Orphaned daemons: %d - %s"):format(#items, table.concat(items, ", "))
-		)
+		section(lines, "Orphaned daemons", items, ", ")
 	end
-	local blockers = snapshot.blockers or {}
-	if #blockers == 0 then
-		table.insert(lines, "Blockers: none")
-	else
-		local items: { string } = {}
-		for _, item in blockers do
-			table.insert(items, ("%s (%s: %s)"):format(item.id, ageText(clock - item.since), item.summary))
-		end
-		table.insert(lines, ("Blockers: %d - %s"):format(#blockers, table.concat(items, ", ")))
+	local blockers: { string } = {}
+	for _, item in snapshot.blockers or {} do
+		table.insert(blockers, ("%s (%s: %s)"):format(item.id, ageText(clock - item.since), item.summary))
 	end
-	local waits = snapshot.waitingOnOwner or {}
-	if #waits == 0 then
-		table.insert(lines, "Waiting on owner: none")
-	else
-		table.insert(lines, ("Waiting on owner: %d - %s"):format(#waits, table.concat(waits, "; ")))
-	end
+	section(lines, "Blockers", blockers, ", ")
+	section(lines, "Waiting on owner", snapshot.waitingOnOwner or {}, "; ")
 	if snapshot.note and snapshot.note ~= "" then
 		table.insert(lines, "Note: " .. snapshot.note)
 	end
@@ -141,20 +119,15 @@ end
 function StatusFeed.formatJson(snapshot: Snapshot): string
 	local body: { [string]: json.Value } = { timestamp = snapshot.timestamp }
 	if snapshot.acceptance then
-		local acc: { [string]: json.Value } = { total = snapshot.acceptance.total, pass = snapshot.acceptance.pass }
-		if snapshot.acceptance.sourcePass ~= nil then
-			acc.sourcePass = snapshot.acceptance.sourcePass
-		end
-		if snapshot.acceptance.partial ~= nil then
-			acc.partial = snapshot.acceptance.partial
-		end
-		if snapshot.acceptance.fail ~= nil then
-			acc.fail = snapshot.acceptance.fail
-		end
-		if snapshot.acceptance.unmeasured ~= nil then
-			acc.unmeasured = snapshot.acceptance.unmeasured
-		end
-		body.acceptance = json.object(acc)
+		local acc = snapshot.acceptance
+		body.acceptance = json.object({
+			total = acc.total,
+			pass = acc.pass,
+			sourcePass = acc.sourcePass,
+			partial = acc.partial,
+			fail = acc.fail,
+			unmeasured = acc.unmeasured,
+		})
 	end
 	if snapshot.landing then
 		body.landing = json.object({
@@ -184,15 +157,16 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	end
 	local stalledValues: json.Array = {}
 	for _, item in snapshot.stalled or {} do
-		local entry: { [string]: json.Value } =
-			{ id = item.id, reason = item.reason, stalledSeconds = item.stalledSeconds }
-		if item.pid ~= nil then
-			entry.pid = item.pid
-		end
-		if item.detail ~= nil then
-			entry.detail = item.detail
-		end
-		table.insert(stalledValues, json.object(entry))
+		table.insert(
+			stalledValues,
+			json.object({
+				id = item.id,
+				reason = item.reason,
+				stalledSeconds = item.stalledSeconds,
+				pid = item.pid,
+				detail = item.detail,
+			})
+		)
 	end
 	body.stalled = stalledValues
 	if snapshot.bloated then
@@ -221,11 +195,15 @@ function StatusFeed.formatJson(snapshot: Snapshot): string
 	end
 	local blockerValues: json.Array = {}
 	for _, item in snapshot.blockers or {} do
-		local entry: { [string]: json.Value } = { id = item.id, summary = item.summary, since = item.since }
-		if item.ownerAction ~= nil then
-			entry.ownerAction = item.ownerAction
-		end
-		table.insert(blockerValues, json.object(entry))
+		table.insert(
+			blockerValues,
+			json.object({
+				id = item.id,
+				summary = item.summary,
+				since = item.since,
+				ownerAction = item.ownerAction,
+			})
+		)
 	end
 	body.blockers = blockerValues
 	local waitValues: json.Array = {}

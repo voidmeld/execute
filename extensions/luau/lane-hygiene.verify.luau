@@ -1,4 +1,5 @@
 --!strict
+local Double = require("../../tools/test-double")
 local spec = require("../../tools/spec")
 local Hygiene = require("./lane-hygiene")
 local WorkerSetup = require("./worker-setup")
@@ -45,9 +46,7 @@ local function fixture()
 		busy = function(path, branch)
 			return workers[path or branch or ""] == true
 		end,
-		notify = function(line)
-			table.insert(output, line)
-		end,
+		notify = Double.collect(output),
 		run = function(args, cwd)
 			assert(args[1] == "git")
 			local verb, stdout, code = args[2], "", 0

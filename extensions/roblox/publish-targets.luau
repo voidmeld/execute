@@ -1,16 +1,11 @@
 --!strict
 local Fields = require("../../tools/lib/release-fields")
 local Command = require("../../tools/lib/command-result")
+local WorkerSetup = require("../luau/worker-setup")
+local selectNamed = require("./select-named")
 export type Row = { name: string, universeId: string, placeId: string, project: string, output: string? }
 export type Target = { name: string, universeId: string, placeId: string, project: string, output: string }
-export type CommandResult = {
-	exitcode: number,
-	stdout: string,
-	stderr: string,
-	read ok: boolean?,
-	read signal: string?,
-	read timedOut: boolean?,
-}
+export type CommandResult = WorkerSetup.CommandResult
 export type Build = { target: Target, ok: boolean, detail: string }
 export type Publication = { target: Target, status: string, reason: string, version: string? }
 local PublishTargets = {}
@@ -62,24 +57,10 @@ function PublishTargets.matrix(rows: { Row }): ({ Target }?, string?)
 	return targets, nil
 end
 function PublishTargets.select(targets: { Target }, names: { string }): ({ Target }?, string?)
-	local known: { [string]: boolean } = {}
-	for _, target in targets do
-		known[target.name] = true
-	end
-	local wanted: { [string]: boolean } = {}
-	for _, name in names do
-		if not known[name] then
-			return nil, "publish_target_unknown:" .. name
-		end
-		wanted[name] = true
-	end
-	local selected: { Target } = {}
-	for _, target in targets do
-		if wanted[target.name] then
-			table.insert(selected, target)
-		end
-	end
-	if #selected == 0 then
+	local selected, unknown = selectNamed(targets, names)
+	if unknown then
+		return nil, "publish_target_unknown:" .. unknown
+	elseif #selected == 0 then
 		return nil, "publish_targets_empty"
 	end
 	return selected, nil

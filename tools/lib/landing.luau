@@ -3,6 +3,7 @@ local Failure = require("./land-failure")
 local LandQueue = require("./land-queue")
 local Lock = require("./land-lock")
 local Markers = require("./lane-markers")
+local Ops = require("./ops-util")
 local Peers = require("./lane-peers")
 local fs = require("@std/fs")
 local io = require("@std/io")
@@ -15,9 +16,6 @@ export type LaneDiff = Base.LaneDiff
 export type Config = Base.Config
 export type Policy = Base.Policy
 type Command = Base.Command
-local readPending = Base.readPending
-local launch = Base.launch
-local screenAtEnqueue = Base.screenAtEnqueue
 local Land = {}
 local landBatch = require("./land-integrate")
 function Land.run(
@@ -80,13 +78,13 @@ function Land.settle(policy: Policy, home: string, token: string, commands: Peer
 		if not found then
 			return "STALE " .. token
 		end
-		local pending = readPending(detached.state)
+		local pending = Base.readPending(detached.state)
 		if not pending then
 			return hold or "RELEASED " .. token
 		end
 		fs.remove(detached.state .. "/pending")
 		local ok, note = pcall(
-			launch,
+			Base.launch,
 			policy,
 			home,
 			pending.lane,
@@ -104,15 +102,13 @@ function Land.settle(policy: Policy, home: string, token: string, commands: Peer
 	end)
 end
 function Land.strays(git: (argv: { string }, cwd: string) -> string, worktree: string): { string }
+	local paths = Ops.matches(git({ "git", "ls-files", "-z", "--cached" }, worktree), "[^%z]+")
+	local others = Ops.matches(git({ "git", "ls-files", "-z", "--others", "--exclude-standard" }, worktree), "[^%z]+")
 	local tracked: { [string]: boolean } = {}
-	local paths: { string } = {}
-	for path in git({ "git", "ls-files", "-z", "--cached" }, worktree):gmatch("[^%z]+") do
+	for _, path in paths do
 		tracked[path] = true
-		table.insert(paths, path)
 	end
-	for path in git({ "git", "ls-files", "-z", "--others", "--exclude-standard" }, worktree):gmatch("[^%z]+") do
-		table.insert(paths, path)
-	end
+	table.move(others, 1, #others, #paths + 1, paths)
 	local found: { string } = {}
 	for _, path in paths do
 		if path:sub(-2) == "-e" and tracked[path:sub(1, -3)] and not table.find(found, path) then
@@ -129,7 +125,7 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 	local action = args[2]
 	if action == "hold" or action == "front" then
 		local lane = args[3]
-		if #args ~= 3 or not lane:match("^[%w][%w_%.%-]*$") then
+		if #args ~= 3 or not lane:match(Ops.LANE_NAME) then
 			return false, Land.USAGE
 		end
 		local ok, result = pcall(function(): string
@@ -147,7 +143,7 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 	end
 	if action == "release-done" then
 		local token = args[3]
-		if #args ~= 3 or not token:match("^[%w][%w_%.%-]*$") then
+		if #args ~= 3 or not token:match(Ops.LANE_NAME) then
 			return false, Land.USAGE
 		end
 		local ok, result = pcall(Land.settle, policy, home, token, nil)
@@ -163,7 +159,7 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 				local config = policy.config(home, "push")
 				return "PUSHED " .. config.main .. " " .. Land.push(policy, config)
 			end
-			if not lane:match("^[%w][%w_%.%-]*$") then
+			if not lane:match(Ops.LANE_NAME) then
 				error("invalid lane name", 0)
 			end
 			local config = policy.config(home, lane, reason)
@@ -175,7 +171,7 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 					lane .. " is landing now; wait until its batch is decided"
 				)
 			end
-			local screened, detail = pcall(screenAtEnqueue, policy, config, lane)
+			local screened, detail = pcall(Base.screenAtEnqueue, policy, config, lane)
 			if not screened then
 				local failure = tostring(detail)
 				local log = Failure.record(queue, lane, failure)
@@ -202,7 +198,7 @@ function Land.command(policy: Policy, home: string, args: { string }): (boolean,
 	local entries: { Entry } = {}
 	for index = if action == "--" then 3 else 2, #args, 2 do
 		local name, reason = args[index], args[index + 1]
-		if not name:match("^[%w][%w_%.%-]*$") then
+		if not name:match(Ops.LANE_NAME) then
 			return false, Land.USAGE
 		end
 		table.insert(entries, { name = name, reason = if reason == "" then nil else reason })

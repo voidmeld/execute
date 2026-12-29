@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./lib/ops-util")
 local Command = require("./lib/command-result")
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
@@ -20,11 +21,7 @@ for index = 2, #process.args do
 	end
 end
 assert(not acceptMoved or write, USAGE)
-local names: { string } = {}
-for name in Pins do
-	table.insert(names, name)
-end
-table.sort(names)
+local names = Ops.sortedKeys(Pins)
 local text = fs.readFileToString(path)
 local behind: { string }, moved: { string } = {}, {}
 for _, name in names do

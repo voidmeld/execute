@@ -2,6 +2,7 @@
 local Ops = require("./ops-util")
 local fs = require("@std/fs")
 local Files = require("./ops-files")
+local State = require("./lane-state")
 local Reports = {}
 export type Store = {
 	names: () -> { string },
@@ -14,13 +15,9 @@ function Reports.store(root: string): Store
 	return {
 		names = function()
 			local names = {}
-			local directory = root .. "/reports"
-			if fs.exists(directory) then
-				for _, entry in fs.listDirectory(directory) do
-					local name = entry.name:match("^([%w][%w_%.%-]*)%.txt$")
-					if entry.type == "file" and name and not name:match("%.%d+$") then
-						table.insert(names, name)
-					end
+			for _, name in State.names(root .. "/reports", Ops.LANE_NAME) do
+				if not name:match("%.%d+$") then
+					table.insert(names, name)
 				end
 			end
 			return names

@@ -145,26 +145,18 @@ return spec(function(it, expect, describe)
 		expect(refusal(index .. "- [Fight again](acceptance/fight.md)\n")):toBe(
 			"acceptance/fight.md:3: F-01 repeats acceptance/fight.md:3"
 		)
-		files["acceptance/twin.md"] = header .. row("M-02", "run", "partial")
-		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n")):toBe(
-			"acceptance/twin.md:3: M-02 repeats acceptance/move.md:6"
-		)
-		files["acceptance/twin.md"] = header .. row("T-01", "run", "blocked")
-		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n")):toBe(
+		local function twin(line: string): string
+			files["acceptance/twin.md"] = header .. line
+			return refusal(index .. "- [Twin](acceptance/twin.md)\n")
+		end
+		expect(twin(row("M-02", "run", "partial"))):toBe("acceptance/twin.md:3: M-02 repeats acceptance/move.md:6")
+		expect(twin(row("T-01", "run", "blocked"))):toBe(
 			"acceptance/twin.md:3: T-01 needs one of pass, source-pass, partial, fail, unmeasured"
 		)
-		files["acceptance/twin.md"] = header .. row("T-01", "run", "pass: run 3")
-		expect(
-			refusal(index .. "- [Twin](acceptance/twin.md)\n"):find(
-				"acceptance/twin.md:3: T-01 needs live run",
-				1,
-				true
-			)
-		):toBe(1)
-		files["acceptance/twin.md"] = header .. "| T-01 | fail |\n"
-		expect(refusal(index .. "- [Twin](acceptance/twin.md)\n"):find("acceptance/twin.md:3: expected five", 1, true)):toBe(
+		expect(twin(row("T-01", "run", "pass: run 3")):find("acceptance/twin.md:3: T-01 needs live run", 1, true)):toBe(
 			1
 		)
+		expect(twin("| T-01 | fail |\n"):find("acceptance/twin.md:3: expected five", 1, true)):toBe(1)
 		expect(refusal(guide)):toBe("ACCEPTANCE.md:1: restore at least one acceptance row")
 		files["../outside.md"] = header .. row("O-01", "run", "fail")
 		expect(refusal("[Outside](../outside.md)\n")):toBe(
@@ -303,6 +295,9 @@ return spec(function(it, expect, describe)
 		local function cited(id: string, scenario: string, status: string): Checklist.Row
 			return Checklist.rows(("| %s | Walk | %s | %s |"):format(id, scenario, status), "%u%-%d+", "ledger.md")[1]
 		end
+		local function finding(fact: string): Checklist.Finding
+			return { path = "ledger.md", line = 1, fact = fact }
+		end
 		it("resolves a name to the code that registers it, never to a comment, a string or prose", function()
 			local names: { string } = {}
 			for name in known do
@@ -332,23 +327,11 @@ return spec(function(it, expect, describe)
 				unpinned = 3,
 				baseline = 3,
 				findings = {
-					{ path = "ledger.md", line = 1, fact = "P-2 passes but cites ghost, which nothing evaluates" },
-					{
-						path = "ledger.md",
-						line = 1,
-						fact = "P-3 passes but cites floats, which specs/orphan.luau:1 defines and nothing runs",
-					},
-					{
-						path = "ledger.md",
-						line = 1,
-						fact = "P-4 passes but still lists a new: scenario that is not built",
-					},
-					{
-						path = "ledger.md",
-						line = 1,
-						fact = "P-5 passes but has a passing status that also names a failure or a gap",
-					},
-					{ path = "ledger.md", line = 1, fact = "P-6 passes but names no scenario or check" },
+					finding("P-2 passes but cites ghost, which nothing evaluates"),
+					finding("P-3 passes but cites floats, which specs/orphan.luau:1 defines and nothing runs"),
+					finding("P-4 passes but still lists a new: scenario that is not built"),
+					finding("P-5 passes but has a passing status that also names a failure or a gap"),
+					finding("P-6 passes but names no scenario or check"),
 				},
 			})
 		end)
@@ -383,11 +366,7 @@ return spec(function(it, expect, describe)
 			}
 			expect(Checklist.pins(rows, known, 2).findings):toEqual({})
 			expect(Checklist.pins(rows, known, 1).findings):toEqual({
-				{
-					path = "ledger.md",
-					line = 1,
-					fact = "2 rows cite nothing that runs, above the baseline 1: P-2, P-3",
-				},
+				finding("2 rows cite nothing that runs, above the baseline 1: P-2, P-3"),
 			})
 			expect(Checklist.pinLine("pins", Checklist.pins(rows, known, 5))):toBe(
 				"pins: 2 of 3 rows cite nothing that runs, baseline 5, findings 0"

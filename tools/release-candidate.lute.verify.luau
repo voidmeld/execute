@@ -1,5 +1,6 @@
 --!strict
 local Double = require("./test-double")
+local Host = require("./test-host")
 local Candidate = require("./lib/release-candidate")
 local Files = require("./lib/ops-files")
 local Retention = require("./lib/ops-retention")
@@ -16,26 +17,12 @@ return spec(function(_, expect, _, inDirectory)
 		"binds a real checkout to its commit, tracked files and prepared files",
 		"release-candidate",
 		function(root)
-			local function git(...: string)
-				local result = process.run({
-					"git",
-					"-C",
-					root,
-					"-c",
-					"user.name=Test",
-					"-c",
-					"user.email=test@example.com",
-					"-c",
-					"core.hooksPath=/dev/null",
-					...,
-				})
-				assert(result.ok, result.stderr)
-			end
-			git("init", "--quiet", "--initial-branch=main")
+			local git = Host.author(process.run)
+			git(root, "init", "--quiet", "--initial-branch=main")
 			fs.writeStringToFile(root .. "/.gitignore", "build\n")
 			fs.writeStringToFile(root .. "/source", "one")
-			git("add", ".")
-			git("commit", "--quiet", "-m", "one")
+			git(root, "add", ".")
+			git(root, "commit", "--quiet", "-m", "one")
 			fs.createDirectory(root .. "/build")
 			fs.writeStringToFile(root .. "/build/place", "bytes")
 			local reader = Candidate.reader(root, process.run, digest)
@@ -54,16 +41,16 @@ return spec(function(_, expect, _, inDirectory)
 			expect(Candidate.problem(candidate, reader)):toBe("candidate_checkout_dirty")
 			local _, dirty = Candidate.freeze(reader, {})
 			expect(dirty):toBe("candidate_checkout_dirty")
-			git("add", ".")
-			git("commit", "--quiet", "-m", "two")
+			git(root, "add", ".")
+			git(root, "commit", "--quiet", "-m", "two")
 			expect(Candidate.problem(candidate, reader) or ""):toContain("candidate_commit_changed:")
 			candidate = assert(Candidate.freeze(reader, {}))
 			for _, mark in { "assume-unchanged", "skip-worktree" } do
-				git("update-index", "--" .. mark, "source")
+				git(root, "update-index", "--" .. mark, "source")
 				fs.writeStringToFile(root .. "/source", "edited")
 				expect(Candidate.problem(candidate, reader)):toBe("candidate_checkout_dirty")
 				fs.writeStringToFile(root .. "/source", "one")
-				git("update-index", "--no-" .. mark, "source")
+				git(root, "update-index", "--no-" .. mark, "source")
 				expect(Candidate.problem(candidate, reader)):toBeNil()
 			end
 			local gone = Candidate.reader(root .. "/absent", process.run, digest)

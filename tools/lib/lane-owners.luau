@@ -10,9 +10,8 @@ local Rules = require("./lane-rules")
 type Policy = Rules.Policy
 type LandingPause = Rules.LandingPause
 type ResourceProcess = Rules.ResourceProcess
-type Deps = Rules.Deps
+type Context = Rules.Context
 type Closing = Rules.Closing
-type Run = Rules.Run
 local Runs = require("./lane-runs")
 local function laneOf(path: string, roots: { string }): (string?, string?)
 	for _, root in roots do
@@ -30,25 +29,21 @@ local function ownerRoots(policy: Policy, trees: string): { string }
 	end
 	return roots
 end
-local function markerDirectory(policy: Policy, root: string): string?
-	return if policy.owners and policy.owners.markers then root .. "/" .. policy.owners.markers else nil
+local function markerDirectory(lanes: Context): string?
+	local owners = lanes.policy.owners
+	return if owners and owners.markers then lanes.root .. "/" .. owners.markers else nil
 end
 local function marked(markers: string?, name: string): boolean
 	return markers ~= nil and fs.exists(markers .. "/" .. name .. ".txt")
 end
-local function closeOrphans(
-	policy: Policy,
-	trees: string,
-	live: (string) -> boolean,
-	deps: Deps,
-	inspectOnly: boolean?
-): { [string]: number }
+local function closeOrphans(lanes: Context, live: (string) -> boolean, inspectOnly: boolean?): { [string]: number }
+	local policy, deps = lanes.policy, lanes.deps
 	local holding: { [string]: number } = {}
 	local owners = policy.owners
 	if not owners or not deps.resources then
 		return holding
 	end
-	local roots = ownerRoots(policy, trees)
+	local roots = ownerRoots(policy, lanes.trees)
 	local signal = assert(deps.signal, "supply a signal function to close orphaned resources")
 	local closing: { Closing } = {}
 	for _, item in deps.resources() do
@@ -78,6 +73,7 @@ local function closeOrphans(
 	Runs.terminate(closing, deps)
 	return holding
 end
+type Yielding = { lane: string, entry: LaneProcess.Entry }
 type Pause = { lane: string, pid: number, identity: string }
 local function readPauses(root: string): { Pause }
 	local pauses: { Pause } = {}
@@ -100,19 +96,12 @@ local function savePauses(root: string, pauses: { Pause })
 		fs.remove(file)
 	end
 end
-local function yielding(
-	policy: Policy,
-	root: string,
-	rule: LandingPause,
-	deps: Deps
-): { { lane: string, entry: LaneProcess.Entry } }
+local function yielding(lanes: Context, rule: LandingPause): { Yielding }
+	local deps = lanes.deps
 	local tree = assert(deps.tree, "supply a tree function to pause helpers during a landing")
-	local runs = Runs.readRuns(root, policy.legacyHarness or deps.primary.engine)
-	local latest: { [string]: Run } = {}
-	for _, run in runs do
-		latest[run.lane.name] = run
-	end
-	local found: { { lane: string, entry: LaneProcess.Entry } } = {}
+	local runs = Runs.readRuns(lanes)
+	local latest = Runs.latest(runs)
+	local found: { Yielding } = {}
 	local working = 0
 	for _, run in runs do
 		local pid, report = run.lane.pid, run.lane.report
@@ -150,8 +139,9 @@ local function yielding(
 	end
 	return found
 end
-local function yieldToLanding(policy: Policy, root: string, deps: Deps)
-	local rule = policy.landingPause
+local function yieldToLanding(lanes: Context)
+	local root, deps = lanes.root, lanes.deps
+	local rule = lanes.policy.landingPause
 	local held = readPauses(root)
 	if not rule and #held == 0 then
 		return
@@ -159,7 +149,7 @@ local function yieldToLanding(policy: Policy, root: string, deps: Deps)
 	local signal = assert(deps.signal, "supply a signal function to pause helpers during a landing")
 	local sample = if deps.load then deps.load() else nil
 	local landing = LandQueue.inspect(root .. "/land-queue", deps.identity).alive
-	local wanted = if rule and landing and Load.high(sample) then yielding(policy, root, rule, deps) else {}
+	local wanted = if rule and landing and Load.high(sample) then yielding(lanes, rule) else {}
 	local wants: { [number]: boolean } = {}
 	for _, item in wanted do
 		wants[item.entry.pid] = true
@@ -226,7 +216,8 @@ local function yieldToLanding(policy: Policy, root: string, deps: Deps)
 		deps.print(line)
 	end
 end
-local function close(policy: Policy, trees: string, root: string, pid: number, deps: Deps): string?
+local function close(lanes: Context, pid: number): string?
+	local policy, trees, deps = lanes.policy, lanes.trees, lanes.deps
 	local resources = assert(deps.resources, "supply a resources function to close a resource")
 	local signal = assert(deps.signal, "supply a signal function to close a resource")
 	local identity = deps.identity(pid)
@@ -255,8 +246,8 @@ local function close(policy: Policy, trees: string, root: string, pid: number, d
 		end
 		return ("PID %d has no open document in a lane worktree"):format(pid)
 	end
-	local live = marked(markerDirectory(policy, root), name) or deps.helpers(trees)[name] ~= nil
-	for _, run in Runs.readRuns(root, policy.legacyHarness or deps.primary.engine) do
+	local live = marked(markerDirectory(lanes), name) or deps.helpers(trees)[name] ~= nil
+	for _, run in Runs.readRuns(lanes) do
 		local lane = run.lane
 		live = live or (lane.name == name and lane.pid ~= nil and run.identity == deps.identity(lane.pid))
 	end

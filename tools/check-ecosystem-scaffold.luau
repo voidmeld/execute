@@ -13,22 +13,19 @@ local withheld = { EXECUTE_INSTALL_TOKEN = "", GITHUB_TOKEN = "", GH_TOKEN = "" 
 local function sh(cwd: string, ...: string): process.ProcessResult
 	return process.run({ ... }, { cwd = cwd, env = withheld })
 end
+local function expectPassed(result: process.ProcessResult, command: string, cwd: string)
+	assert(Command.passed(result), command .. " failed in " .. cwd .. "\n" .. result.stdout .. result.stderr)
+end
 local function must(cwd: string, ...: string): string
 	local result = sh(cwd, ...)
-	assert(
-		Command.passed(result),
-		table.concat({ ... }, " ") .. " failed in " .. cwd .. "\n" .. result.stdout .. result.stderr
-	)
+	expectPassed(result, table.concat({ ... }, " "), cwd)
 	return result.stdout
 end
 local function install(cwd: string)
 	local env = table.clone(withheld)
 	env.GITHUB_TOKEN = token
 	local result = process.run({ lute, "pkg", "install", "--vendor" }, { cwd = cwd, env = env })
-	assert(
-		Command.passed(result),
-		"lute pkg install --vendor failed in " .. cwd .. "\n" .. result.stdout .. result.stderr
-	)
+	expectPassed(result, "lute pkg install --vendor", cwd)
 end
 local function rejects(project: string, path: string, anchor: string, addition: string, message: string)
 	local full = project .. "/" .. path

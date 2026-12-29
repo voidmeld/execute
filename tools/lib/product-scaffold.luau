@@ -1,5 +1,7 @@
 --!strict
+local Ops = require("./ops-util")
 local Pins = require("../../extensions/roblox/ecosystem/pins")
+local Repin = require("./repin")
 export type File = { path: string, text: string }
 export type Host = { exists: (path: string) -> boolean, write: (path: string, text: string) -> () }
 local Scaffold = {}
@@ -40,10 +42,7 @@ local function entry(name: string, source: string, rev: string): string
 	)
 end
 function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean?): { File }
-	assert(
-		rev:match("^v%d+%.%d+%.%d+$") or (#rev == 40 and rev:match("^%x+$")),
-		"use --execute=<release tag or full commit>"
-	)
+	assert(Repin.valid(rev), "use --execute=<release tag or full commit>")
 	local files: { File } = {}
 	local function add(path: string, content: string)
 		table.insert(files, { path = path, text = content })
@@ -67,11 +66,7 @@ function Scaffold.plan(rev: string, read: (string) -> string, ecosystem: boolean
 		end
 		add(name .. ".md", text)
 	end
-	local names: { string } = {}
-	for name in Pins do
-		table.insert(names, name)
-	end
-	table.sort(names)
+	local names = Ops.sortedKeys(Pins)
 	local function fill(text: string): string
 		local filled = text:gsub("<rev>", rev)
 		for _, name in names do

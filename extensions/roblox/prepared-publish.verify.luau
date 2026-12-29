@@ -3,6 +3,7 @@ local Double = require("../../tools/test-double")
 local json = require("@std/json")
 local spec = require("../../tools/spec")
 local Files = require("../../tools/lib/ops-files")
+local Fields = require("../../tools/lib/release-fields")
 local Prepared = require("./prepared-publish")
 local ONE, TWO = string.rep("1", 40), string.rep("2", 40)
 local CANONICAL = "journal/live.json"
@@ -29,14 +30,7 @@ local policy: Prepared.Policy = {
 		return if value == "preflight_refused" then "operator_preflight_failed" else nil
 	end,
 	validDestination = function(value, universeId)
-		if type(value) == "table" then
-			for key, entry in value do
-				if key == "universeId" then
-					return entry == universeId
-				end
-			end
-		end
-		return false
+		return Fields.row(value).universeId == universeId
 	end,
 	describeFailure = tostring,
 	validIdentity = function(input)

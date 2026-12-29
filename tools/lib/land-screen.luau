@@ -4,6 +4,7 @@ local Batch = require("./land-batch")
 local Failure = require("./land-failure")
 local Files = require("./ops-files")
 local Markers = require("./lane-markers")
+local Ops = require("./ops-util")
 local Peers = require("./lane-peers")
 local Reports = require("./lane-reports")
 local Slots = require("./ops-slots")
@@ -59,8 +60,9 @@ export type Policy = {
 	markers: ((repo: string) -> Markers.Directories)?,
 	git: ((argv: { string }, cwd: string) -> string)?,
 }
+local Screen = {}
 type Pending = { lane: string, tip: string, reason: string }
-local function readPending(directory: string): Pending?
+function Screen.readPending(directory: string): Pending?
 	local text = Files.readFile(directory .. "/pending")
 	if not text then
 		return nil
@@ -70,14 +72,14 @@ local function readPending(directory: string): Pending?
 	assert(lane and tip and reason, "invalid pending release")
 	return { lane = lane, tip = tip, reason = reason }
 end
-local function writePending(directory: string, pending: Pending)
+function Screen.writePending(directory: string, pending: Pending)
 	fs.createDirectory(directory, { makeParents = true })
 	Files.writeFile(
 		directory .. "/pending",
 		json.serialize({ lane = pending.lane, tip = pending.tip, reason = pending.reason })
 	)
 end
-local function joinReasons(first: string?, second: string?): string?
+function Screen.joinReasons(first: string?, second: string?): string?
 	local joined: { string } = {}
 	for _, text in { first or "", second or "" } do
 		for reason in text:gmatch("[^;]+") do
@@ -89,7 +91,7 @@ local function joinReasons(first: string?, second: string?): string?
 	end
 	return if #joined > 0 then table.concat(joined, "; ") else nil
 end
-local function launch(
+function Screen.launch(
 	policy: Policy,
 	home: string,
 	lane: string,
@@ -105,7 +107,7 @@ local function launch(
 	return assert(target.detached, "supply a detach policy").start(command, config.repo)
 end
 export type Lane = { config: Config, original: string, upstream: string, head: string }
-local function retire(run: ({ string }, string) -> string, config: Config, commit: string)
+function Screen.retire(run: ({ string }, string) -> string, config: Config, commit: string)
 	local branch = "refs/heads/" .. config.branch
 	assert(run({ "git", "symbolic-ref", "HEAD" }, config.worktree) == branch, "lane branch changed during landing")
 	run({ "git", "switch", "--detach" }, config.worktree)
@@ -123,14 +125,14 @@ local function retire(run: ({ string }, string) -> string, config: Config, commi
 		error(problem, 0)
 	end
 end
-local function failedDecision(name: string, failure: string): Decision
+function Screen.failedDecision(name: string, failure: string): Decision
 	return { name = name, failure = failure }
 end
-local function short(commit: string): string
+function Screen.short(commit: string): string
 	return commit:sub(1, 12)
 end
 export type Command = ({ string }, string) -> string
-local function clean(run: Command, lane: Config): string
+function Screen.clean(run: Command, lane: Config): string
 	local cwd = lane.worktree
 	assert(
 		run({ "git", "symbolic-ref", "HEAD" }, cwd) == "refs/heads/" .. lane.branch,
@@ -140,14 +142,10 @@ local function clean(run: Command, lane: Config): string
 	assert(status == "", "worktree has changes:\n" .. status)
 	return run({ "git", "rev-parse", "--verify", "HEAD^{commit}" }, cwd)
 end
-local function changed(run: Command, from: string, tip: string, worktree: string): { string }
-	local paths: { string } = {}
-	for path in run({ "git", "diff", "--no-renames", "--name-only", "-z", from, tip }, worktree):gmatch("[^%z]+") do
-		table.insert(paths, path)
-	end
-	return paths
+function Screen.changed(run: Command, from: string, tip: string, worktree: string): { string }
+	return Ops.matches(run({ "git", "diff", "--no-renames", "--name-only", "-z", from, tip }, worktree), "[^%z]+")
 end
-local function review(policy: Policy, config: Config, name: string)
+function Screen.review(policy: Policy, config: Config, name: string)
 	if policy.report then
 		local problem = Reports.summaryProblem(policy.report(config.repo, name))
 		if problem then
@@ -155,7 +153,7 @@ local function review(policy: Policy, config: Config, name: string)
 		end
 	end
 end
-local function step(
+function Screen.step(
 	host: Peers.Commands,
 	peers: Peers.Source,
 	progress: (string) -> (),
@@ -192,7 +190,7 @@ local function step(
 	end
 	progress("passed " .. label)
 end
-local function screen(
+function Screen.screen(
 	policy: Policy,
 	config: Config,
 	name: string,
@@ -206,12 +204,12 @@ local function screen(
 	batchSize: number
 )
 	local precheck = assert(policy.precheck)
-	local paths = changed(run, base, tip, config.worktree)
+	local paths = Screen.changed(run, base, tip, config.worktree)
 	local commands = precheck.commands(config, name, paths, base, batchSize)
 	local isParallel = precheck.parallel
 	local function runOne(command: { string })
 		local identity = if precheck.identity then precheck.identity(command, base) else nil
-		step(host, peers, progress, "precheck " .. name, command, config.worktree, alone, policy.cache, identity)
+		Screen.step(host, peers, progress, "precheck " .. name, command, config.worktree, alone, policy.cache, identity)
 	end
 	local index = 1
 	while index <= #commands do
@@ -248,38 +246,26 @@ local function screen(
 			index += 1
 		end
 	end
-	assert(clean(run, config) == tip, "precheck changed the lane commit: " .. name)
+	assert(Screen.clean(run, config) == tip, "precheck changed the lane commit: " .. name)
 end
-local function screenAtEnqueue(policy: Policy, config: Config, name: string)
-	review(policy, config, name)
+function Screen.invoke(peers: Peers.Source, commands: Peers.Commands, argv: { string }, cwd: string): string
+	local result = commands.run(argv, cwd, peers)
+	if not Command.passed(result) then
+		error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
+	end
+	return (result.stdout:gsub("[\r\n]+$", ""))
+end
+function Screen.screenAtEnqueue(policy: Policy, config: Config, name: string)
+	Screen.review(policy, config, name)
 	if not policy.precheck then
 		return
 	end
 	local host, peers = policy.commands(config), policy.peers(config)
 	local function run(argv: { string }, cwd: string): string
-		local result = host.run(argv, cwd, peers)
-		if not Command.passed(result) then
-			error(table.concat(argv, " ") .. ": " .. Runner.detail(result), 0)
-		end
-		return (result.stdout:gsub("[\r\n]+$", ""))
+		return Screen.invoke(peers, host, argv, cwd)
 	end
-	local tip = clean(run, config)
+	local tip = Screen.clean(run, config)
 	local base = run({ "git", "merge-base", config.remote .. "/" .. config.main, tip }, config.worktree)
-	screen(policy, config, name, base, tip, run, host, peers, policy.progress or print, nil, 1)
+	Screen.screen(policy, config, name, base, tip, run, host, peers, policy.progress or print, nil, 1)
 end
-
-return {
-	readPending = readPending,
-	writePending = writePending,
-	joinReasons = joinReasons,
-	launch = launch,
-	retire = retire,
-	failedDecision = failedDecision,
-	short = short,
-	clean = clean,
-	changed = changed,
-	review = review,
-	step = step,
-	screen = screen,
-	screenAtEnqueue = screenAtEnqueue,
-}
+return Screen

@@ -125,17 +125,18 @@ return spec(function(it, expect, describe)
 			end
 			expect(problem("not json")):toBe("release_plan_invalid")
 			expect(problem("[]")):toBe("release_plan_invalid")
-			expect(problem((bytes:gsub('"summary":"[^\n]+', '"summary":7,')))):toBe("release_plan_invalid")
-			expect(problem((bytes:gsub('  "ships"', '  "operator":"someone",\n  "ships"')))):toBe(
-				"release_plan_invalid"
-			)
-			expect(problem((bytes:gsub('"lobby lighting"', "3")))):toBe("release_plan_invalid")
-			expect(problem((bytes:gsub('"required":false', '"required":"no"')))):toBe("release_plan_invalid")
-			expect(problem((bytes:gsub('"required":false', '"required":false,"owner":"x"')))):toBe(
-				"release_plan_invalid"
-			)
-			expect(problem((bytes:gsub('"placeId":"11"', '"placeId":11')))):toBe("release_plan_invalid")
-			expect(problem((bytes:gsub('{"name":"notes"}', '{"name":"notes","key":"x"}')))):toBe("release_plan_invalid")
+			local damage: { { string } } = {
+				{ '"summary":"[^\n]+', '"summary":7,' },
+				{ '  "ships"', '  "operator":"someone",\n  "ships"' },
+				{ '"lobby lighting"', "3" },
+				{ '"required":false', '"required":"no"' },
+				{ '"required":false', '"required":false,"owner":"x"' },
+				{ '"placeId":"11"', '"placeId":11' },
+				{ '{"name":"notes"}', '{"name":"notes","key":"x"}' },
+			}
+			for _, change in damage do
+				expect(problem((bytes:gsub(change[1], change[2])))):toBe("release_plan_invalid")
+			end
 			expect(problem((bytes:gsub(COMMIT, "abc")))):toBe("release_plan_commit_invalid")
 			expect(problem((bytes:gsub('"name":"notes"', '"name":"staging"')))):toBe(
 				"release_plan_destination_duplicate:staging"

@@ -1,5 +1,6 @@
 --!strict
 local spec = require("../../tools/spec")
+local Extensions = require("../../tools/test-extensions")
 local GitBatch = require("./git-batch")
 local sha = string.rep("a", 40)
 local header = sha .. " commit 1\0x\0"
@@ -12,6 +13,9 @@ local function host(output: string?): GitBatch.Host
 			return output, "timeout"
 		end,
 	}
+end
+local function unexpected(): (string?, string?)
+	error("unexpected Git")
 end
 return spec(function(it, expect)
 	it("hashes 500 unique paths in one call and reports exact drift", function()
@@ -103,24 +107,17 @@ return spec(function(it, expect)
 				sha .. "\n" .. string.rep("g", 40),
 			}
 		do
-			local hashes, reason = hash(output)
-			expect(hashes == nil):toBe(true)
-			expect(reason):toBe("working_batch_invalid")
+			Extensions.expectRefusal("working_batch_invalid", hash(output))
 		end
-		local hashes, reason = hash(nil)
-		expect(hashes == nil):toBe(true)
-		expect(reason):toBe("working_batch_failed:timeout")
+		Extensions.expectRefusal("working_batch_failed:timeout", hash(nil))
 	end)
 	it("skips Git for empty batches and rejects invalid working paths before dispatch", function()
 		local source = host(nil)
-		source.batch = function(): (string?, string?)
-			error("unexpected Git")
-		end
+		source.batch = unexpected
 		expect(assert(GitBatch.hashWorkingTreeFiles(source, ".", {}))):toEqual({})
 		for _, path in { "", "a\0b", "../escape", "/absolute", "dir/../escape" } do
-			local hashes, reason = GitBatch.hashWorkingTreeFiles(source, ".", { "a", path })
-			expect(hashes == nil):toBe(true)
-			expect(reason):toBe("working_path_invalid:" .. path)
+			local reason = "working_path_invalid:" .. path
+			Extensions.expectRefusal(reason, GitBatch.hashWorkingTreeFiles(source, ".", { "a", path }))
 		end
 	end)
 	it("verifies tracked blobs via batch-check tree identity and hashes only dynamic or extra paths", function()
@@ -193,23 +190,15 @@ return spec(function(it, expect)
 			{ output = line .. "unexpected\n", reason = "remote_batch_invalid" },
 		}
 		for _, case in cases do
-			local revision, reason = GitBatch.remoteRef(host(case.output), "origin", "main")
-			expect(revision == nil):toBe(true)
-			expect(reason):toBe(case.reason)
+			Extensions.expectRefusal(case.reason, GitBatch.remoteRef(host(case.output), "origin", "main"))
 		end
 	end)
 	it("rejects unsafe remote arguments before Git runs", function()
 		local source = host(nil)
-		source.batch = function(): (string?, string?)
-			error("unexpected Git")
-		end
+		source.batch = unexpected
 		for _, value in { "", "-x", "--upload-pack=x", "a b", "a\tb", "a\nb", "a\0b" } do
-			local remote, remoteReason = GitBatch.remoteRef(source, value, "main")
-			expect(remote == nil):toBe(true)
-			expect(remoteReason):toBe("remote_name_invalid")
-			local ref, refReason = GitBatch.remoteRef(source, "origin", value)
-			expect(ref == nil):toBe(true)
-			expect(refReason):toBe("remote_ref_invalid:" .. value)
+			Extensions.expectRefusal("remote_name_invalid", GitBatch.remoteRef(source, value, "main"))
+			Extensions.expectRefusal("remote_ref_invalid:" .. value, GitBatch.remoteRef(source, "origin", value))
 		end
 	end)
 end)

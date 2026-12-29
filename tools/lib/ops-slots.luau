@@ -5,6 +5,7 @@ local process = require("@std/process")
 local task = require("@std/task")
 local Lock = require("./land-lock")
 local Files = require("./ops-files")
+local Ops = require("./ops-util")
 local Slots = {}
 function Slots.limit(value: string?, default: number): number
 	local limit = if value then tonumber(value) else default
@@ -85,9 +86,7 @@ local function waitingAhead(queue: string, place: string, priority: boolean, ide
 						table.insert(ahead, span)
 					end
 				else
-					local marker = path .. "/" .. owner.name
-					local removed, problem = pcall(fs.remove, marker)
-					assert(removed or not fs.exists(marker), tostring(problem))
+					Ops.removeFile(path .. "/" .. owner.name)
 				end
 			end
 			if not live then
@@ -247,16 +246,9 @@ function Slots.adopt(root: string, ticket: string, identity: Lock.Identity?)
 end
 function Slots.release(root: string, ticket: string)
 	local path, marker = reservation(root, ticket)
-	local listed, entries = pcall(fs.listDirectory, path)
-	if not listed then
-		assert(tostring(entries):find("no such file or directory", 1, true), tostring(entries))
-		return
-	end
-	for _, entry in entries do
+	for _, entry in Lock.entries(path) do
 		if entry.name == marker or entry.name:sub(-#marker - 1) == "." .. marker then
-			local file = path .. "/" .. entry.name
-			local ok, err = pcall(fs.remove, file)
-			assert(ok or not fs.exists(file), tostring(err))
+			Ops.removeFile(path .. "/" .. entry.name)
 		end
 	end
 end

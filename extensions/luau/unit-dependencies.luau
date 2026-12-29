@@ -2,6 +2,7 @@
 local Files = require("../../tools/lib/ops-files")
 local Impacted = require("./impacted-groups")
 local PassRecords = require("./pass-records")
+local PathText = require("./path-text")
 local SourceText = require("./source-text")
 local UnitReuse = {}
 UnitReuse.STALE = "a generated input or the runtime"
@@ -66,28 +67,10 @@ function UnitReuse.commit(git: Git, fresh: boolean, runtime: string?): string?
 	return head:match("^(%x+)%s*$")
 end
 function UnitReuse.kind(top: { string }, probe: (path: string) -> string?): Kind
-	local topSet: { [string]: boolean } = {}
-	for _, name in top do
-		topSet[name] = true
-	end
-	local kinds: { [string]: string } = {}
-	local absent: { [string]: boolean } = {}
-	return function(path: string): string?
-		if absent[path] then
-			return nil
-		end
-		local cached = kinds[path]
-		if cached then
-			return cached
-		end
-		local found = if topSet[path:match("^[^/]+") or ""] then probe(path) else nil
-		if found then
-			kinds[path] = found
-		else
-			absent[path] = true
-		end
-		return found
-	end
+	local listed = PathText.set(top)
+	return PathText.cached(function(path: string): string?
+		return if listed[path:match("^[^/]+") or ""] then probe(path) else nil
+	end)
 end
 local function normalized(literal: string): string?
 	local path = literal:gsub("//+", "/"):gsub("^%./", ""):gsub("^/", ""):gsub("/$", "")
@@ -386,6 +369,4 @@ function UnitReuse.dependencies(entries: { string }, tree: Tree): Dependencies
 	return dependencies
 end
 
-local api = UnitReuse
-
-return { vendoredPath = vendoredPath, api = api }
+return { vendoredPath = vendoredPath, api = UnitReuse }

@@ -1,8 +1,6 @@
 --!strict
 
 return table.freeze({
-	"extensions/luau/attribute-access.verify.luau",
-	"extensions/luau/call-scanner.verify.luau",
 	"extensions/luau/command-fake.verify.luau",
 	"extensions/luau/config-source.verify.luau",
 	"extensions/luau/git-batch.lute.verify.luau",
@@ -11,11 +9,8 @@ return table.freeze({
 	"extensions/luau/lane-hygiene.verify.luau",
 	"extensions/luau/pass-records.verify.luau",
 	"extensions/luau/pin-links.verify.luau",
-	"extensions/luau/register-limit.verify.luau",
 	"extensions/luau/scan-roots.verify.luau",
 	"extensions/luau/scoped-checks.verify.luau",
-	"extensions/luau/silent-fallbacks.verify.luau",
-	"extensions/luau/source-scan.verify.luau",
 	"extensions/luau/tool-binaries.verify.luau",
 	"extensions/luau/unit-reuse.verify.luau",
 	"extensions/luau/worker-setup.verify.luau",
@@ -95,5 +90,6 @@ return table.freeze({
 	"tools/twin-checkout.lute.verify.luau",
 	"tools/type-policy.verify.luau",
 	"tools/unit-reuse.lute.verify.luau",
+	"tools/verify-delegates.lute.verify.luau",
 	"tools/workspace-bootstrap.verify.luau",
 })

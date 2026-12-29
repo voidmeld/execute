@@ -128,6 +128,17 @@ local function request(timeout: number?): Antigravity.Request
 		poll = 10,
 	}
 end
+local ASKED = step("USER_INPUT", "DONE")
+local function said(text: string, calls: boolean?): json.Object
+	return step("PLANNER_RESPONSE", "DONE", text, calls)
+end
+local EDITING = said("Editing.", true)
+local EDITED = step("CODE_ACTION", "DONE")
+local function wait(id: string, frames: { Frame }, timeout: number?): (Antigravity.Result, { number }, { Call })
+	local fake, clock = deps((server({})))
+	local post, calls = timeline(frames, clock)
+	return Antigravity.wait(connection(post), id, request(timeout), fake), clock, calls
+end
 return spec(function(it, expect, describe)
 	describe("antigravity connection", function()
 		it("refuses when the app has written no language server hub", function()
@@ -271,33 +282,15 @@ return spec(function(it, expect, describe)
 			expect(#calls):toBe(1)
 		end)
 		it("waits through the idle start and tool steps, then returns the final message", function()
-			local fake, clock = deps((server({})))
-			local post, calls = timeline({
-				{ steps = { step("USER_INPUT", "DONE") }, run = "RUN_STATE_IDLE" },
+			local result, _, calls = wait("c-1", {
+				{ steps = { ASKED }, run = "RUN_STATE_IDLE" },
+				{ steps = { ASKED, EDITING }, run = "RUN_STATE_RUNNING" },
+				{ steps = { ASKED, EDITING, EDITED, step("PLANNER_RESPONSE", "GENERATING") }, run = "RUN_STATE_IDLE" },
 				{
-					steps = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Editing.", true) },
-					run = "RUN_STATE_RUNNING",
-				},
-				{
-					steps = {
-						step("USER_INPUT", "DONE"),
-						step("PLANNER_RESPONSE", "DONE", "Editing.", true),
-						step("CODE_ACTION", "DONE"),
-						step("PLANNER_RESPONSE", "GENERATING"),
-					},
+					steps = { ASKED, EDITING, EDITED, said("Verdict: ready\nCommits: abc123") },
 					run = "RUN_STATE_IDLE",
 				},
-				{
-					steps = {
-						step("USER_INPUT", "DONE"),
-						step("PLANNER_RESPONSE", "DONE", "Editing.", true),
-						step("CODE_ACTION", "DONE"),
-						step("PLANNER_RESPONSE", "DONE", "Verdict: ready\nCommits: abc123"),
-					},
-					run = "RUN_STATE_IDLE",
-				},
-			}, clock)
-			local result = Antigravity.wait(connection(post), "c-1", request(), fake)
+			})
 			expect(result.outcome):toBe("done")
 			expect(result.report):toBe("Verdict: ready\nCommits: abc123")
 			local offsets = {}
@@ -309,39 +302,31 @@ return spec(function(it, expect, describe)
 			expect(offsets):toEqual({ 0, 1, 2, 3, 4 })
 		end)
 		it("takes the final message only after every subagent is idle and its report is answered", function()
-			local fake, clock = deps((server({})))
-			local started = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Auditing in parallel.") }
+			local started = { ASKED, said("Auditing in parallel.") }
 			local partial = table.clone(started)
 			table.insert(partial, step("SYSTEM_MESSAGE", "DONE"))
-			table.insert(partial, step("PLANNER_RESPONSE", "DONE", "One report in; waiting on the other."))
+			table.insert(partial, said("One report in; waiting on the other."))
 			local final = table.clone(partial)
 			table.insert(final, step("SYSTEM_MESSAGE", "DONE"))
-			table.insert(final, step("PLANNER_RESPONSE", "DONE", "All findings are in."))
+			table.insert(final, said("All findings are in."))
 			local idle = { "RUN_STATE_IDLE", "RUN_STATE_IDLE" }
-			local post = timeline({
+			local result, clock = wait("c-7", {
 				{ steps = started, run = "RUN_STATE_IDLE", subagents = { "RUN_STATE_RUNNING", "RUN_STATE_IDLE" } },
 				{ steps = partial, run = "RUN_STATE_IDLE", subagents = idle },
 				{ steps = partial, run = "RUN_STATE_IDLE", subagents = idle },
 				{ steps = final, run = "RUN_STATE_IDLE", subagents = idle },
-			}, clock)
-			local result = Antigravity.wait(connection(post), "c-7", request(), fake)
+			})
 			expect(result.outcome):toBe("done")
 			expect(result.report):toBe("All findings are in.")
 			expect(clock[1]):toBe(1070)
 		end)
 		it("stops with a blocked report when a step waits for a decision in the app", function()
-			local fake, clock = deps((server({})))
-			local post = timeline({
+			local result = wait("c-3", {
 				{
-					steps = {
-						step("USER_INPUT", "DONE"),
-						step("PLANNER_RESPONSE", "DONE", "I need to run the installer.", true),
-						step("RUN_COMMAND", "WAITING"),
-					},
+					steps = { ASKED, said("I need to run the installer.", true), step("RUN_COMMAND", "WAITING") },
 					run = "RUN_STATE_RUNNING",
 				},
-			}, clock)
-			local result = Antigravity.wait(connection(post), "c-3", request(), fake)
+			})
 			expect(result.outcome):toBe("blocked")
 			expect(result.report):toContain("Verdict: blocked\n")
 			expect(result.report):toContain(
@@ -350,11 +335,9 @@ return spec(function(it, expect, describe)
 			expect(result.report):toContain("Last message:\nI need to run the installer.")
 		end)
 		it("fails only after the conversation stays idle without a final message", function()
-			local fake, clock = deps((server({})))
-			local post = timeline({
-				{ steps = { step("USER_INPUT", "DONE"), step("RUN_COMMAND", "ERROR") }, run = "RUN_STATE_IDLE" },
-			}, clock)
-			local result = Antigravity.wait(connection(post), "c-4", request(), fake)
+			local result, clock = wait("c-4", {
+				{ steps = { ASKED, step("RUN_COMMAND", "ERROR") }, run = "RUN_STATE_IDLE" },
+			})
 			expect(result.outcome):toBe("failed")
 			expect(clock[1]):toBe(1020)
 			expect(result.report):toContain(
@@ -362,14 +345,9 @@ return spec(function(it, expect, describe)
 			)
 		end)
 		it("cancels a run that outlives its timeout and reports the last message", function()
-			local fake, clock = deps((server({})))
-			local post, calls = timeline({
-				{
-					steps = { step("USER_INPUT", "DONE"), step("PLANNER_RESPONSE", "DONE", "Still reading.", true) },
-					run = "RUN_STATE_RUNNING",
-				},
-			}, clock)
-			local result = Antigravity.wait(connection(post), "c-5", request(30), fake)
+			local result, _, calls = wait("c-5", {
+				{ steps = { ASKED, said("Still reading.", true) }, run = "RUN_STATE_RUNNING" },
+			}, 30)
 			expect(result.outcome):toBe("timeout")
 			expect(calls[#calls].method):toBe("exa.language_server_pb.LanguageServerService/CancelCascadeInvocation")
 			expect(json.serialize(calls[#calls].body)):toBe('{"cascadeId":"c-5"}')
@@ -412,18 +390,14 @@ return spec(function(it, expect, describe)
 			expect(assert(trailing).title):toBe("lane")
 		end)
 		it("rejects missing arguments, relative paths and unknown options", function()
-			local _, _, usage = Antigravity.parseArgs({ "/trees/lane" })
-			expect(usage):toContain("usage: antigravity-helper <workdir> <report> <model>")
-			expect((select(3, Antigravity.parseArgs({ "trees/lane", "/r", "flash" })))):toBe(
-				"workspace trees/lane must be an absolute path"
-			)
-			expect((select(3, Antigravity.parseArgs({ "/t", "/r", "flash", "--poll", "0" })))):toBe(
-				"--poll needs a positive number of seconds"
-			)
-			expect((select(3, Antigravity.parseArgs({ "/t", "/r", "flash", "--model" })))):toBe("--model needs a value")
-			expect((select(3, Antigravity.parseArgs({ "/t", "/r", "flash", "--model", "x" })))):toBe(
-				"unknown option --model"
-			)
+			local function problem(...: string): string?
+				return (select(3, Antigravity.parseArgs({ ... })))
+			end
+			expect(problem("/trees/lane")):toContain("usage: antigravity-helper <workdir> <report> <model>")
+			expect(problem("trees/lane", "/r", "flash")):toBe("workspace trees/lane must be an absolute path")
+			expect(problem("/t", "/r", "flash", "--poll", "0")):toBe("--poll needs a positive number of seconds")
+			expect(problem("/t", "/r", "flash", "--model")):toBe("--model needs a value")
+			expect(problem("/t", "/r", "flash", "--model", "x")):toBe("unknown option --model")
 		end)
 	end)
 end)

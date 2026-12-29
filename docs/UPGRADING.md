@@ -15,6 +15,10 @@ lute run tools/check.luau
 
 Rewrites `pkg.luau`, recorded `commit` fields, `<name>@<old>` mounts (aliases, lint rules, Rojo projects), and `/blob/<old>/` links across tracked text files (skipping lock and `CHANGELOG.md`; use `--exclude=<path>` for others). Validates revisions remotely before writing; follows transitive dependency pins (e.g. Compose follows Facet); `--latest` bumps all tag pins. Commit `pkg.luau`, `pkg.lock.luau`, skill pointers, and rewritten files together.
 
+## 0.69.0
+
+Repin both packages together: `execute=v0.69.0 verify=v0.32.0`. `CheckBloat` and `BloatCheck` load their checker from the installed Verify package, so an older Verify or a checkout without `lute pkg install --vendor` cannot run them.
+
 ## 0.67.1
 
 Optional: to give an existing product the scaffold's size limits, copy [bloat.policy](../templates/product/tools/bloat.policy) to `tools/bloat.policy`, then add the `check-bloat.luau` line from the scaffolded [check.luau](../templates/product/tools/check.luau) after `check-agentic.luau`.

@@ -43,6 +43,7 @@ target tools/check-bloat.luau
 target tools/check-bloat.lute.verify.luau
 target tools/lib/bloat-check.luau
 target tools/agentic.verify.luau
+target tools/verify-delegates.lute.verify.luau
 target docs/VALIDATE.md
 target docs/api.md
 target docs/OPERATING.md
@@ -70,17 +71,13 @@ target tools/product-scaffold.verify.luau
 target tools/product-seat.verify.luau
 target tools/scaffold-product.luau
 target extensions/luau/call-scanner.luau
-target extensions/luau/call-scanner.verify.luau
 target extensions/luau/lane-hygiene.luau
 target extensions/luau/lane-hygiene.verify.luau
 target extensions/luau/register-limit.luau
-target extensions/luau/register-limit.verify.luau
 target extensions/luau/scoped-checks.luau
 target extensions/luau/scoped-checks.verify.luau
 target extensions/luau/silent-fallbacks.luau
-target extensions/luau/silent-fallbacks.verify.luau
 target extensions/luau/source-scan.luau
-target extensions/luau/source-scan.verify.luau
 target extensions/luau/worker-setup.luau
 target extensions/luau/worker-setup.verify.luau
 target extensions/luau/worktree.lute.verify.luau

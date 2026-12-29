@@ -1,6 +1,7 @@
 --!strict
 local Pins = require("../extensions/roblox/ecosystem/pins")
 local Repin = require("./lib/repin")
+local Host = require("./test-host")
 local spec = require("./spec")
 local fs = require("@std/fs")
 local process = require("@std/process")
@@ -159,26 +160,12 @@ return { package = {
 	end)
 	it("tells a pin that is behind from a tag that moved", function()
 		local listing = "aaa1\trefs/tags/v1.0.0\nbbb2\trefs/tags/v1.1.0\n"
-		local pin: Repin.Recorded = { source = "src", rev = "v1.0.0", commit = "aaa1" }
-		expect((Repin.audit(pin, listing, false))):toEqual({
-			rev = "v1.0.0",
-			commit = "aaa1",
-			behind = false,
-			moved = false,
-		})
-		expect((Repin.audit(pin, listing, true))):toEqual({
-			rev = "v1.1.0",
-			commit = "bbb2",
-			behind = true,
-			moved = false,
-		})
-		local retagged: Repin.Recorded = { source = "src", rev = "v1.0.0", commit = "ccc3" }
-		expect((Repin.audit(retagged, listing, true))):toEqual({
-			rev = "v1.1.0",
-			commit = "bbb2",
-			behind = true,
-			moved = true,
-		})
+		local function audited(recorded: string, latest: boolean): Repin.Audit?
+			return (Repin.audit({ source = "src", rev = "v1.0.0", commit = recorded }, listing, latest))
+		end
+		expect(audited("aaa1", false)):toEqual({ rev = "v1.0.0", commit = "aaa1", behind = false, moved = false })
+		expect(audited("aaa1", true)):toEqual({ rev = "v1.1.0", commit = "bbb2", behind = true, moved = false })
+		expect(audited("ccc3", true)):toEqual({ rev = "v1.1.0", commit = "bbb2", behind = true, moved = true })
 		local follower = { source = "src", rev = "v1.0.0", commit = "aaa1", follows = "leader" }
 		expect(assert(Repin.audit(follower, listing, true)).behind):toBe(false)
 		local gone, problem = Repin.audit({ source = "src", rev = "v0.9.0", commit = "x" }, listing, true)
@@ -221,14 +208,7 @@ return {
 		"repins a project and its recorded commits from the remote, or writes nothing",
 		"repin-command",
 		function(root)
-			local function git(cwd: string, ...: string): string
-				local result = process.run(
-					{ "git", "-c", "user.name=f", "-c", "user.email=f@example.invalid", ... },
-					{ cwd = cwd }
-				)
-				assert(result.ok, result.stderr)
-				return (result.stdout:gsub("%s+$", ""))
-			end
+			local git = Host.author(process.run)
 			local remote, project = root .. "/play", root .. "/project"
 			fs.createDirectory(remote)
 			fs.createDirectory(project .. "/data", { makeParents = true })

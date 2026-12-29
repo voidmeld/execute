@@ -2,29 +2,21 @@
 local Base = require("./cloud-credentials")
 type Request = Base.Request
 type CredentialReceipt = Base.CredentialReceipt
-local MAX_SCOPE_OPERATIONS = Base.MAX_SCOPE_OPERATIONS
-local MAX_SCOPE_RESOURCES = Base.MAX_SCOPE_RESOURCES
-local MIN_NONCE_LENGTH = Base.MIN_NONCE_LENGTH
-local MIN_COMMIT_LENGTH = Base.MIN_COMMIT_LENGTH
-local MAX_COMMIT_LENGTH = Base.MAX_COMMIT_LENGTH
-local ASSET_SCOPE = Base.ASSET_SCOPE
-local PERMISSION_SCOPE = Base.PERMISSION_SCOPE
-local WILDCARD = Base.WILDCARD
-local RESOURCE_IDENTIFIERS = Base.RESOURCE_IDENTIFIERS
-local SCOPE_OPTIONAL = Base.SCOPE_OPTIONAL
-local view = Base.view
-local exact = Base.exact
-local strings = Base.strings
-local records = Base.records
-local whole = Base.whole
-local keyProblem = Base.keyProblem
-local keyRecord = Base.keyRecord
-local introspect = Base.introspect
-local OpenCloud = {
-	exactFields = Base.api.exactFields,
-	decode = Base.api.decode,
-	DECISION = Base.api.DECISION,
-	PROOF_SOURCE = Base.api.PROOF_SOURCE,
+local MAX_SCOPE_RESOURCES = 16
+local MIN_NONCE_LENGTH = 32
+local MIN_COMMIT_LENGTH = 7
+local MAX_COMMIT_LENGTH = 64
+local ASSET_SCOPE = "asset"
+local PERMISSION_SCOPE = "asset-permissions"
+local WILDCARD = "*"
+local RESOURCE_IDENTIFIERS = { "userIds", "groupIds", "universeIds" }
+local SCOPE_OPTIONAL: { [string]: boolean } = {
+	operations = true,
+	userIds = true,
+	groupIds = true,
+	universeIds = true,
+	universeDatastores = true,
+	resource = true,
 }
 type Requirement = {
 	operation: string,
@@ -35,13 +27,13 @@ type Requirement = {
 	nowEpoch: number?,
 }
 local function requirementOf(value: unknown): Requirement?
-	local record = view(value)
+	local record = Base.view(value)
 	if record == nil then
 		return nil
 	end
 	local fields = record.fields
 	local operation, group, nonce, commit = fields.operation, fields.requiredGroupId, fields.nonce, fields.freezeCommit
-	local user, now = whole(fields.expectedAuthorizedUserId), whole(fields.nowEpoch)
+	local user, now = Base.whole(fields.expectedAuthorizedUserId), Base.whole(fields.nowEpoch)
 	if
 		type(operation) ~= "string"
 		or user == nil
@@ -69,14 +61,14 @@ local function requirementOf(value: unknown): Requirement?
 	}
 end
 local function scopesByName(value: unknown): ({ [string]: { [string]: unknown } }?, string?)
-	local scopes, problem = records(value)
+	local scopes, problem = Base.records(value)
 	if scopes == nil then
 		return nil, problem
 	end
 	local byName: { [string]: { [string]: unknown } } = {}
 	for _, scope in scopes do
 		local name = scope.fields.name
-		if not exact(scope, { name = true }, SCOPE_OPTIONAL) or type(name) ~= "string" or name == "" then
+		if not Base.exact(scope, { name = true }, SCOPE_OPTIONAL) or type(name) ~= "string" or name == "" then
 			return nil, "scope_malformed"
 		elseif byName[name] ~= nil then
 			return nil, "scope_duplicated"
@@ -92,10 +84,10 @@ local function operationsOf(
 	required: { string },
 	allowed: { [string]: boolean }
 ): ({ string }?, string)
-	if not OpenCloud.exactFields(scope, { name = true, operations = true }, optional) then
+	if not Base.api.exactFields(scope, { name = true, operations = true }, optional) then
 		return nil, prefix .. "_scope_fields_unexpected"
 	end
-	local operations = strings(scope.operations, MAX_SCOPE_OPERATIONS)
+	local operations = Base.strings(scope.operations, Base.MAX_SCOPE_OPERATIONS)
 	if operations == nil or #operations < 1 then
 		return nil, prefix .. "_scope_operations_malformed"
 	end
@@ -113,7 +105,7 @@ local function operationsOf(
 end
 local function assetTarget(scope: { [string]: unknown }, groupId: string): string?
 	if scope.userIds ~= nil then
-		local users = strings(scope.userIds, MAX_SCOPE_RESOURCES)
+		local users = Base.strings(scope.userIds, MAX_SCOPE_RESOURCES)
 		if users == nil then
 			return "asset_scope_user_ids_malformed"
 		elseif table.find(users, WILDCARD) then
@@ -125,7 +117,7 @@ local function assetTarget(scope: { [string]: unknown }, groupId: string): strin
 	if scope.groupIds == nil then
 		return "creator_target_absent"
 	end
-	local groups = strings(scope.groupIds, MAX_SCOPE_RESOURCES)
+	local groups = Base.strings(scope.groupIds, MAX_SCOPE_RESOURCES)
 	if groups == nil or #groups < 1 then
 		return "asset_scope_group_ids_malformed"
 	elseif table.find(groups, WILDCARD) then
@@ -145,7 +137,7 @@ local function breadth(byName: { [string]: { [string]: unknown } }, permissions:
 		end
 		for _, identifier in RESOURCE_IDENTIFIERS do
 			if scope[identifier] ~= nil then
-				local items = strings(scope[identifier], MAX_SCOPE_RESOURCES)
+				local items = Base.strings(scope[identifier], MAX_SCOPE_RESOURCES)
 				if items == nil or table.find(items, WILDCARD) then
 					return "scope_wildcard_resource"
 				end
@@ -154,7 +146,7 @@ local function breadth(byName: { [string]: { [string]: unknown } }, permissions:
 	end
 	return nil
 end
-function OpenCloud.assetScope(
+local function assetScope(
 	introspection: unknown,
 	rawRequirement: unknown,
 	operators: { [number]: string }
@@ -166,16 +158,16 @@ function OpenCloud.assetScope(
 	local permissions = requirement.operation == "grant_asset_universe_use"
 	if not permissions and requirement.operation ~= "upload_asset" then
 		return nil, "operation_unsupported"
-	elseif view(introspection) == nil then
+	elseif Base.view(introspection) == nil then
 		return nil, "response_not_object"
 	end
-	local key = keyRecord(introspection)
+	local key = Base.keyRecord(introspection)
 	if key == nil then
 		return nil, "response_fields_unexpected"
 	elseif type(key.name) ~= "string" then
 		return nil, "response_name_invalid"
 	end
-	local problem = keyProblem(key, requirement.expectedAuthorizedUserId, requirement.nowEpoch)
+	local problem = Base.keyProblem(key, requirement.expectedAuthorizedUserId, requirement.nowEpoch)
 	if problem ~= nil then
 		return nil, problem
 	end
@@ -183,12 +175,12 @@ function OpenCloud.assetScope(
 	if byName == nil then
 		return nil, scopesProblem or "scopes_malformed"
 	end
-	local assetScope = byName[ASSET_SCOPE]
-	if assetScope == nil then
+	local uploadScope = byName[ASSET_SCOPE]
+	if uploadScope == nil then
 		return nil, "asset_scope_missing"
 	end
 	local assetOperations, assetProblem = operationsOf(
-		assetScope,
+		uploadScope,
 		"asset",
 		{ userIds = true, groupIds = true },
 		if permissions then { "write", "read" } else { "write" },
@@ -215,15 +207,15 @@ function OpenCloud.assetScope(
 			return nil, permissionProblem
 		end
 	end
-	local target = assetTarget(assetScope, requirement.requiredGroupId) or breadth(byName, permissions)
+	local target = assetTarget(uploadScope, requirement.requiredGroupId) or breadth(byName, permissions)
 	if target ~= nil then
 		return nil, target
 	end
 	local user = requirement.expectedAuthorizedUserId
 	return {
 		schemaVersion = 1,
-		decision = OpenCloud.DECISION,
-		proofSource = OpenCloud.PROOF_SOURCE,
+		decision = Base.api.DECISION,
+		proofSource = Base.api.PROOF_SOURCE,
 		operation = requirement.operation,
 		nonce = requirement.nonce,
 		freezeCommit = requirement.freezeCommit,
@@ -239,7 +231,7 @@ function OpenCloud.assetScope(
 	},
 		"credential scope is bound to the required group by key introspection"
 end
-function OpenCloud.introspectAssetScope(
+local function introspectAssetScope(
 	apiKey: string,
 	request: Request,
 	requirement: unknown,
@@ -248,14 +240,14 @@ function OpenCloud.introspectAssetScope(
 	if apiKey == "" then
 		return nil, "introspection_deps_invalid"
 	end
-	local introspected, response = introspect(apiKey, request)
+	local introspected, response = Base.introspect(apiKey, request)
 	if not introspected then
 		return nil, "introspection_request_failed"
 	end
-	local decoded = OpenCloud.decode(response)
+	local decoded = Base.api.decode(response)
 	if decoded == nil then
 		return nil, "introspection_response_undecodable"
 	end
-	return OpenCloud.assetScope(decoded, requirement, operators)
+	return assetScope(decoded, requirement, operators)
 end
-return { assetScope = OpenCloud.assetScope, introspectAssetScope = OpenCloud.introspectAssetScope }
+return { assetScope = assetScope, introspectAssetScope = introspectAssetScope }

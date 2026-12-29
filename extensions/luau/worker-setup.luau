@@ -1,5 +1,6 @@
 --!strict
 local Command = require("../../tools/lib/command-result")
+local PathText = require("./path-text")
 export type StepStatus = "PASS" | "SKIP" | "WARN" | "FAIL"
 export type StepOutcome = { name: string, status: StepStatus, detail: string }
 export type Step = { name: string, run: (name: string) -> StepOutcome }
@@ -68,14 +69,16 @@ local function commandStep(name: string, command: { string }, run: ({ string }) 
 	end
 	return stepResult(name, "PASS", firstLine(completed.stdout))
 end
+local function hostStep(name: string, command: { string }, host: Host): StepOutcome
+	return commandStep(name, command, function(argv: { string }): CommandResult
+		return host.run(argv, nil)
+	end)
+end
 local function directoryStep(path: string, exists: (string) -> boolean, create: (string) -> ()): StepOutcome
 	if exists(path) then
 		return stepResult(path, "SKIP", "already exists")
 	end
-	local ok, err = pcall(function(): boolean
-		create(path)
-		return true
-	end)
+	local ok, err = pcall(create, path)
 	if not ok then
 		return stepResult(path, "FAIL", tostring(err))
 	end
@@ -130,19 +133,7 @@ local function lines(text: string): { string }
 	return out
 end
 local function git(host: Host, arguments: { string }, cwd: string?): CommandResult
-	local command: { string } = { "git" }
-	for _, argument in arguments do
-		table.insert(command, argument)
-	end
-	return host.run(command, cwd)
-end
-local function pathspecArguments(first: { string }, pathspecs: { string }): { string }
-	local out = table.clone(first)
-	table.insert(out, "--")
-	for _, pathspec in pathspecs do
-		table.insert(out, pathspec)
-	end
-	return out
+	return host.run({ "git", table.unpack(arguments) }, cwd)
 end
 local function dirname(path: string): string?
 	return string.match(path, "^(.*)/[^/]+$")
@@ -241,9 +232,7 @@ local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
 	if lockStale(lock, host) == nil then
 		return stepResult(name, "SKIP", ("%s already synced"):format(lock.path))
 	end
-	local synced = commandStep(name, lock.sync, function(command: { string }): CommandResult
-		return host.run(command, nil)
-	end)
+	local synced = hostStep(name, lock.sync, host)
 	if synced.status == "PASS" then
 		local directory = dirname(lock.marker)
 		if directory ~= nil then
@@ -261,7 +250,7 @@ local function listing(host: Host, arguments: { string }): ({ string }, string?)
 	return lines(listed.stdout), nil
 end
 local function newestSource(input: Input, host: Host): (string?, number, string?)
-	local listed, problem = listing(host, pathspecArguments({ "ls-files" }, input.sources))
+	local listed, problem = listing(host, { "ls-files", "--", table.unpack(input.sources) })
 	local newest: string? = nil
 	local newestTime = 0
 	for _, path in listed do
@@ -300,9 +289,7 @@ local function inputStep(input: Input, host: Host): StepOutcome
 	if problem == nil then
 		return stepResult(input.name, "SKIP", "fresh")
 	end
-	local outcome = commandStep(input.name, input.regenerate, function(command: { string }): CommandResult
-		return host.run(command, nil)
-	end)
+	local outcome = hostStep(input.name, input.regenerate, host)
 	if outcome.status == "PASS" then
 		local stillBad, remainingProblem = inputProblem(input, host)
 		if stillBad ~= nil then
@@ -322,10 +309,7 @@ local function staleManifests(config: Config, host: Host): ({ string }, string?)
 	end
 	local listed, problem =
 		listing(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
-	local keep: { [string]: boolean } = {}
-	for _, path in manifests.keep do
-		keep[path] = true
-	end
+	local keep = PathText.set(manifests.keep)
 	local stale: { string } = {}
 	for _, path in listed do
 		if not keep[path] and string.sub(path, -1) ~= "/" then
@@ -343,10 +327,7 @@ local function manifestStep(config: Config, host: Host): StepOutcome
 		return stepResult(name, "SKIP", "none")
 	end
 	for _, path in stale do
-		local ok, problem = pcall(function(): boolean
-			host.remove(path)
-			return true
-		end)
+		local ok, problem = pcall(host.remove, path)
 		if not ok then
 			return stepResult(name, "FAIL", ("cannot remove %s: %s"):format(path, tostring(problem)))
 		end
@@ -377,67 +358,40 @@ local function prepareCheckout(config: Config, host: Host, after: { Step }): { S
 end
 local function freshness(config: Config, host: Host): { Finding }
 	local findings: { Finding } = {}
-	local behind = git(host, { "rev-list", "--count", "HEAD.." .. config.base })
+	local function report(kind: index<Finding, "kind">, subject: string, detail: string, remedy: string)
+		table.insert(findings, { kind = kind, subject = subject, detail = detail, remedy = remedy })
+	end
+	local base = config.base
+	local behind = git(host, { "rev-list", "--count", "HEAD.." .. base })
 	local count = if Command.passed(behind) then tonumber(trimmed(behind.stdout)) else nil
 	if count == nil then
-		local finding: Finding = {
-			kind = "base_moved",
-			subject = config.base,
-			detail = "base ref cannot be read",
-			remedy = ("create or fetch %s"):format(config.base),
-		}
-		table.insert(findings, finding)
+		report("base_moved", base, "base ref cannot be read", ("create or fetch %s"):format(base))
 	elseif count > 0 then
-		local finding: Finding = {
-			kind = "base_moved",
-			subject = config.base,
-			detail = ("%s has %d commit(s) this branch lacks"):format(config.base, count),
-			remedy = ("git rebase %s, then rerun setup"):format(config.base),
-		}
-		table.insert(findings, finding)
+		local detail = ("%s has %d commit(s) this branch lacks"):format(base, count)
+		report("base_moved", base, detail, ("git rebase %s, then rerun setup"):format(base))
 	end
-	if config.lock ~= nil then
-		local lock = config.lock
-		local stale = lockStale(lock, host)
-		if stale ~= nil then
-			local finding: Finding =
-				{ kind = "lock_changed", subject = lock.path, detail = stale, remedy = table.concat(lock.sync, " ") }
-			table.insert(findings, finding)
-		end
+	local lock = config.lock
+	local unsynced = if lock then lockStale(lock, host) else nil
+	if lock and unsynced then
+		report("lock_changed", lock.path, unsynced, table.concat(lock.sync, " "))
 	end
 	if config.lfs then
 		local pointers, problem = lfsPointers(host)
 		for _, path in pointers or { "git lfs ls-files" } do
-			local finding: Finding = {
-				kind = "lfs_pointer",
-				subject = path,
-				detail = problem or "file is an LFS pointer, not its content",
-				remedy = "git lfs pull",
-			}
-			table.insert(findings, finding)
+			report("lfs_pointer", path, problem or "file is an LFS pointer, not its content", "git lfs pull")
 		end
 	end
 	for _, input in config.inputs do
 		local kind, detail = inputProblem(input, host)
 		if kind ~= nil then
-			local finding: Finding = {
-				kind = kind,
-				subject = input.name,
-				detail = assert(detail),
-				remedy = table.concat(input.regenerate, " "),
-			}
-			table.insert(findings, finding)
+			report(kind, input.name, assert(detail), table.concat(input.regenerate, " "))
 		end
 	end
 	local stale, problem = staleManifests(config, host)
+	local detail = problem or "generated manifest is not declared by the current sources"
+	local remedy = if problem then "fix Git, then rerun setup" else "delete it; setup removes it"
 	for _, path in if problem then { "generated manifests" } else stale do
-		local finding: Finding = {
-			kind = "stale_manifest",
-			subject = path,
-			detail = problem or "generated manifest is not declared by the current sources",
-			remedy = if problem then "fix Git, then rerun setup" else "delete it; setup removes it",
-		}
-		table.insert(findings, finding)
+		report("stale_manifest", path, detail, remedy)
 	end
 	return findings
 end

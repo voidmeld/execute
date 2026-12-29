@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("./ops-util")
 local Path = require("@std/path")
 local json = require("@std/json")
 type Entry = { name: string, rev: string?, sourceKind: string, source: string, installPath: string }
@@ -26,11 +27,7 @@ local function appendText(lines: { string }, field: string, value: string)
 	table.insert(lines, ("\t\t%s = %q,"):format(field, value))
 end
 function Notices.render(host: Host, lock: Lock, store: string): string
-	local keys = {}
-	for key in lock.packages do
-		table.insert(keys, key)
-	end
-	table.sort(keys)
+	local keys = Ops.sortedKeys(lock.packages)
 	local lines = { "--!strict", "", "return {" }
 	for _, key in keys do
 		local entry = lock.packages[key]

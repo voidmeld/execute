@@ -1,4 +1,5 @@
 --!strict
+local Ops = require("../../tools/lib/ops-util")
 local Files = require("../../tools/lib/ops-files")
 local Promotion = require("../../tools/lib/promotion")
 local GitBatch = {}
@@ -14,6 +15,14 @@ local function invalidPath(path: string): boolean
 		or path:find("\0", 1, true) ~= nil
 		or path:sub(1, 1) == "/"
 		or ("/" .. path .. "/"):find("/%.%.?/") ~= nil
+end
+local function objectId(value: string): boolean
+	return (#value == 40 or #value == 64) and value:match("^%x+$") ~= nil
+end
+local function objects(host: Host, commit: string, mode: string, requests: { string }): (string?, string?)
+	local argv = { host.git, "--no-replace-objects", "cat-file", mode, "-Z" }
+	local output, problem = host.batch(argv, table.concat(requests, "\0") .. "\0")
+	return output, if output then nil else "candidate_batch_failed:" .. (problem or commit)
 end
 function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string }): ({ string }?, string?)
 	if root == "" or root:find("\0", 1, true) then
@@ -40,11 +49,11 @@ function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string
 	end
 	local normalized = output:gsub("\r\n", "\n"):gsub("\n$", "")
 	local ids = string.split(normalized, "\n")
-	if #ids ~= #lines or (#ids[1] ~= 40 and #ids[1] ~= 64) then
+	if #ids ~= #lines then
 		return nil, "working_batch_invalid"
 	end
 	for _, id in ids do
-		if #id ~= #ids[1] or not id:match("^%x+$") then
+		if #id ~= #ids[1] or not objectId(id) then
 			return nil, "working_batch_invalid"
 		end
 	end
@@ -55,7 +64,7 @@ function GitBatch.hashWorkingTreeFiles(host: Host, root: string, paths: { string
 	return hashes, nil
 end
 function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents?, string?)
-	if (#commit ~= 40 and #commit ~= 64) or not commit:match("^%x+$") then
+	if not objectId(commit) then
 		return nil, "candidate_commit_invalid"
 	end
 	local requests = { commit .. "^{commit}" }
@@ -75,12 +84,9 @@ function GitBatch.read(host: Host, commit: string, paths: { string }): (Contents
 	if #unique == 0 then
 		return contents, nil
 	end
-	local output, problem = host.batch(
-		{ host.git, "--no-replace-objects", "cat-file", "--batch", "-Z" },
-		table.concat(requests, "\0") .. "\0"
-	)
+	local output, problem = objects(host, commit, "--batch", requests)
 	if not output then
-		return nil, "candidate_batch_failed:" .. (problem or commit)
+		return nil, problem
 	end
 	local entries = Promotion.sourceEntries(output, #requests, true)
 	if not entries then
@@ -118,11 +124,7 @@ function GitBatch.digests(host: Host, commit: string, paths: { string }): (Conte
 	return contents, nil
 end
 function GitBatch.problem(host: Host, commit: string, expected: Contents): string?
-	local paths: { string } = {}
-	for path in expected do
-		table.insert(paths, path)
-	end
-	table.sort(paths)
+	local paths = Ops.sortedKeys(expected)
 	local actual, problem = GitBatch.digests(host, commit, paths)
 	if not actual then
 		return problem
@@ -141,10 +143,10 @@ function GitBatch.verifyTree(
 	expected: Contents,
 	extraPaths: { string }?
 ): string?
-	if (#commit ~= 40 and #commit ~= 64) or not commit:match("^%x+$") then
+	if not objectId(commit) then
 		return "candidate_commit_invalid"
 	end
-	if (#expectedTree ~= 40 and #expectedTree ~= 64) or not expectedTree:match("^%x+$") then
+	if not objectId(expectedTree) then
 		return "candidate_tree_invalid"
 	end
 	local paths: { string } = {}
@@ -166,12 +168,9 @@ function GitBatch.verifyTree(
 	for _, path in paths do
 		table.insert(requests, commit .. ":" .. path)
 	end
-	local output, problem = host.batch(
-		{ host.git, "--no-replace-objects", "cat-file", "--batch-check", "-Z" },
-		table.concat(requests, "\0") .. "\0"
-	)
+	local output, problem = objects(host, commit, "--batch-check", requests)
 	if not output then
-		return "candidate_batch_failed:" .. (problem or commit)
+		return problem
 	end
 	if output:sub(-1) ~= "\0" then
 		return "candidate_batch_invalid"
@@ -187,28 +186,22 @@ function GitBatch.verifyTree(
 		return "candidate_checkout_changed"
 	end
 	local dynamicExpected: Contents = {}
-	local dynamicCount = 0
 	for index, path in paths do
 		local line = records[index + 2]
-		local missingPrefix = commit .. ":" .. path .. " missing"
-		if line == missingPrefix then
-			dynamicExpected[path] = expected[path]
-			dynamicCount += 1
-		else
+		local missing = line == commit .. ":" .. path .. " missing"
+		if not missing then
 			local oid, kind = line:match("^(%x+) (%a+) %d+$")
-			if not oid or (#oid ~= 40 and #oid ~= 64) then
+			if not oid or not objectId(oid) then
 				return "candidate_batch_invalid"
-			end
-			if kind ~= "blob" then
+			elseif kind ~= "blob" then
 				return "candidate_file_not_blob:" .. path
 			end
-			if extraSet[path] then
-				dynamicExpected[path] = expected[path]
-				dynamicCount += 1
-			end
+		end
+		if missing or extraSet[path] then
+			dynamicExpected[path] = expected[path]
 		end
 	end
-	if dynamicCount > 0 then
+	if next(dynamicExpected) ~= nil then
 		return GitBatch.problem(host, commit, dynamicExpected)
 	end
 	return nil
@@ -231,7 +224,7 @@ function GitBatch.remoteRef(host: Host, remote: string, ref: string): (string?, 
 	local found: string? = nil
 	for line in output:gmatch("[^\r\n]+") do
 		local id, name = line:match("^(%x+)\t(%S+)$")
-		if not id or (#id ~= 40 and #id ~= 64) then
+		if not id or not objectId(id) then
 			return nil, "remote_batch_invalid"
 		end
 		if name == wanted then

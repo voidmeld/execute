@@ -33,14 +33,7 @@ end
 local function unowned(paths: { string }, groups: { Group }): { string }
 	local out: { string } = {}
 	for _, path in paths do
-		local owned = false
-		for _, group in groups do
-			if matches(path, group.paths) then
-				owned = true
-				break
-			end
-		end
-		if not owned then
+		if #touched({ path }, groups) == 0 then
 			table.insert(out, path)
 		end
 	end

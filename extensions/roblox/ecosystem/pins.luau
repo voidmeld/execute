@@ -31,8 +31,8 @@ local pins: { read [string]: Pin } = {
 	},
 	verify = {
 		source = "https://github.com/voidmeld/verify",
-		rev = "v0.27.1",
-		commit = "d391cef5bc6d25c9f5300708bb7f8b15ae869f3c",
+		rev = "v0.32.0",
+		commit = "d013bc6f7253bbba5addf649e14a7c06c2a85f0e",
 		dev = true,
 	},
 }

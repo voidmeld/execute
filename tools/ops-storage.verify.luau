@@ -1,9 +1,30 @@
 --!strict
+local Double = require("./test-double")
 local fs = require("@std/fs")
 local spec = require("./spec")
 local Slots = require("./lib/ops-slots")
 local Retention = require("./lib/ops-retention")
 return spec(function(_, expect, describe, inDirectory)
+	local function entersAfterOneWait(root: string, priority: boolean, identity: (number) -> string?, grant: () -> ())
+		local waits = 0
+		Slots.withRun(
+			root,
+			priority,
+			1,
+			function(reserve)
+				local ticket = reserve(if priority then "release" else "helper")
+				expect(waits):toBe(1)
+				Slots.release(root, ticket)
+				return true
+			end,
+			identity,
+			function()
+				waits += 1
+				assert(waits == 1, "waited again after the slot was granted")
+				grant()
+			end
+		)
+	end
 	describe("shared machine resources", function()
 		inDirectory(
 			"recovers a stale owner and gives a waiting priority run the next slot",
@@ -11,7 +32,6 @@ return spec(function(_, expect, describe, inDirectory)
 			function(root)
 				fs.createDirectory(root .. "/slot-1")
 				fs.writeStringToFile(root .. "/slot-1/1.gone.worker", "")
-				local waits = 0
 				local holds = root .. "/priority"
 				fs.createDirectory(holds)
 				local request = holds .. "/1.alive"
@@ -25,23 +45,9 @@ return spec(function(_, expect, describe, inDirectory)
 					Slots.release(root, ticket)
 					return true
 				end, identity)
-				Slots.withRun(
-					root,
-					false,
-					1,
-					function(reserve)
-						local ticket = reserve("helper")
-						expect(waits):toBe(1)
-						Slots.release(root, ticket)
-						return true
-					end,
-					identity,
-					function()
-						waits += 1
-						assert(waits == 1, "failed to grant the free slot")
-						fs.remove(request)
-					end
-				)
+				entersAfterOneWait(root, false, identity, function()
+					fs.remove(request)
+				end)
 			end
 		)
 	end)
@@ -60,56 +66,18 @@ return spec(function(_, expect, describe, inDirectory)
 					return queue .. "/" .. place
 				end
 				local earlier = wait("000000000001", "o")
-				local waits = 0
-				Slots.withRun(
-					root,
-					false,
-					1,
-					function(reserve)
-						local ticket = reserve("helper")
-						expect(waits):toBe(1)
-						Slots.release(root, ticket)
-						return true
-					end,
-					identity,
-					function()
-						waits += 1
-						assert(waits == 1, "waited behind a reservation that left")
-						fs.removeDirectory(earlier, { recursive = true })
-					end
-				)
+				entersAfterOneWait(root, false, identity, function()
+					fs.removeDirectory(earlier, { recursive = true })
+				end)
 				wait("000000000005", "o")
-				Slots.withRun(
-					root,
-					true,
-					1,
-					function(reserve)
-						Slots.release(root, reserve("release"))
-						return true
-					end,
-					identity,
-					function()
-						error("priority waited behind an ordinary reservation")
-					end
-				)
+				Slots.withRun(root, true, 1, function(reserve)
+					Slots.release(root, reserve("release"))
+					return true
+				end, identity, Double.reject("priority waited behind an ordinary reservation"))
 				local first = wait("000000000006", "p")
-				local held = 0
-				Slots.withRun(
-					root,
-					true,
-					1,
-					function(reserve)
-						local ticket = reserve("release")
-						expect(held):toBe(1)
-						Slots.release(root, ticket)
-						return true
-					end,
-					identity,
-					function()
-						held += 1
-						fs.removeDirectory(first, { recursive = true })
-					end
-				)
+				entersAfterOneWait(root, true, identity, function()
+					fs.removeDirectory(first, { recursive = true })
+				end)
 				local left: { string } = {}
 				for _, entry in fs.listDirectory(queue) do
 					table.insert(left, entry.name)
@@ -136,9 +104,7 @@ return spec(function(_, expect, describe, inDirectory)
 					valid = function(id)
 						return id:match("^%d+$") ~= nil
 					end,
-					legacy = function()
-						error("unneeded legacy inventory")
-					end,
+					legacy = Double.fail("unneeded legacy inventory"),
 					pinned = function()
 						return { ["receipts/3.payload"] = true }
 					end,
