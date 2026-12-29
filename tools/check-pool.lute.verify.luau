@@ -1,5 +1,6 @@
 --!strict
 local Temporary = require("@verify/src/checks").temporaryDirectory
+local Double = require("./test-double")
 local spec = require("./spec")
 local CheckPool = require("./lib/check-pool")
 local Runner = require("./lib/check-runner")
@@ -34,32 +35,21 @@ return spec(function(it, expect)
 			heavy = 3,
 			jobs = 2,
 		})
-		expect((pcall(function()
-			CheckPool.limits({ jobs = "0" })
-		end))):toBe(false)
+		local zero: CheckPool.LimitOptions = { jobs = "0" }
+		expect((pcall(CheckPool.limits, zero))):toBe(false)
 	end)
 
 	it("shares both limits across independent callers without holding total while waiting for heavy", function()
 		fixture(function(pool)
-			local total, heavy, peak, peakHeavy, done = 0, 0, 0, 0, 0
-			local errors: { string } = {}
+			local total, heavy, peak, peakHeavy, done, errors: { string } = 0, 0, 0, 0, 0, {}
 			for _, large in { true, true, false, false } do
 				task.spawn(function()
-					local ok, err = pcall(function()
-						CheckPool.withSlot(pool, large, function()
-							total += 1
-							if large then
-								heavy += 1
-							end
-							peak = math.max(peak, total)
-							peakHeavy = math.max(peakHeavy, heavy)
-							task.wait(0.05)
-							if large then
-								heavy -= 1
-							end
-							total -= 1
-							return true
-						end)
+					local ok, err = pcall(CheckPool.withSlot, pool, large, function()
+						total, heavy = total + 1, heavy + if large then 1 else 0
+						peak, peakHeavy = math.max(peak, total), math.max(peakHeavy, heavy)
+						task.wait(0.05)
+						total, heavy = total - 1, heavy - if large then 1 else 0
+						return true
 					end)
 					if not ok then
 						table.insert(errors, tostring(err))
@@ -70,9 +60,7 @@ return spec(function(it, expect)
 			while done < 4 do
 				task.wait(0.005)
 			end
-			expect(errors):toEqual({})
-			expect(peak):toBe(2)
-			expect(peakHeavy):toBe(1)
+			expect({ errors, peak, peakHeavy }):toEqual({ {}, 2, 1 })
 		end)
 	end)
 
@@ -105,30 +93,26 @@ return spec(function(it, expect)
 					end,
 				},
 			}
-			local result = CheckPool.run(
-				pool,
-				{ jobs, { {
+			local later: { CheckPool.Job } =
+				{ {
 					id = "later",
 					run = function()
 						assert(finished == 3)
 					end,
-				} } },
-				{
-					onFinish = function(event)
-						assert(event.passed and event.seconds >= 0)
-						finished += 1
-					end,
-				}
-			)
-			expect(result.failed):toEqual({})
-			expect(result.passed[4]):toBe("later")
-			expect(finished):toBe(4)
+				} }
+			local result = CheckPool.run(pool, { jobs, later }, {
+				onFinish = function(event)
+					assert(event.passed and event.seconds >= 0)
+					finished += 1
+				end,
+			})
+			expect({ result.failed, result.passed[4], finished }):toEqual({ {}, "later", 4 })
 		end)
 	end)
 
 	it("stops queued work by default, supports collecting failures and drains on reporter error", function()
 		fixture(function(pool)
-			local ran = false
+			local ran, started, drained = false, false, false
 			local bad: CheckPool.Job = {
 				id = "bad",
 				run = function()
@@ -142,11 +126,12 @@ return spec(function(it, expect)
 				end,
 			}
 			local result = CheckPool.run(pool, { { bad }, { nextJob } })
-			expect(ran):toBe(false)
-			expect(result.failed[1].detail):toBe("broken")
-			expect(result.durations.bad):toBe(result.failed[1].seconds)
+			expect({ ran, result.failed[1].detail, result.durations.bad }):toEqual({
+				false,
+				"broken",
+				result.failed[1].seconds,
+			})
 			expect(CheckPool.run(pool, { { bad }, { nextJob } }, { failFast = false }).passed):toEqual({ "next" })
-			local started, drained = false, false
 			nextJob.run = function()
 				local deadline = os.clock() + 2
 				while not started do
@@ -154,28 +139,21 @@ return spec(function(it, expect)
 					task.wait(0.005)
 				end
 			end
-			local ok, err = pcall(function()
-				CheckPool.run(pool, {
-					{
-						nextJob,
-						{
-							id = "slow",
-							run = function()
-								started = true
-								task.wait(0.05)
-								drained = true
-							end,
-						},
-					},
-				}, {
-					onFinish = function()
-						error("report", 0)
-					end,
-				})
-			end)
-			expect(ok):toBe(false)
-			expect(err):toBe("report")
-			expect(drained):toBe(true)
+			local slow: CheckPool.Job = {
+				id = "slow",
+				run = function()
+					started = true
+					task.wait(0.05)
+					drained = true
+				end,
+			}
+			local reportFail: CheckPool.RunOptions = {
+				onFinish = function(_event: CheckPool.Finished): ()
+					error("report", 0)
+				end,
+			}
+			local ok, err = pcall(CheckPool.run, pool, { { nextJob, slow } }, reportFail)
+			expect({ ok, err, drained }):toEqual({ false, "report", true })
 		end)
 	end)
 
@@ -187,23 +165,17 @@ return spec(function(it, expect)
 				fs.createDirectory(path, { makeParents = true })
 				fs.writeStringToFile(path .. "/999999.dead.worker", "")
 			end
-			expect(CheckPool.withSlot(pool, true, function()
-				return 42
-			end)):toBe(42)
+			expect(CheckPool.withSlot(pool, true, Double.returns(42))):toBe(42)
 		end)
 	end)
 
 	it("releases both slots and priority markers on failure", function()
 		fixture(function(pool)
-			pool.priority = true
-			pool.shard = "worker"
-			local ok, err = pcall(function()
-				CheckPool.withSlot(pool, true, function(): boolean
-					error("failed", 0)
-				end)
+			pool.priority, pool.shard = true, "worker"
+			local ok, err = pcall(CheckPool.withSlot, pool, true, function(): boolean
+				error("failed", 0)
 			end)
-			expect(ok):toBe(false)
-			expect(err):toBe("failed")
+			expect({ ok, err }):toEqual({ false, "failed" })
 			for _, tier in { "total", "heavy" } do
 				for _, dir in { "slot-1", "priority" } do
 					expect(fs.listDirectory(pool.directory .. "/" .. tier .. "/" .. dir)):toEqual({})
@@ -228,31 +200,19 @@ return spec(function(it, expect)
 		local plan = CheckPool.reuse({ "a", "skip", "b", "c" }, lookup, function(name)
 			return name ~= "skip"
 		end)
-		expect(plan.run):toEqual({ "skip", "b" })
-		expect(plan.reused):toEqual({ "a", "c" })
 		plan.record({ "skip", "other", "a" })
 		plan.record({ "b", "other", "skip" })
-		expect(recorded):toEqual({ "b" })
+		expect({ plan.run, plan.reused, recorded }):toEqual({ { "skip", "b" }, { "a", "c" }, { "b" } })
 		CheckPool.reuse({ "skip" }, function()
 			error("unexpected lookup")
-		end, function()
-			return false
-		end).record({ "skip" })
+		end, Double.returns(false)).record({ "skip" })
 		Temporary.run(Temporary.root(), "pool-cache", function(root)
 			local cache = Runner.host(root .. "/.git/passes", "runtime", process.run)
 			local git = cache.git(root)
 			assert(git({ "init", "--quiet" }))
-			assert(git({
-				"-c",
-				"user.name=Test",
-				"-c",
-				"user.email=test@example.com",
-				"commit",
-				"--quiet",
-				"--allow-empty",
-				"-m",
-				"initial",
-			}))
+			assert(
+				git({ "-c", "user.name=T", "-c", "user.email=t@e", "commit", "--quiet", "--allow-empty", "-m", "i" })
+			)
 			local function reuse()
 				return CheckPool.reuse({ "test", "lint" }, function(names)
 					return Runner.plan(cache, root, names)
@@ -260,20 +220,18 @@ return spec(function(it, expect)
 			end
 			reuse().record({ "test" })
 			local clean = reuse()
-			expect(clean.reused):toEqual({ "test" })
 			fs.writeStringToFile(root .. "/dirty", "change")
 			clean.record({ "lint" })
-			expect(reuse().run):toEqual({ "test", "lint" })
+			local dirtyRun = reuse().run
 			fs.remove(root .. "/dirty")
-			expect(reuse().run):toEqual({ "lint" })
+			expect({ clean.reused, dirtyRun, reuse().run }):toEqual({ { "test" }, { "test", "lint" }, { "lint" } })
 			return true
 		end)
 	end)
 
 	it("waits on admission pressure for heavy work, lets light work proceed and fails after maxWaitSeconds", function()
 		fixture(function(pool)
-			local checks = 0
-			local clockNow = 100
+			local checks, clockNow = 0, 100
 			pool.clock = function()
 				return clockNow
 			end
@@ -293,76 +251,56 @@ return spec(function(it, expect)
 					swap = { totalMiB = 30720, usedMiB = 10240, freeMiB = 20480, ratio = 1 / 3 },
 				}
 			end, nil, false, { sampleSeconds = 0 })
-			expect(CheckPool.withSlot(pool, false, function()
-				return "light-ok"
-			end)):toBe("light-ok")
-			expect(checks):toBe(0)
-			expect(CheckPool.withSlot(pool, true, function()
-				return "heavy-ok"
-			end)):toBe("heavy-ok")
-			expect(checks):toBe(3)
+			expect({ CheckPool.withSlot(pool, false, Double.returns("light-ok")), checks }):toEqual({ "light-ok", 0 })
+			expect({ CheckPool.withSlot(pool, true, Double.returns("heavy-ok")), checks }):toEqual({ "heavy-ok", 3 })
 			pool.maxWaitSeconds = 1
 			pool.admission = CheckPool.pressureGuard(function()
 				return { sample = { average = 48, cores = 12 } }
 			end, nil, true, { sampleSeconds = 0 })
-			local ok, err = pcall(CheckPool.withSlot, pool, false, function()
-				return "blocked"
-			end)
-			expect(ok):toBe(false)
-			expect(string.find(tostring(err), "admission blocked", 1, true) ~= nil):toBe(true)
+			local ok, err = pcall(CheckPool.withSlot, pool, false, Double.returns("blocked"))
+			expect({ ok, string.find(tostring(err), "admission blocked", 1, true) ~= nil }):toEqual({ false, true })
+			local probes, busy, holds, waives = 0, true, {}, {}
+			clockNow, pool.maxWaitSeconds = 100, nil
+			local opts: CheckPool.PressureGuardOptions = {
+				sampleSeconds = 5,
+				patienceSeconds = 10,
+				clock = pool.clock,
+				onHold = function(reason: string)
+					table.insert(holds, reason)
+				end,
+				onWaive = function(reason: string, waited: number)
+					table.insert(waives, ("%d:%s"):format(waited, reason))
+				end,
+			}
+			pool.admission = CheckPool.pressureGuard(function()
+				probes += 1
+				return { sample = { average = if busy then 30 else 6, cores = 12 } }
+			end, nil, false, opts)
+			expect(CheckPool.withSlot(pool, true, Double.returns("waived-ok"))):toBe("waived-ok")
+			local summary = { clockNow, probes, #holds, #waives, string.find(waives[1], "^10:load 30.00") ~= nil }
+			expect(summary):toEqual({ 110, 3, 1, 1, true })
+			busy, clockNow = false, clockNow + 5
+			expect({ CheckPool.withSlot(pool, true, Double.returns("clear-ok")), probes }):toEqual({ "clear-ok", 4 })
 		end)
 	end)
 
-	it("caches pressure probes across rapid polls and waives admission after patienceSeconds", function()
-		fixture(function(pool)
-			local clockNow = 100
-			local probes = 0
-			local holds: { string } = {}
-			local waives: { string } = {}
-			local busy = true
-			pool.clock = function()
-				return clockNow
+	it("orders fast jobs shortest-first before slow jobs longest-first without mutating input", function()
+		local function ids(list: { CheckPool.Job }): string
+			local out: { string } = {}
+			for _, item in list do
+				table.insert(out, item.id)
 			end
-			pool.waitForSlot = function(seconds: number)
-				clockNow += seconds
-			end
-			pool.admission = CheckPool.pressureGuard(
-				function()
-					probes += 1
-					return if busy
-						then { sample = { average = 30, cores = 12 } }
-						else { sample = { average = 6, cores = 12 } }
-				end,
-				nil,
-				false,
-				{
-					sampleSeconds = 5,
-					patienceSeconds = 10,
-					clock = function()
-						return clockNow
-					end,
-					onHold = function(reason: string)
-						table.insert(holds, reason)
-					end,
-					onWaive = function(reason: string, waited: number)
-						table.insert(waives, ("%d:%s"):format(waited, reason))
-					end,
-				}
-			)
-			expect(CheckPool.withSlot(pool, true, function()
-				return "waived-ok"
-			end)):toBe("waived-ok")
-			expect(clockNow):toBe(110)
-			expect(probes):toBe(3)
-			expect(#holds):toBe(1)
-			expect(#waives):toBe(1)
-			expect(string.find(waives[1], "^10:load 30.00") ~= nil):toBe(true)
-			busy = false
-			clockNow += 5
-			expect(CheckPool.withSlot(pool, true, function()
-				return "clear-ok"
-			end)):toBe("clear-ok")
-			expect(probes):toBe(4)
-		end)
+			return table.concat(out, ",")
+		end
+		local jobs: { CheckPool.Job } = {}
+		for _, id in { "s300", "f4", "u1", "m20", "f1a", "f5", "f1b", "u2", "s600" } do
+			table.insert(jobs, { id = id, run = function() end })
+		end
+		local w = { s300 = 300, f4 = 4, m20 = 20, f1a = 1, f5 = 5, f1b = 1, s600 = 600 }
+		expect(ids(CheckPool.orderByWeight(jobs, w))):toBe("f1a,f1b,f4,f5,s600,s300,m20,u1,u2")
+		expect(ids(CheckPool.orderByWeight(jobs, w, 20))):toBe("f1a,f1b,f4,f5,m20,s600,s300,u1,u2")
+		expect(ids(CheckPool.orderByWeight(jobs, w, 0))):toBe("s600,s300,m20,f5,f4,f1a,f1b,u1,u2")
+		expect(ids(jobs)):toBe("s300,f4,u1,m20,f1a,f5,f1b,u2,s600")
+		expect(pcall(CheckPool.orderByWeight, jobs, w, -1)):toBe(false)
 	end)
 end)

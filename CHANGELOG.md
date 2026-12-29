@@ -4,6 +4,13 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.68.0
+
+- Added incremental per-file caching to [`BloatCheck` and `CheckBloat`](docs/api/checks.md#bloat-check) (`BloatCheck.fingerprint`, `BloatCheck.auditCached`, `<git-dir>/execute-bloat-cache.json` keyed by Git blob SHA and stat metadata, bypassed with `EXECUTE_BLOAT_FRESH=1`).
+- Added declarative `exempt` process-tree patterns alongside `excludeTree` in `LanePeers.Policy` (`tools/lib/lane-peers.luau`).
+- Added [`AnalysisRatchet.needsBaseline` and `AnalysisRatchet.withBaselineWorktree`](docs/api/checks.md#analysis-ratchet) to skip baseline runs on clean or zero-limit candidates and reuse one locked detached Git worktree instead of copying the repository.
+- Added [`OpsSlots.withChannel` and `OpsSlots.withAll`](docs/api/landing.md#machine-wide-check-slots) for isolated named slot channels and leak-safe exclusive multi-slot acquisition, and `CheckPool.orderByWeight` to run fast checks shortest-first ahead of heavy suites.
+
 ## 0.67.1
 
 - Added a starter [`tools/bloat.policy`](docs/api/product-kit.md#product-checks) to the product scaffold and ran `CheckBloat` on it from the generated `tools/check.luau`. An existing product can [adopt the same limits](docs/UPGRADING.md#0671).

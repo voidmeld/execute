@@ -1,11 +1,26 @@
 --!strict
 local Command = require("./command-result")
+local Lock = require("./land-lock")
+local fs = require("@std/fs")
+local process = require("@std/process")
 
 export type Result = Command.Ended & { read stdout: string, read stderr: string }
 export type Counts = { [string]: number }
 export type Growth = { file: string, delta: number }
 export type Analysis = { finished: boolean, output: string }
 export type Scope = { root: string?, targets: { string }?, ignored: { string }? }
+export type BaselineOptions = {
+	repo: string,
+	commit: string,
+	directory: string?,
+	gitCommonDir: string?,
+	git: string?,
+	setup: ((string) -> ())?,
+	run: (({ string }, string) -> Result)?,
+	exists: ((string) -> boolean)?,
+	remove: ((string) -> ())?,
+	withLock: ((string, () -> ()) -> ())?,
+}
 
 local MARKERS = table.freeze({ "TypeError:", "SyntaxError:" })
 local ATTEMPTS = 3
@@ -136,6 +151,60 @@ function Ratchet.ceiling(count: number, contents: string, previous: string?): (b
 		end
 	end
 	return count <= limit, ("%d type or syntax errors, ceiling %d"):format(count, limit)
+end
+
+function Ratchet.needsBaseline(candidate: Counts, limit: number): boolean
+	assert(limit >= 0 and limit % 1 == 0, "expected a whole number error limit")
+	return limit > 0 and Ratchet.total(candidate) > 0
+end
+
+function Ratchet.withBaselineWorktree<T>(options: BaselineOptions, work: (worktree: string) -> T): T
+	local commit, git = options.commit, options.git or "git"
+	assert(commit ~= "" and commit:sub(1, 1) ~= "-" and not commit:find("%s"), "expected a baseline commit or ref")
+	local exec: ({ string }, string) -> Result = options.run
+		or function(argv, cwd): Result
+			return process.run(argv, { cwd = cwd })
+		end
+	local common = options.gitCommonDir
+	if not options.directory and not common then
+		local found = exec({ git, "rev-parse", "--path-format=absolute", "--git-common-dir" }, options.repo)
+		assert(Command.passed(found), "git-common-dir: " .. found.stderr .. found.stdout)
+		common = found.stdout:match("^%s*(.-)%s*$")
+	end
+	local rawTarget = options.directory
+		or (
+			assert(common and common ~= "" and common, "cannot resolve git common directory")
+			.. "/execute-ratchet-baseline"
+		)
+	local target, output: { value: T }? = normalized(rawTarget):gsub("/+$", ""), nil
+	local function run()
+		local ready = (options.exists or fs.exists)(target .. "/.git")
+			and Command.passed(exec({ git, "checkout", "--detach", "--force", commit }, target))
+			and Command.passed(exec({ git, "clean", "-fd" }, target))
+		if not ready then
+			if options.remove then
+				options.remove(target)
+			elseif fs.exists(target) then
+				fs.removeDirectory(target, { recursive = true })
+			end
+			exec({ git, "worktree", "prune" }, options.repo)
+			local added = exec({ git, "worktree", "add", "--detach", "--force", target, commit }, options.repo)
+			assert(Command.passed(added), "baseline worktree add: " .. added.stderr .. added.stdout)
+		end
+		if options.setup then
+			options.setup(target)
+		end
+		output = { value = work(target) }
+	end
+	if options.withLock then
+		options.withLock(target .. ".lock", run)
+	else
+		Lock.with(target .. ".lock", "ratchet-baseline", function()
+			run()
+			return true
+		end)
+	end
+	return assert(output).value
 end
 
 return table.freeze(Ratchet)

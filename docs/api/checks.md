@@ -137,6 +137,8 @@ The link check accepts a fragment that names a Markdown heading or an `<a id="..
 - `AnalysisRatchet.growth(candidate, baseline)` lists files with more errors. Fail the check when it is not empty.
 - `AnalysisRatchet.fresh(output, root, baseline, baselineRoot)` returns the diagnostics absent from the baseline.
 - `AnalysisRatchet.ceiling(count, contents, previous?)` checks a recorded repository limit and refuses to raise it.
+- `AnalysisRatchet.needsBaseline(candidate, limit)` returns false when `candidate` is clean or `limit == 0`, avoiding unnecessary baseline runs.
+- `AnalysisRatchet.withBaselineWorktree(options, work)` locks and reuses `<git-common-dir>/execute-ratchet-baseline` via detached checkout instead of copying files.
 
 ## Derived outputs
 
@@ -166,7 +168,7 @@ The report holds `coverage` by row, `unmapped` rows, `gaps` and `findings`. Deci
 
 ## Bloat check
 
-`CheckBloat` runs [check-bloat](../../tools/check-bloat.luau) from the repository root on a policy file, `tools/bloat.policy` by default. It reads tracked and new files, skips ignored and binary ones, and exits nonzero on any finding.
+`CheckBloat` runs [check-bloat](../../tools/check-bloat.luau) from the repository root on a policy file, `tools/bloat.policy` by default. It reads tracked and new files, skips ignored and binary ones, caches per-file summaries in `<git-dir>/execute-bloat-cache.json` (bypass with `EXECUTE_BLOAT_FRESH=1`), and exits nonzero on any finding.
 
 ```sh
 lute run <execute>/tools/check-bloat.luau tools/bloat.policy
