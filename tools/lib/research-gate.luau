@@ -1,4 +1,5 @@
 --!strict
+local PathText = require("../../extensions/luau/path-text")
 local Command = require("./command-result")
 type Args = { string }
 export type Config = {
@@ -12,6 +13,7 @@ export type Config = {
 export type Host = {
 	run: (Args) -> Command.Ended & { stdout: string, stderr: string },
 	read: (string) -> string?,
+	exists: ((string) -> boolean)?,
 	cleanClone: ({ command: Args }) -> Args,
 }
 return function(config: Config, host: Host, fast: boolean?): Args
@@ -39,12 +41,13 @@ return function(config: Config, host: Host, fast: boolean?): Args
 		run(argv)
 	end
 	local files: Args = {}
+	local exists = host.exists or host.read
 	for path in
 		run({ "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.luau", "*.lua" }):gmatch(
 			"[^%z]+"
 		)
 	do
-		if path ~= "pkg.lock.luau" and host.read(path) ~= nil then
+		if path ~= "pkg.lock.luau" and exists(path) then
 			table.insert(files, path)
 		end
 	end
@@ -57,8 +60,9 @@ return function(config: Config, host: Host, fast: boolean?): Args
 			run(argv)
 		end
 	end
+	local read = if config.surface and config.evidence then PathText.cached(host.read) else host.read
 	for path, required in config.surface or {} do
-		local text = host.read(path)
+		local text = read(path)
 		if not text then
 			table.insert(errors, path .. " is missing")
 			continue
@@ -70,14 +74,17 @@ return function(config: Config, host: Host, fast: boolean?): Args
 		end
 	end
 	for path, labels in config.evidence or {} do
-		local text = host.read(path)
+		local text = read(path)
 		if not text then
 			table.insert(errors, path .. " is missing")
 			continue
 		end
 		local found = false
 		for label in text:gmatch("%[([^%]\r\n]+)%]") do
-			found = found or table.find(labels, label) ~= nil
+			if table.find(labels, label) then
+				found = true
+				break
+			end
 		end
 		if not found then
 			table.insert(errors, path .. " needs an evidence label from " .. table.concat(labels, ", "))

@@ -34,6 +34,7 @@ local errors = gate({
 		return process.run(argv)
 	end,
 	read = Files.readFile,
+	exists = require("@std/fs").exists,
 	cleanClone = function(config)
 		return Checks.cleanClone({ command = config.command })
 	end,

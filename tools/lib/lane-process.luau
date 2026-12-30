@@ -23,30 +23,41 @@ local function reported(file: string): boolean
 end
 local CENSUS = { "ps", "-Aww", "-o", "pid=,ppid=,stat=,time=,command=" }
 local function tree(census: string, root: number): { Entry }
-	local children: { [number]: { Entry } } = {}
-	local top: Entry? = nil
-	for line in string.gmatch(census, "[^\n]+") do
-		local id, parent, state, cpu, command = string.match(line, "^%s*(%d+)%s+(%d+)%s+(%S+)%s+(%S+)%s+(.-)%s*$")
-		local pid, owner = tonumber(id), tonumber(parent)
-		if pid and owner and state and cpu and command and string.sub(state, 1, 1) ~= "Z" then
-			local entry: Entry =
-				{ pid = pid, parent = owner, stopped = string.sub(state, 1, 1) == "T", cpu = cpu, command = command }
-			if pid == root then
-				top = entry
-			else
-				children[owner] = children[owner] or {}
-				table.insert(children[owner], entry)
-			end
+	local children: { [number]: { number } } = {}
+	local found: { Entry } = {}
+	local function append(at: number)
+		local line = census:sub(at, (census:find("\n", at, true) or #census + 1) - 1)
+		local id, parent, state, cpu, command = line:match("^%s*(%d+)%s+(%d+)%s+(%S+)%s+(%S+)%s+(.-)%s*$")
+		if id and parent and state and cpu and command and state:sub(1, 1) ~= "Z" then
+			local pid = assert(tonumber(id))
+			found[if pid == root then 1 else #found + 1] = {
+				pid = pid,
+				parent = assert(tonumber(parent)),
+				stopped = state:sub(1, 1) == "T",
+				cpu = cpu,
+				command = command,
+			}
 		end
 	end
-	local found: { Entry } = {}
-	if top then
-		table.insert(found, top)
+	local at = 1
+	while at <= #census do
+		local id, parent = census:match("^[ \t\r\v\f]*(%d+)[ \t\r\v\f]+(%d+)", at)
+		local owner = tonumber(parent)
+		if tonumber(id) == root then
+			append(at)
+		elseif owner then
+			children[owner] = children[owner] or {}
+			table.insert(children[owner], at)
+		end
+		at = (census:find("\n", at, true) or #census + 1) + 1
 	end
 	local index = 1
 	while index <= #found do
-		for _, entry in children[found[index].pid] or {} do
-			table.insert(found, entry)
+		local rows = children[found[index].pid]
+		if rows then
+			for _, offset in rows do
+				append(offset)
+			end
 		end
 		index += 1
 	end

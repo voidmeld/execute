@@ -7,9 +7,18 @@ local system = require("@std/system")
 local task = require("@std/task")
 local Lock = {}
 export type Identity = (number) -> string?
+local own: string? = nil
 function Lock.owner(pid: number, identity: Identity?): string?
+	local self = not identity and pid == process.pid()
+	if self and own then
+		return own
+	end
 	local start = if identity then identity(pid) else Files.processState(pid, true)
-	return if start then tostring(pid) .. "." .. start:gsub("%W", "_") else nil
+	local marker = if start then tostring(pid) .. "." .. start:gsub("%W", "_") else nil
+	if self then
+		own = marker
+	end
+	return marker
 end
 function Lock.alive(marker: string, identity: Identity?): boolean
 	local owner, pid = marker:match("^((%d+)%.[%w_]+)")
@@ -64,12 +73,9 @@ end
 function Lock.with<T>(path: string, lane: string, work: () -> T): T
 	local directory = assert(path:match("^(.+)/[^/]+$"))
 	if not fs.exists(directory) then
-		local made, problem = pcall(function()
-			fs.createDirectory(directory, { makeParents = true })
-		end)
-		if not made and not fs.exists(directory) then
-			error(problem, 0)
-		end
+		local options: fs.CreateDirectoryOptions = { makeParents = true }
+		local made, problem = pcall(fs.createDirectory, directory, options)
+		assert(made or fs.exists(directory), tostring(problem))
 	end
 	local staging = path .. "." .. Files.unique()
 	local owner = assert(Lock.owner(process.pid()), "missing lock owner PID")

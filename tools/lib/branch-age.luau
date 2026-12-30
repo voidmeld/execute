@@ -6,12 +6,16 @@ export type Entry = { name: string, createdAt: number }
 export type Checkout = { path: string, behind: number }
 export type Item = { text: string, move: string?, broken: boolean?, kind: string? }
 export type Run = (argv: { string }) -> string
-local function lines(text: string): { string }
-	local out: { string } = {}
-	for line in text:gmatch("[^\n]+") do
-		table.insert(out, line)
+local function lastLine(text: string): string?
+	local last = #text
+	while last > 0 and text:byte(last) == 10 do
+		last -= 1
 	end
-	return out
+	local i = last
+	while i > 0 and text:byte(i) ~= 10 do
+		i -= 1
+	end
+	return if last > 0 then text:sub(i + 1, last) else nil
 end
 local function span(seconds: number): string
 	return ("%g h"):format(seconds / 3600)
@@ -23,13 +27,11 @@ local function commitTime(run: Run, argv: { string }): number?
 	return tonumber(run(argv):match("%d+") or "")
 end
 local function oldestAhead(run: Run, base: string, ref: string): number?
-	local times = lines(run({ "git", "log", "--format=%ct", base .. ".." .. ref }))
-	local last = times[#times]
+	local last = lastLine(run({ "git", "log", "--format=%ct", base .. ".." .. ref }))
 	return if last ~= nil then tonumber(last) else nil
 end
 function BranchAge.created(run: Run, refs: Refs, name: string): number?
-	local reflog = lines(run({ "git", "reflog", "show", "--date=unix", "--format=%gd", "refs/heads/" .. name }))
-	local oldest = reflog[#reflog]
+	local oldest = lastLine(run({ "git", "reflog", "show", "--date=unix", "--format=%gd", "refs/heads/" .. name }))
 	local stamp = if oldest ~= nil then oldest:match("@{(%d+)}$") else nil
 	return (if stamp ~= nil then tonumber(stamp) else nil)
 		or oldestAhead(run, refs.remote .. "/" .. refs.trunk, name)
@@ -38,13 +40,13 @@ end
 function BranchAge.read(run: Run, refs: Refs): { Entry }
 	local base = refs.remote .. "/" .. refs.trunk
 	local entries: { Entry } = {}
-	for _, name in lines(run({ "git", "for-each-ref", "--format=%(refname:short)", "refs/heads" })) do
+	for name in run({ "git", "for-each-ref", "--format=%(refname:short)", "refs/heads" }):gmatch("[^\n]+") do
 		if name ~= refs.trunk then
 			table.insert(entries, { name = name, createdAt = BranchAge.created(run, refs, name) or 0 })
 		end
 	end
 	local remotes = run({ "git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/" .. refs.remote })
-	for _, name in lines(remotes) do
+	for name in remotes:gmatch("[^\n]+") do
 		if name ~= base and name ~= refs.remote .. "/HEAD" and name ~= refs.remote then
 			local created = oldestAhead(run, base, name)
 				or commitTime(run, { "git", "log", "-1", "--format=%ct", name })
@@ -60,7 +62,7 @@ function BranchAge.checkouts(run: Run, refs: Refs): { Checkout }
 		return found
 	end
 	local path: string? = nil
-	for _, line in lines(run({ "git", "worktree", "list", "--porcelain" })) do
+	for line in run({ "git", "worktree", "list", "--porcelain" }):gmatch("[^\n]+") do
 		local at = line:match("^worktree (.+)$")
 		if at then
 			path = at

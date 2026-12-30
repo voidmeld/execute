@@ -6,10 +6,8 @@ return {
 		{ match = "**/*.luau", lines = 500 },
 		{ match = "**", lines = 200 },
 	},
-	ratchets = {
-		["docs/api/modules.md"] = 540,
-	},
-	trees = { ["."] = 43003, docs = 1692, extensions = 9968, tools = 28707 },
+	ratchets = {},
+	trees = { ["."] = 42975, docs = 1671, extensions = 9964, tools = 28700 },
 	literals = { match = { "**/*.luau" }, minLines = 250, share = 0.45 },
 	dates = { match = { "docs/", "extensions/**/*.md", "adapters/", "templates/", "README.md", "AGENTS.md" } },
 }

@@ -6,11 +6,7 @@ local binaries = require("../extensions/luau/tool-binaries").project(require("@s
 local USAGE =
 	"usage: lute run tools/gate.luau [--only producer]... [--tier name]... [--case id]... [--file spec]... [--name text] [--rerun] [--explain id] [--list]"
 local DIRECTORY = ".lute/tmp/execute-gate"
-local flags: { string } = {}
-for index = 2, #process.args do
-	table.insert(flags, process.args[index])
-end
-
+local flags: { string } = table.move(process.args, 2, #process.args, 1, {})
 if #flags == 0 then
 	local status = process.run({ binaries.git, "status", "--porcelain" })
 	if not Command.passed(status) or string.match(status.stdout, "%S") ~= nil then
@@ -31,15 +27,9 @@ end
 local Gate = require("@verify/src/gate")
 local Lute = require("@verify/src/lute")
 local Packages = require("./lib/packages")
-local listed = process.run({ binaries.git, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
+local listed =
+	process.run({ binaries.git, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.luau" })
 assert(Command.passed(listed), listed.stderr)
-local luauFiles: { string } = {}
-for path in string.gmatch(listed.stdout, "[^\r\n]+") do
-	if fs.exists(path) and path ~= "pkg.lock.luau" then
-		table.insert(luauFiles, path)
-	end
-end
-table.sort(luauFiles)
 local specs = require("./test-manifest")
 assert(#specs > 0, "test corpus is empty")
 local analyze: { string } = {
@@ -51,15 +41,16 @@ local analyze: { string } = {
 	"--ignore=**/.lpm/**",
 }
 local format: { string } = { "stylua", "--check" }
-for _, path in luauFiles do
-	table.insert(analyze, path)
-	table.insert(format, path)
-end
 local function command(id: string, argv: { string }): Gate.ProducerDraft
 	return { id = id, kind = "command", argv = argv, tier = "fast" }
 end
 local function script(id: string, path: string): Gate.ProducerDraft
 	return command(id, { binaries.lute, "run", path })
+end
+local function slow(id: string, why: string): Gate.ProducerDraft
+	local producer = script(id, "tools/check-" .. id .. ".luau")
+	producer.tier, producer.exclusive, producer.deadlineSeconds, producer.why = "slow", true, 1800, why
+	return producer
 end
 local producers: { Gate.ProducerDraft } = {
 	script("license", "tools/check-license.luau"),
@@ -78,6 +69,7 @@ local producers: { Gate.ProducerDraft } = {
 		id = "specs",
 		kind = "tests",
 		worker = "tools/worker.luau",
+		workers = 5,
 		locators = specs,
 		why = "the specifications of the extension and the tools",
 		deadlineSeconds = 1800,
@@ -95,34 +87,28 @@ local producers: { Gate.ProducerDraft } = {
 		"extensions/luau",
 		"tools",
 	}),
-	{
-		id = "ecosystem-scaffold",
-		kind = "command",
-		argv = { binaries.lute, "run", "tools/check-ecosystem-scaffold.luau" },
-		exclusive = true,
-		tier = "slow",
-		deadlineSeconds = 1800,
-		why = "a new ecosystem project installs its recorded pins and passes its own check",
-	},
-	{
-		id = "clean-clone",
-		kind = "command",
-		argv = { binaries.lute, "run", "tools/check-clean-clone.luau" },
-		exclusive = true,
-		tier = "slow",
-		deadlineSeconds = 1800,
-		why = "a fresh clone of HEAD passes the fast gate without working-tree state",
-	},
+	slow("ecosystem-scaffold", "a new ecosystem project installs its recorded pins and passes its own check"),
+	slow("clean-clone", "a fresh clone of HEAD passes the fast gate without working-tree state"),
 }
-for _, path in luauFiles do
-	if string.match(path, "^examples/") ~= nil then
-		table.insert(producers, script("example-" .. (string.match(path, "([^/]+)%.luau$") or path), path))
+local examples: { string } = {}
+for path in listed.stdout:gmatch("[^%z]+") do
+	if path == "pkg.lock.luau" or not fs.exists(path) then
+		continue
 	end
+	table.insert(analyze, path)
+	table.insert(format, path)
+	if path:match("^examples/") then
+		table.insert(examples, path)
+	end
+end
+table.sort(examples)
+for _, path in examples do
+	table.insert(producers, script("example-" .. (path:match("([^/]+)%.luau$") or path), path))
 end
 local exitCode = Lute.gate.cli({
 	id = "execute-gate",
 	producers = producers,
-	policy = { commandDeadlineSeconds = 900, deadlineSeconds = 3600 },
+	policy = { concurrency = 3, commandDeadlineSeconds = 900, deadlineSeconds = 3600 },
 }, flags, { usage = USAGE, options = { directory = DIRECTORY } })
 if exitCode ~= 0 then
 	process.exit(exitCode)

@@ -3,6 +3,7 @@ local Runner = require("./check-runner")
 local Batch = require("./land-batch")
 local Failure = require("./land-failure")
 local Ops = require("./ops-util")
+local PathText = require("../../extensions/luau/path-text")
 local Peers = require("./lane-peers")
 local Precheck = require("./land-precheck")
 local fs = require("@std/fs")
@@ -114,9 +115,10 @@ local function landBatch(
 	local function failedGroups(detail: string, covered: { string }): { string }
 		local groups = assert(policy.groups)
 		local reported = if groups.failed then groups.failed(detail) else Failure.names(detail).shards
-		local broken: { string } = {}
+		local broken: { string }, remaining = {}, PathText.set(covered)
 		for _, name in reported do
-			if table.find(covered, name) and not table.find(broken, name) then
+			if remaining[name] then
+				remaining[name] = false
 				table.insert(broken, name)
 			end
 		end
@@ -195,23 +197,19 @@ local function landBatch(
 			progress(("groups reused %d, run %d"):format(#plan.hits, #selected))
 			progress("groups " .. (if #selected > 0 then table.concat(selected, ", ") else "none"))
 			local commands: { { string } } = {}
-			local covers: { { string } } = {}
 			if groups.commands and #selected > 0 then
 				commands = groups.commands(selected)
 				assert(#commands > 0, "missing commands for selected groups")
-				for _ in commands do
-					table.insert(covers, selected)
-				end
 			else
 				for _, name in selected do
 					table.insert(commands, groups.command(name))
-					table.insert(covers, { name })
 				end
 			end
 			for index, command in commands do
-				groupStep(covers[index], command, lane.worktree)
+				local covered = if groups.commands then selected else { selected[index] }
+				groupStep(covered, command, lane.worktree)
 				if not groups.commands then
-					plan.passed(covers[index])
+					plan.passed(covered)
 				end
 			end
 			if groups.commands and #selected > 0 then

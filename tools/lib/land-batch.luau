@@ -1,6 +1,5 @@
 --!strict
 local Failure = require("./land-failure")
-local Ops = require("./ops-util")
 export type Entry = { name: string, reason: string? }
 export type Decision = { name: string, tip: string?, note: string?, failure: string? }
 export type Steps = {
@@ -23,24 +22,20 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 	local failed: { [string]: string } = {}
 	local tips: { [string]: string } = {}
 	local notes: { [string]: string } = {}
+	local names: { string } = {}
 	local reasonOf: { [string]: string } = {}
 	for _, entry in entries do
-		local reason = entry.reason
-		reasonOf[entry.name] = if reason ~= "" then reason else nil
+		if not reasonOf[entry.name] then
+			table.insert(names, entry.name)
+		end
+		reasonOf[entry.name] = entry.reason or ""
 	end
 	local published = base
 	local landed: { string } = {}
 	local held: string? = nil
-	local function progress(line: string)
-		if steps.progress then
-			steps.progress(line)
-		end
-	end
-	local function decide(decision: Decision)
-		if steps.decided then
-			steps.decided(decision)
-		end
-	end
+	local function ignore(_: unknown) end
+	local progress: (string) -> () = steps.progress or ignore
+	local decide: (Decision) -> () = steps.decided or ignore
 	local function fail(name: string, detail: string)
 		failed[name] = detail
 		decide({ name = name, failure = detail })
@@ -59,11 +54,12 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		return tip, applied
 	end
 	local function publishVerified(tip: string, applied: { string }): boolean
-		local reasons: { string } = {}
+		local reasons: { string }, seen: { [string]: boolean } = {}, {}
 		for _, name in applied do
 			local reason = reasonOf[name]
-			if reason then
-				Ops.addUnique(reasons, reason)
+			if reason and reason ~= "" and not seen[reason] then
+				seen[reason] = true
+				table.insert(reasons, reason)
 			end
 		end
 		local ok, note = pcall(steps.publish, tip, if #reasons > 0 then table.concat(reasons, "; ") else nil)
@@ -87,16 +83,6 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		end
 		return true
 	end
-	local function attribute(problem: string, applied: { string }): { string }
-		local named = if steps.suspects then steps.suspects(problem, applied) else {}
-		local suspects: { string } = {}
-		for _, name in applied do
-			if table.find(named, name) then
-				table.insert(suspects, name)
-			end
-		end
-		return suspects
-	end
 	local function solve(from: string, names: { string }): string
 		local tip, applied = build(from, names)
 		if #applied == 0 then
@@ -113,14 +99,15 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 		end
 		local detail = tostring(problem)
 		progress("check problem: " .. Failure.brief(detail))
-		local suspects = attribute(detail, applied)
-		if #suspects > 0 and #suspects < #applied then
-			local rest: { string } = {}
-			for _, name in applied do
-				if not table.find(suspects, name) then
-					table.insert(rest, name)
-				end
-			end
+		local named: { [string]: boolean } = {}
+		for _, name in if steps.suspects then steps.suspects(detail, applied) else {} do
+			named[name] = true
+		end
+		local suspects: { string }, rest: { string } = {}, {}
+		for _, name in applied do
+			table.insert(if named[name] then suspects else rest, name)
+		end
+		if #suspects > 0 and #rest > 0 then
 			progress(
 				("check failed for %s; suspects %s are checked alone before %s"):format(
 					table.concat(applied, ", "),
@@ -141,10 +128,6 @@ return function(base: string, entries: { Entry }, steps: Steps): Outcome
 			)
 		)
 		return solve(solve(from, head), tail)
-	end
-	local names: { string } = {}
-	for _, entry in entries do
-		Ops.addUnique(names, entry.name)
 	end
 	solve(base, names)
 	return { tip = published, landed = landed, failed = failed, held = held, tips = tips, notes = notes }

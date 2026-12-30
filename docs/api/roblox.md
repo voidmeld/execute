@@ -66,7 +66,7 @@ Uploads require live version to match last accounted version; external edits yie
 
 ### Late uploads, locks and shared directories
 
-Enforces `settleSeconds` (default 120) plus `uploadSeconds` after crashes before retrying (`publish_unsettled:<seconds>s`). `lock` guards the directory; give `publish` its own timeout rather than wrapping `run` in [`Promotion.bounded`](modules.md#toolslibpromotionluau). Shared directories isolate places by transaction name (`place_owned_by_transaction:<name>`).
+Enforces `settleSeconds` (default 120) plus `uploadSeconds` after crashes before retrying (`publish_unsettled:<seconds>s`). `lock` guards the directory; give `publish` its own timeout rather than wrapping `run` in [`Promotion.bounded`](delivery-modules.md#toolslibpromotionluau). Shared directories isolate places by transaction name (`place_owned_by_transaction:<name>`).
 
 ## Read retained place receipts
 
