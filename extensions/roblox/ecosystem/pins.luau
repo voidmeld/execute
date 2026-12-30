@@ -13,8 +13,8 @@ local pins: { read [string]: Pin } = {
 	},
 	facet = {
 		source = "https://github.com/josha/Facet",
-		rev = "v0.27.0",
-		commit = "5ea5e7734e8cd25ea712a29cb0ff65d6258ae890",
+		rev = "v0.27.1",
+		commit = "fede1b34bc485073cb95e9a80e9bd73369004059",
 		dev = false,
 	},
 	generate = {

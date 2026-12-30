@@ -1,8 +1,11 @@
 # Release history
 
-The repository tags identify each released revision. Run `git tag --list 'v*' --sort=-version:refname` to list them.
-To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
+List releases with `git tag --list 'v*' --sort=-version:refname` and compare them with `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
+
+## 0.70.1
+
+- Updated `--roblox-ecosystem` to Facet `v0.27.1`, which adds stick-press activation and fixes wrapped text floor cleanup and fading outlines.
 
 ## 0.70.0
 
