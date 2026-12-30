@@ -4,6 +4,11 @@ The repository tags identify each released revision. Run `git tag --list 'v*' --
 To inspect changes between two tags, run `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.70.0
+
+- Repinned development dependency to Verify `v0.35.0` and updated `--roblox-ecosystem` template pins to Compose `v0.15.2`, Facet `v0.27.0`, Generate `v0.23.2`, Play `v0.47.0`, and Verify `v0.35.0`.
+- Retired the final bloat ratchet (`tools/bloat.policy` `ratchets = {}`) and optimized hot tool paths (`check-bloat`, `branch-age`, `yardsticks`, and scaffold/landing helpers).
+
 ## 0.69.1
 
 - Fixed `ResearchGate` (`tools/lib/research-gate.luau` and `tools/research-gate.luau`) to pass `--ignore=**/.lute/**` to `luau-lsp analyze` and skip the nested `cleanClone` when `CI=true`.
@@ -244,31 +249,23 @@ Follow [Upgrading](docs/UPGRADING.md#0560) to move a product to this release. An
 
 ## 0.47.2
 
-- Scaffold `tools/agentic.policy` for product repos and run the agentic standard check from `lute run tools/check.luau`. A new product passes after the documented install steps.
-- The generated AGENTS.md routes each task through a “Where things are” table. STATE.md direction entries name the owner so a dated entry passes.
+- Scaffold `tools/agentic.policy` and run the agentic check from `tools/check.luau`; generated AGENTS.md routes tasks through "Where things are" and STATE.md direction entries name the owner.
 
 ## 0.47.1
 
-- Scaffold `lute run tools/check.luau` for product repos. It enforces strict Luau, comment and type rules, StyLua formatting, Verify lint rules, type analysis and product specs.
+- Scaffold `lute run tools/check.luau` for product repos (strict Luau, comments, types, StyLua, Verify lint, type analysis, and product specs).
 
 ## 0.47.0
 
-- Scaffold a product repo for Roblox experiences with shared operating documents, pinned tools, a lanes example and an acceptance ledger.
-- Check live scenario, checkpoint frame and motion clip citations before counting a ledger pass. Checklist totals now separate `source-pass`.
-- Seat the product CEO from unread reports, landings, lanes, owner decisions, an optional supervisor inbox and the ledger.
+- Scaffold a Roblox product repo with shared operating docs, pinned tools, a lanes example, and an acceptance ledger separating `source-pass` from live checkpoint/clip passes, plus product CEO seating.
 
 ## 0.46.1
 
-- `lanes continue` prints `QUEUED continuation for <lane>` after reading the saved request back, and fails when nothing was recorded.
-- The tier guide says what 0.46.0 got wrong: tiers map to a harness's large, mid and small current models and stay in step across harnesses. They are not one model at three efforts.
+- `lanes continue` prints `QUEUED continuation for <lane>` after readback; tier guide maps tiers to each harness's current model generation.
 
 ## 0.46.0
 
-- Hold new helper work for overdue reports. Read them with `lanes read`, and use `lanes wait --block` for the next result.
-- Offer slots in rank order across both pools, with continuations first on ties. Space starts one minute apart by default and give busy landings and releases priority. Show the last five landing times.
-- Run isolated screens at enqueue and again against the fetched trunk. Log check load and retry an isolated timeout or typechecker limit once under pressure.
-- Share clean-tree check passes across helper, batch and release worktrees with `check-runner`. Batch logs count hits and misses.
-- Raise the Antigravity light default from Gemini 3.5 Flash Lite to Gemini 4 Carbon. Map tiers to the current model generation and choose effort by task.
+- Hold new helper work for overdue reports (`lanes read`, `lanes wait --block`), offer slots in rank order with priority for busy landings/releases, isolate enqueue/trunk screens with pressure retries, share clean-tree passes via `check-runner`, and raise Antigravity light default to Gemini 4 Carbon.
 
 ## 0.44.0
 

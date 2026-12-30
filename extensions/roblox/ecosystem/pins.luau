@@ -6,33 +6,33 @@ export type Pin =
 local pins: { read [string]: Pin } = {
 	compose = {
 		source = "https://github.com/voidmeld/compose",
-		rev = "v0.12.3",
-		commit = "38c25d65a58f8894d571236a457efcaee6f2419f",
+		rev = "v0.15.2",
+		commit = "e4e8855cde2b8915b84d36f4ce8bcede9a08bbee",
 		dev = false,
 		follows = "facet",
 	},
 	facet = {
 		source = "https://github.com/josha/Facet",
-		rev = "v0.26.1",
-		commit = "466879adf05b943fa15e183b12721f3758cf3e9a",
+		rev = "v0.27.0",
+		commit = "5ea5e7734e8cd25ea712a29cb0ff65d6258ae890",
 		dev = false,
 	},
 	generate = {
 		source = "https://github.com/voidmeld/generate",
-		rev = "v0.21.2",
-		commit = "2240406abe6561b987e298ca67ddb5dcb42c168e",
+		rev = "v0.23.2",
+		commit = "d6d368cd8f4c26510de706074415d279ac04a37b",
 		dev = true,
 	},
 	play = {
 		source = "https://github.com/voidmeld/play",
-		rev = "v0.46.2",
-		commit = "9d921abf1f0a0b929b45d0c832e52c1d18b17455",
+		rev = "v0.47.0",
+		commit = "01ce5e7e5e3f11ed420b6ae328f46c43d8fe3b6b",
 		dev = false,
 	},
 	verify = {
 		source = "https://github.com/voidmeld/verify",
-		rev = "v0.32.0",
-		commit = "d013bc6f7253bbba5addf649e14a7c06c2a85f0e",
+		rev = "v0.35.0",
+		commit = "44dbf35a526a023deb7114313e57eb64946658e1",
 		dev = true,
 	},
 }
