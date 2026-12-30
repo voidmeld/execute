@@ -26,25 +26,37 @@ return spec(function(it, expect)
 	it("checks duplicate anchors, codes and exclusive plain coverage", function()
 		local files = {
 			["ACCEPTANCE.md"] = "|A-1|one|a|b|pass|\n|A-2|two|a|b|fail|",
-			["YARDSTICKS.md"] = "Shelf: `reference`\n|guide.md#title-1|A-1|\n|M-2|A-1|\n|Just has to work|A-2|",
+			["YARDSTICKS.md"] = "Shelf: `reference`\n|guide.md#title|A-1|\n|guide.md#title-1|A-1|\n|M-2|A-1|\n|Just has to work|A-2|",
 			["../reference/guide.md"] = "# Title\n# Title",
 			["../reference/acceptance-matrix.md"] = "|**M-2**|one|two|",
 		}
 		local config: check.Config = { shelfRoot = Double.returns("../reference") }
-		local read = Double.store(files).read
+		local reads = 0
+		local function read(path: string): string?
+			if path == "../reference/guide.md" then
+				reads += 1
+			end
+			return files[path]
+		end
 		expect(check(read, config)):toEqual({})
+		expect(reads):toBe(1)
 		files["../reference/guide.md"] = "# Title"
 		files["YARDSTICKS.md"] ..= "\n|Just has to work|A-1 A-3|"
 		expect(#check(read, config)):toBe(3)
 	end)
 	it("checks research documents and runs a clean clone only after fast checks pass", function()
 		local calls: { string } = {}
+		local reads = 0
 		local host: gate.Host = {
 			run = function(argv: { string })
 				table.insert(calls, table.concat(argv, " "))
 				return { exitcode = 0, stdout = if argv[1] == "git" then "gate.luau\0" else "", stderr = "" }
 			end,
-			read = Double.returns("[observed] Summary"),
+			exists = Double.returns(true),
+			read = function()
+				reads += 1
+				return "[observed] Summary"
+			end,
 			cleanClone = Double.returns({ "clone failed" }),
 		}
 		local config: gate.Config = {
@@ -54,6 +66,7 @@ return spec(function(it, expect)
 			cloneCommand = { "check" },
 		}
 		expect(gate(config, host, true)):toEqual({})
+		expect(reads):toBe(1)
 		expect(#calls):toBe(9)
 		expect(calls[9]):toContain("--ignore=**/.lute/**")
 		expect(gate(config, host)):toEqual({ "clone failed" })

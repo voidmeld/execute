@@ -207,9 +207,10 @@ function Screen.screen(
 	local paths = Screen.changed(run, base, tip, config.worktree)
 	local commands = precheck.commands(config, name, paths, base, batchSize)
 	local isParallel = precheck.parallel
+	local label = "precheck " .. name
 	local function runOne(command: { string })
 		local identity = if precheck.identity then precheck.identity(command, base) else nil
-		Screen.step(host, peers, progress, "precheck " .. name, command, config.worktree, alone, policy.cache, identity)
+		Screen.step(host, peers, progress, label, command, config.worktree, alone, policy.cache, identity)
 	end
 	local index = 1
 	while index <= #commands do
@@ -223,15 +224,15 @@ function Screen.screen(
 			else
 				local remaining = finish - index + 1
 				local failed: string? = nil
+				local function worker(command: { string })
+					local ok, problem = pcall(runOne, command)
+					if not ok and failed == nil then
+						failed = tostring(problem)
+					end
+					remaining -= 1
+				end
 				for pos = index, finish do
-					local command = commands[pos]
-					task.spawn(function()
-						local ok, problem = pcall(runOne, command)
-						if not ok and failed == nil then
-							failed = tostring(problem)
-						end
-						remaining -= 1
-					end)
+					task.spawn(worker, commands[pos])
 				end
 				while remaining > 0 do
 					task.wait(0.01)

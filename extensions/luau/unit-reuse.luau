@@ -1,6 +1,7 @@
 --!strict
 local Files = require("../../tools/lib/ops-files")
 local PassRecords = require("./pass-records")
+local PathText = require("./path-text")
 local Base = require("./unit-dependencies")
 export type Git = Base.Git
 export type Store = Base.Store
@@ -28,11 +29,11 @@ local UnitReuse = {
 }
 local function reached(paths: { string }): (dependencies: Dependencies) -> { string }
 	local text = "\n/" .. table.concat(paths, "/\n/") .. "/"
-	local starts: { number } = {}
+	local starts: { number } = table.create(#paths, 0)
 	local at: { [string]: { string } } = {}
 	local position = 1
-	for _, path in paths do
-		table.insert(starts, position)
+	for index, path in paths do
+		starts[index] = position
 		position += #path + 3
 		local name: string? = path
 		while name do
@@ -116,6 +117,14 @@ local function reached(paths: { string }): (dependencies: Dependencies) -> { str
 	end
 end
 function UnitReuse.cause(changed: { string }, dependencies: Dependencies): string?
+	for _, path in changed do
+		if dependencies.paths[path] then
+			return path
+		end
+	end
+	if #dependencies.directories == 0 and (not dependencies.named or #dependencies.named == 0) then
+		return nil
+	end
 	return reached(changed)(dependencies)[1]
 end
 function UnitReuse.stamp(runtime: string, dependencies: Dependencies, hashes: { [string]: string }): string?
@@ -191,10 +200,7 @@ local function untracked(lookup: Lookup): (dependencies: Dependencies) -> string
 		if not ok then
 			return "untracked files that Git cannot list"
 		end
-		local noted: { [string]: boolean } = {}
-		for _, path in dependencies.generated do
-			noted[path] = true
-		end
+		local noted = PathText.set(dependencies.generated)
 		for _, path in reach(dependencies) do
 			if not noted[path] then
 				table.insert(dependencies.generated, path)
@@ -235,6 +241,7 @@ function UnitReuse.plan(lookup: Lookup): Plan
 		end
 	end
 	local hashes = lookup.hash(generated)
+	local partial: { [string]: boolean } = {}
 	local plan: Plan = { skips = {}, causes = {}, stamps = {} }
 	for index, row in lookup.rows do
 		local open = dependencies[index].open
@@ -257,9 +264,6 @@ function UnitReuse.plan(lookup: Lookup): Plan
 			end
 			plan.causes[index] = plan.causes[index] or problem
 		end
-	end
-	local partial: { [string]: boolean } = {}
-	for index, row in lookup.rows do
 		if row.fixture and not plan.skips[index] then
 			partial[row.fixture] = true
 		end

@@ -38,14 +38,7 @@ export type Disk = {
 	read metadata: (string) -> { read size: number },
 }
 type Run = ({ string }, string) -> string
-local function matches(path: string, patterns: { string }): boolean
-	for _, pattern in patterns do
-		if path:find(pattern) then
-			return true
-		end
-	end
-	return false
-end
+local matches = require("../../extensions/luau/scoped-checks").matches
 local function words(text: string): string
 	return (text:gsub("(%l)(%u)", "%1 %2"):lower():gsub("[^%w]+", " "))
 end
@@ -87,6 +80,9 @@ local function inspect(diff: string, prefixes: { string }): (boolean, boolean)
 			local value = line:sub(2)
 			fields = fields and dataField(value)
 			moving = moving or motion(value, prefixes)
+			if moving and not fields then
+				return false, true
+			end
 		end
 	end
 	return changed and fields, moving
@@ -188,28 +184,28 @@ local function literalsOnly(diff: string, path: string): boolean
 	local luau = path:match("%.luau?$") ~= nil
 	local hunk, compared, same = false, false, true
 	local between = if luau then " " else "\0"
-	local removed, added = "", ""
+	local removed: { string }, added: { string } = {}, {}
 	local function code(text: string): string
 		return (text:gsub("%s+", " "):gsub(" ?([^%w_]) ?", "%1"))
 	end
 	local function settle()
-		same = same and code(removed) == code(added)
-		removed, added = "", ""
+		same = same and code(table.concat(removed)) == code(table.concat(added))
+		table.clear(removed)
+		table.clear(added)
 	end
 	for line in diff:gmatch("[^\n]+") do
 		if line:match("^diff %-%-git ") then
 			hunk = false
 		elseif line:match("^@@ ") then
 			settle()
+			if not same then
+				return false
+			end
 			hunk = true
 		elseif hunk and line:match("^[+-]") then
 			compared = true
 			local shaped = shape(line:sub(2), luau) .. between
-			if line:sub(1, 1) == "+" then
-				added ..= shaped
-			else
-				removed ..= shaped
-			end
+			table.insert(if line:sub(1, 1) == "+" then added else removed, shaped)
 		end
 	end
 	settle()

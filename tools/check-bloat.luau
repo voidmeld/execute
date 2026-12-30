@@ -21,7 +21,7 @@ end
 local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 	local function arr(v: unknown): { unknown }
 		assert(type(v) == "table")
-		local out: { unknown } = {}
+		local out: { unknown } = table.create(#v)
 		for i, item in v do
 			assert(i == #out + 1)
 			table.insert(out, item)
@@ -33,7 +33,7 @@ local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 		local policyHash, entries: { [string]: BloatCheck.CachedFile } = root[2], {}
 		assert(root[1] == 1 and type(policyHash) == "string" and (#root - 2) % 4 == 0)
 		for i = 3, #root, 4 do
-			local file, key, lines, list = root[i], root[i + 1], root[i + 2], arr(root[i + 3])
+			local file, key, lines, list = root[i], root[i + 1], root[i + 2], root[i + 3]
 			assert(
 				type(file) == "string"
 					and type(key) == "string"
@@ -42,8 +42,9 @@ local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 					and lines % 1 == 0
 			)
 			local found: { BloatCheck.Finding } = {}
-			for _, rawItem in list do
-				assert(type(rawItem) == "string")
+			assert(type(list) == "table")
+			for index, rawItem in list do
+				assert(index == #found + 1 and type(rawItem) == "string")
 				local l, r, d = rawItem:match("^(%d+)\t([^\t]+)\t(.+)$")
 				local line = assert(tonumber(l))
 				assert(line >= 1 and r and d)
@@ -55,14 +56,12 @@ local function decodeCache(raw: string): (BloatCheck.Cache?, number)
 	end)
 	return if ok then parsed else nil, if ok then count else 0
 end
-local dirty: { [string]: boolean }, paths: { string }, keys: { [string]: string }, seen: { [string]: boolean } =
-	{}, {}, {}, {}
+local dirty: { [string]: boolean }, paths: { string }, keys: { [string]: string } = {}, {}, {}
 for file in Ops.gitRun(process.run, ".", "diff-files", "--name-only", "-z"):gmatch("[^%z]+") do
 	dirty[file] = true
 end
 local function addFile(file: string, blob: string?)
-	if not seen[file] then
-		seen[file] = true
+	if not keys[file] then
 		local ok, meta = pcall(fs.metadata, file)
 		if ok and meta.type == "file" then
 			table.insert(paths, file)
@@ -70,14 +69,14 @@ local function addFile(file: string, blob: string?)
 		end
 	end
 end
-for entry in Ops.gitRun(process.run, ".", "ls-files", "-z", "--stage"):gmatch("[^%z]+") do
-	local mode, sha, stage, file = entry:match("^(%d+) (%x+) (%d)\t(.+)$")
-	if file then
-		addFile(file, if (mode == "100644" or mode == "100755") and stage == "0" then sha else nil)
+local listed = Ops.gitRun(process.run, ".", "ls-files", "-zt", "--stage", "--others", "--exclude-standard")
+for entry in listed:gmatch("[^%z]+") do
+	if entry:sub(1, 2) == "? " then
+		addFile(entry:sub(3), nil)
+	else
+		local mode, sha, stage, file = entry:match("^. (%d+) (%x+) (%d)\t(.+)$")
+		addFile(assert(file), if (mode == "100644" or mode == "100755") and stage == "0" then sha else nil)
 	end
-end
-for file in Ops.gitRun(process.run, ".", "ls-files", "-z", "--others", "--exclude-standard"):gmatch("[^%z]+") do
-	addFile(file, nil)
 end
 local gitDir = if process.env.EXECUTE_BLOAT_FRESH == "1"
 	then nil

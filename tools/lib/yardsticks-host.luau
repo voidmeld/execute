@@ -49,13 +49,22 @@ return function(read: Read, config: Config): { string }
 	elseif config.requireShelf then
 		problem(shelf .. " is not checked out")
 	end
+	local headings: { [string]: { [string]: boolean } } = {}
 	local function exists(name: string): boolean
 		local file, anchor = name:match("^([%w_%-/]+%.md)#?(.*)$")
 		if not file or not root then
 			return codes[name] == true
 		end
-		local content = read(assert(root) .. "/" .. file)
-		return content ~= nil and (anchor == "" or anchors(content)[assert(anchor):lower()] == true)
+		local index = headings[file]
+		if not index then
+			local content = read(assert(root) .. "/" .. file)
+			if not content or anchor == "" then
+				return content ~= nil
+			end
+			index = anchors(content)
+			headings[file] = index
+		end
+		return anchor == "" or index[assert(anchor):lower()] == true
 	end
 	local mapped: { [string]: boolean } = {}
 	rows(text, function(row)

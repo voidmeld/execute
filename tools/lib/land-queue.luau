@@ -198,8 +198,8 @@ local function drain(
 			if problem then
 				problems[entry.lane] = problem
 			end
-			local baseline = Files.readFile(path .. ".tip")
-			local unchanged = open and not clean and tip ~= nil and baseline ~= nil and tip(entry.lane) == baseline
+			local baseline = if open and not clean and tip then Files.readFile(path .. ".tip") else nil
+			local unchanged = tip ~= nil and baseline ~= nil and tip(entry.lane) == baseline
 			local settled = if clean then open and problem == nil else unchanged
 			table.insert(if settled then requeued else interrupted, entry)
 		end
@@ -224,28 +224,20 @@ local function drain(
 		Base.clearLeaderFiles(owner)
 	end
 	local created: { [string]: number } = {}
-	local function age(entry: Entry): number
-		local found = created[entry.id]
-		if not found then
-			found = (if born then born(entry.lane) else nil) or math.huge
-			created[entry.id] = found
-		end
-		return found
-	end
 	local function rank(entry: Entry): number
 		return if entry.hold then 0 elseif entry.front then 1 else 2
 	end
 	if born then
 		for _, entry in pending do
-			age(entry)
+			created[entry.id] = born(entry.lane) or math.huge
 		end
 	end
 	table.sort(pending, function(a: Entry, b: Entry): boolean
 		if rank(a) ~= rank(b) then
 			return rank(a) < rank(b)
 		end
-		if born and age(a) ~= age(b) then
-			return age(a) < age(b)
+		if born and created[a.id] ~= created[b.id] then
+			return created[a.id] < created[b.id]
 		end
 		return a.sequence < b.sequence
 	end)
@@ -254,30 +246,26 @@ local function drain(
 	local requests = Lock.with(dir .. "/enqueue.lock", "tick", function(): { Request }
 		local alone: Entry? = nil
 		local reasons: { [string]: string } = {}
+		local fix: Entry? = nil
 		for _, entry in pending do
 			local reason = Files.readFile(dir .. "/" .. entry.id .. ".txt")
-			if reason ~= nil then
-				reasons[entry.id] = reason
-				if not recorded[entry.id] then
-					if Outcome.namesFix(reason) then
-						alone = entry
-						break
-					elseif entry.hold and not alone then
-						alone = entry
-					end
+			reasons[entry.id] = reason
+			if reason and not recorded[entry.id] and not fix then
+				if Outcome.namesFix(reason) then
+					fix = entry
+				elseif entry.hold and not alone then
+					alone = entry
 				end
 			end
 		end
+		alone = fix or alone
 		local selected: { Request } = {}
 		for _, entry in pending do
-			local path = dir .. "/" .. entry.id
 			local reason = reasons[entry.id]
-			if reason == nil then
-				reason = Files.readFile(path .. ".txt")
-			end
-			if reason == nil then
+			if not reason then
 				continue
 			end
+			local path = dir .. "/" .. entry.id
 			if recorded[entry.id] then
 				Base.clear(path)
 			elseif (alone == nil or alone == entry) and #batch < limit then

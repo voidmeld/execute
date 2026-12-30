@@ -125,13 +125,6 @@ end
 local function trimmed(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or ""
 end
-local function lines(text: string): { string }
-	local out: { string } = {}
-	for line in string.gmatch(text, "[^\r\n]+") do
-		table.insert(out, line)
-	end
-	return out
-end
 local function git(host: Host, arguments: { string }, cwd: string?): CommandResult
 	return host.run({ "git", table.unpack(arguments) }, cwd)
 end
@@ -180,7 +173,7 @@ local function lfsPointers(host: Host): ({ string }?, string?)
 		return nil, detailOf(listed)
 	end
 	local pointers: { string } = {}
-	for _, line in lines(listed.stdout) do
+	for line in listed.stdout:gmatch("[^\r\n]+") do
 		local marker, path = string.match(line, "^%x+ ([%*%-]) (.+)$")
 		if marker == "-" then
 			table.insert(pointers, assert(path))
@@ -214,8 +207,7 @@ local function lockHash(lock: Lock, host: Host): string?
 	local hashed = git(host, { "hash-object", lock.path })
 	return if Command.passed(hashed) then trimmed(hashed.stdout) else nil
 end
-local function lockStale(lock: Lock, host: Host): string?
-	local current = lockHash(lock, host)
+local function lockStale(lock: Lock, host: Host, current: string?): string?
 	if current == nil then
 		return "cannot hash " .. lock.path
 	end
@@ -229,7 +221,7 @@ local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
 	if current == nil then
 		return stepResult(name, "FAIL", "cannot hash " .. lock.path)
 	end
-	if lockStale(lock, host) == nil then
+	if lockStale(lock, host, current) == nil then
 		return stepResult(name, "SKIP", ("%s already synced"):format(lock.path))
 	end
 	local synced = hostStep(name, lock.sync, host)
@@ -242,18 +234,18 @@ local function lockStep(name: string, lock: Lock, host: Host): StepOutcome
 	end
 	return synced
 end
-local function listing(host: Host, arguments: { string }): ({ string }, string?)
+local function listing(host: Host, arguments: { string }): (string, string?)
 	local listed = git(host, arguments)
 	if not Command.passed(listed) then
-		return {}, ("git %s: %s"):format(arguments[1], detailOf(listed))
+		return "", ("git %s: %s"):format(arguments[1], detailOf(listed))
 	end
-	return lines(listed.stdout), nil
+	return listed.stdout, nil
 end
 local function newestSource(input: Input, host: Host): (string?, number, string?)
 	local listed, problem = listing(host, { "ls-files", "--", table.unpack(input.sources) })
 	local newest: string? = nil
 	local newestTime = 0
-	for _, path in listed do
+	for path in listed:gmatch("[^\r\n]+") do
 		local modified = host.modified(path)
 		if modified ~= nil and modified > newestTime then
 			newest, newestTime = path, modified
@@ -311,7 +303,7 @@ local function staleManifests(config: Config, host: Host): ({ string }, string?)
 		listing(host, { "ls-files", "--others", "--ignored", "--exclude-standard", "--", manifests.pathspec })
 	local keep = PathText.set(manifests.keep)
 	local stale: { string } = {}
-	for _, path in listed do
+	for path in listed:gmatch("[^\r\n]+") do
 		if not keep[path] and string.sub(path, -1) ~= "/" then
 			table.insert(stale, path)
 		end
@@ -371,7 +363,7 @@ local function freshness(config: Config, host: Host): { Finding }
 		report("base_moved", base, detail, ("git rebase %s, then rerun setup"):format(base))
 	end
 	local lock = config.lock
-	local unsynced = if lock then lockStale(lock, host) else nil
+	local unsynced = if lock then lockStale(lock, host, lockHash(lock, host)) else nil
 	if lock and unsynced then
 		report("lock_changed", lock.path, unsynced, table.concat(lock.sync, " "))
 	end

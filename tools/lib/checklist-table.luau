@@ -1,16 +1,17 @@
 --!strict
+local PIPE, ESCAPE = string.byte("|"), string.byte("\\")
 local function cells(line: string): ({ string }, boolean)
 	local out: { string } = {}
 	local start = 2
 	local escaped = false
 	for index = 2, #line do
-		local char = line:sub(index, index)
-		if char == "|" and not escaped then
+		local char = line:byte(index)
+		if char == PIPE and not escaped then
 			local cell = line:sub(start, index - 1)
 			table.insert(out, (cell:gsub("^%s*(.-)%s*$", "%1")))
 			start = index + 1
 		end
-		escaped = char == "\\" and not escaped
+		escaped = char == ESCAPE and not escaped
 	end
 	return out, line:find("%S", start) == nil
 end

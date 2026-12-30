@@ -23,6 +23,8 @@ doc docs/api/checks.md
 doc docs/api/landing.md
 doc docs/api/lanes.md
 doc docs/api/modules.md
+doc docs/api/lane-modules.md
+doc docs/api/delivery-modules.md
 doc docs/api/operator.md
 doc docs/api/packages.md
 doc docs/api/product-kit.md

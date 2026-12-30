@@ -3,6 +3,7 @@ local task = require("@std/task")
 local HostLoad = require("./host-load")
 local Lock = require("./land-lock")
 local OpsSlots = require("./ops-slots")
+local PathText = require("../../extensions/luau/path-text")
 local CheckPool = {}
 CheckPool.DEFAULT_TOTAL = 4
 CheckPool.DEFAULT_HEAVY = 2
@@ -188,21 +189,24 @@ function CheckPool.run(pool: Pool, phases: { { Job } }, options: RunOptions?): O
 		end
 	end
 	for _, phase in phases do
-		local pending = table.clone(phase)
-		local running, activeHeavy = 0, 0
-		while running > 0 or (#pending > 0 and not stop) do
+		local light: { number }, heavy: { number } = {}, {}
+		for i, job in phase do
+			table.insert(if job.heavy then heavy else light, i)
+		end
+		local nextLight, nextHeavy, running, activeHeavy = 1, 1, 0, 0
+		while running > 0 or (not stop and (light[nextLight] or heavy[nextHeavy])) do
 			while not stop and running < limits.jobs do
-				local index = nil
-				for i, job in pending do
-					if not job.heavy or activeHeavy < limits.heavy then
-						index = i
-						break
-					end
-				end
-				if not index then
+				local a, b = light[nextLight], if activeHeavy < limits.heavy then heavy[nextHeavy] else nil
+				if not a and not b then
 					break
 				end
-				local job = assert(table.remove(pending, index))
+				local useHeavy = b and (not a or b < a)
+				local job = phase[if useHeavy then assert(b) else a]
+				if useHeavy then
+					nextHeavy += 1
+				else
+					nextLight += 1
+				end
 				running += 1
 				if job.heavy then
 					activeHeavy += 1
@@ -245,22 +249,16 @@ function CheckPool.reuse(
 		return { run = table.clone(targets), reused = {}, record = function() end }
 	end
 	local plan = lookup(names)
-	local hits: { [string]: boolean } = {}
-	local pending: { [string]: boolean } = {}
-	for _, name in plan.hits do
-		hits[name] = allowed[name]
-	end
-	for _, name in plan.pending do
-		pending[name] = allowed[name] and not hits[name]
-	end
+	local hits = PathText.set(plan.hits)
+	local pending = PathText.set(plan.pending)
 	local run, reused = {}, {}
 	for _, name in targets do
-		table.insert(if hits[name] then reused else run, name)
+		table.insert(if allowed[name] and hits[name] then reused else run, name)
 	end
 	local function record(passed: { string })
 		local completed = {}
 		for _, name in passed do
-			if pending[name] then
+			if allowed[name] and pending[name] and not hits[name] then
 				table.insert(completed, name)
 			end
 		end

@@ -2,7 +2,7 @@
 
 ## Lanes
 
-A lane is an agent working on its own Git branch in a linked worktree. `tools/lib/lane-operations.luau` (see [module reference](modules.md#lanes)) dispatches briefs, monitors reports/caps, drains [reviewed landings](landing.md#reviewed-landings-on-a-posix-host), and runs [lane hygiene](#lane-hygiene). `run` takes all host operations via `Deps` (see `examples/lanes.luau`).
+A lane is an agent working on its own Git branch in a linked worktree. `tools/lib/lane-operations.luau` (see [module reference](lane-modules.md#lanes)) dispatches briefs, monitors reports/caps, drains [reviewed landings](landing.md#reviewed-landings-on-a-posix-host), and runs [lane hygiene](#lane-hygiene). `run` takes all host operations via `Deps` (see `examples/lanes.luau`).
 
 ### `LaneOperations.classify`
 

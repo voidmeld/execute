@@ -6,7 +6,7 @@
 
 `promotion.cachedRemote(remote, ttlSeconds?, clock?)` wraps a remote reader and reuses its revision for `ttlSeconds` (default 30). It never keeps a missing revision or a problem. A trunk change can stay unseen for that long, so pass the uncached reader where a stage needs the current trunk.
 
-`promotion.supervise(command, supervision)` runs a stage child and monitors `beatPath` (`encodeBeat({ pid, at, phase, budget })`) every 2s, killing silent trees via `killTree` ([`LaneProcess.killTree`](modules.md#toolsliblane-processluau)) and returning nonzero + stall reason. `stopPath`/`SIGINT`/`SIGTERM` calls `interrupted` and exits 143/130. Optional flags: `pidPath` (records stage PID via `/bin/sh`), `parentAlive()` (returns `parent_lost` on false), `onStall(pid)` (60s hook before kill), `capture` (captures stdout/stderr via files and appends the runner's own reason on exit 124 or 127).
+`promotion.supervise(command, supervision)` runs a stage child and monitors `beatPath` (`encodeBeat({ pid, at, phase, budget })`) every 2s, killing silent trees via `killTree` ([`LaneProcess.killTree`](lane-modules.md#toolsliblane-processluau)) and returning nonzero + stall reason. `stopPath`/`SIGINT`/`SIGTERM` calls `interrupted` and exits 143/130. Optional flags: `pidPath` (records stage PID via `/bin/sh`), `parentAlive()` (returns `parent_lost` on false), `onStall(pid)` (60s hook before kill), `capture` (captures stdout/stderr via files and appends the runner's own reason on exit 124 or 127).
 
 Helpers: `bounded(call, seconds, log?)` (cancels yielding call at limit with `bounded_timed_out:<n>s`), `boundedRead`, `parallel` (throw -> exit 127), `pruneCheckouts(host, prefix, keep)`, `sourceEntries`, `resolveLfs`.
 
@@ -102,7 +102,7 @@ A missing file or other Git failure returns nil and `working_batch_failed:` with
 
 ## Frozen files and independent place jobs
 
-Resolve tools once with [ToolBinaries.project](modules.md#extensionsluautool-binariesluau). Pass its git path to GitBatch and capture its rojo or lute path in each job.
+Resolve tools once with [ToolBinaries.project](delivery-modules.md#extensionsluautool-binariesluau). Pass its git path to GitBatch and capture its rojo or lute path in each job.
 
 `extensions/luau/git-batch` accepts a `GitBatch.Host` with `git` and `batch(argv, stdin) -> (stdout?, error?)`. Run argv once at the repository root. Preserve binary streams and return nil plus diagnostics on process failure.
 For Lute, redirect through private temporary files with positional arguments and remove them on every exit. Git must support `cat-file --batch -Z`.
