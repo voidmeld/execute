@@ -44,6 +44,32 @@ export type Checkout = {
 local function records(clock: { now: number }): UnitReuse.Records
 	return { store = (Extensions.memoryStore(clock)), root = "/reuse", keep = 4, keepSeconds = 3600 }
 end
+local function untracked(entries: { string }, candidates: { string }): ({ string }, string?, { [string]: string })
+	local known: { [string]: string } = { out = "dir" }
+	for _, path in entries do
+		known[path] = "file"
+	end
+	local files = { ["scan.luau"] = 'list("out")\nread("part-" .. name .. ".txt")', extra = "" }
+	local hashed: { string } = {}
+	local hashes: { [string]: string } = {}
+	local plan = UnitReuse.plan({
+		records = records({ now = 1000 }),
+		group = "group",
+		runtime = "runtime",
+		commit = "beef01",
+		rows = { { unit = "unit", entries = entries } },
+		tree = UnitReuse.tree(source(files), kinds(known), set({ "scan.luau" })),
+		git = git("", "", { others = table.concat(candidates, "\0") }),
+		hash = function(paths)
+			hashed = paths
+			for _, path in paths do
+				hashes[path] = path
+			end
+			return hashes
+		end,
+	})
+	return hashed, plan.stamps[1], hashes
+end
 local function rerun(before: Checkout, changed: string?, after: Checkout?): string?
 	local clock = { now = 1000 }
 	local store = records(clock)
@@ -121,6 +147,7 @@ local vendored: UnitReuse.Vendored = { prefix = "vendor/", pins = { "deps.lock" 
 local tracked = set({ unit, spec, "src/ui.luau", "docs/GUIDE.md", "docs/STATE.md", "deps.lock" })
 return {
 	records = records,
+	untracked = untracked,
 	git = git,
 	rerun = rerun,
 	set = set,

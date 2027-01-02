@@ -3,6 +3,11 @@
 List releases with `git tag --list 'v*' --sort=-version:refname` and compare them with `git log --first-parent --oneline <older-tag>..<newer-tag>`.
 An entry that starts with **Breaking:** needs action from an existing adopter; [Upgrading](docs/UPGRADING.md) gives the step.
 
+## 0.70.2
+
+- Sped up `UnitReuse.plan` by indexing each list of untracked or changed paths once for all units. Exact matches still follow Git's order, and generated file fingerprints stay the same.
+- Updated `--roblox-ecosystem` to Verify `v0.35.1`, which fixes environment metatable retention and localizes child-name index invalidation.
+
 ## 0.70.1
 
 - Updated `--roblox-ecosystem` to Facet `v0.27.1`, which adds stick-press activation and fixes wrapped text floor cleanup and fading outlines.
