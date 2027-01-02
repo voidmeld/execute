@@ -242,6 +242,33 @@ return spec(function(it, expect, describe)
 			expect(rerun(at, "src/ui/fixtures/a.json")):toBe("src/ui/fixtures/a.json")
 			expect(rerun(at, "src/data/b.json")):toBe("src/data/b.json")
 		end)
+		it("prefers the first exact change in Git order over directory and named matches", function()
+			local files = { ["a.verify.luau"] = 'list("out")\nread("part-" .. name .. ".txt")', ["out/old"] = "" }
+			local at: Checkout = { files = files, entries = { "a.verify.luau", "out/old" } }
+			expect(rerun(at, "out/new\0part-b.txt\0out/old\0a.verify.luau\0out/old")):toBe("out/old")
+			expect(rerun(at, "out/old\0a.verify.luau")):toBe("out/old")
+			expect(rerun(at, "part-b.txt\0out/new")):toBe("out/new")
+			expect(rerun(at, "part-z.txt\0part-b.txt")):toBe("part-b.txt")
+		end)
+		it("fingerprints overlapping exact, directory and named matches once in sorted order", function()
+			local paths = { "part-z.txt", "out/b", "out/part-a.txt", "extra", "out/part-a.txt", "unrelated" }
+			local hashed, stamp, hashes = Base.untracked({ "scan.luau", "out/part-a.txt", "extra" }, paths)
+			local expected = { "extra", "out/b", "out/part-a.txt", "part-z.txt" }
+			local inputs: UnitReuse.Dependencies = { paths = {}, directories = {}, generated = expected }
+			expect(hashed):toEqual(expected)
+			expect(stamp):toBe(UnitReuse.stamp("runtime", inputs, hashes))
+		end)
+		it("intersects empty and uneven sets of exact paths in either direction", function()
+			local many: { string } = {}
+			for index = 1, 3243 do
+				many[index] = "data/" .. index
+			end
+			local few = { "data/9", "data", "data/3243", "data/9" }
+			expect((Base.untracked(few, many))):toEqual({ "data/3243", "data/9" })
+			expect((Base.untracked(many, few))):toEqual({ "data/3243", "data/9" })
+			expect((Base.untracked(many, {}))):toEqual({})
+			expect((Base.untracked({}, many))):toEqual({})
+		end)
 		it("fingerprints the untracked and ignored files that a unit names or reaches", function()
 			local tracked = {
 				["a.verify.luau"] = 'local ids = require("./ids")\nlist("build/out")\nread(".cache/a.txt")',

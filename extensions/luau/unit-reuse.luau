@@ -1,5 +1,6 @@
 --!strict
 local Files = require("../../tools/lib/ops-files")
+local Ops = require("../../tools/lib/ops-util")
 local PassRecords = require("./pass-records")
 local PathText = require("./path-text")
 local Base = require("./unit-dependencies")
@@ -27,12 +28,22 @@ local UnitReuse = {
 	dependencies = Base.api.dependencies,
 	STALE = Base.api.STALE,
 }
+local function appendUnique(found: { string }, seen: { [string]: boolean }, more: { string })
+	for _, path in more do
+		if not seen[path] then
+			seen[path] = true
+			table.insert(found, path)
+		end
+	end
+end
 local function reached(paths: { string }): (dependencies: Dependencies) -> { string }
 	local text = "\n/" .. table.concat(paths, "/\n/") .. "/"
 	local starts: { number } = table.create(#paths, 0)
+	local firstIndex: { [string]: number } = {}
 	local at: { [string]: { string } } = {}
 	local position = 1
 	for index, path in paths do
+		firstIndex[path] = firstIndex[path] or index
 		starts[index] = position
 		position += #path + 3
 		local name: string? = path
@@ -70,48 +81,54 @@ local function reached(paths: { string }): (dependencies: Dependencies) -> { str
 		return found
 	end
 	local appeared: { [Named]: { string } } = {}
+	local function earlier(a: string, b: string): boolean
+		return firstIndex[a] < firstIndex[b]
+	end
 	return function(dependencies: Dependencies): { string }
 		local found: { string } = {}
-		local seen: { [string]: boolean } = {}
-		local function add(more: { string })
-			for _, path in more do
-				if not seen[path] then
-					seen[path] = true
+		if #paths == 0 then
+			return found
+		end
+		local remaining = #paths
+		for _ in dependencies.paths do
+			remaining -= 1
+			if remaining == 0 then
+				break
+			end
+		end
+		if remaining == 0 then
+			for index, path in paths do
+				if dependencies.paths[path] and firstIndex[path] == index then
 					table.insert(found, path)
 				end
 			end
-		end
-		for _, path in paths do
-			if dependencies.paths[path] and not seen[path] then
-				seen[path] = true
-				table.insert(found, path)
+		else
+			for path, included in dependencies.paths do
+				if included and firstIndex[path] then
+					table.insert(found, path)
+				end
 			end
+			table.sort(found, earlier)
 		end
+		local seen = PathText.set(found)
 		for _, directory in dependencies.directories do
-			add(at[directory] or {})
+			appendUnique(found, seen, at[directory] or {})
 		end
 		for _, scan in dependencies.named or {} do
 			local new = appeared[scan]
 			if new == nil then
+				new = {}
 				local once: { [string]: boolean } = {}
 				for name in scan.absent or {} do
-					for _, path in at[name] or {} do
-						once[path] = true
-					end
+					appendUnique(new, once, at[name] or {})
 				end
 				for _, pattern in scan.built or {} do
-					for _, path in match(pattern) do
-						once[path] = true
-					end
-				end
-				new = {}
-				for path in once do
-					table.insert(new, path)
+					appendUnique(new, once, match(pattern))
 				end
 				table.sort(new)
 				appeared[scan] = new
 			end
-			add(new)
+			appendUnique(found, seen, new)
 		end
 		return found
 	end
@@ -187,58 +204,41 @@ function UnitReuse.record(records: Records, group: string, unit: string, commit:
 	end
 end
 local OTHERS = { "ls-files", "-z", "--others", "--", ".", ":(exclude,glob).*/**" }
-local function untracked(lookup: Lookup): (dependencies: Dependencies) -> string?
-	local ok, output = lookup.git(OTHERS)
-	local others: { string } = {}
-	for path in (if ok then output else ""):gmatch("[^\0]+") do
-		if not vendoredPath(lookup.tree, path) then
-			table.insert(others, path)
-		end
-	end
-	local reach = reached(others)
-	return function(dependencies: Dependencies): string?
-		if not ok then
-			return "untracked files that Git cannot list"
-		end
-		local noted = PathText.set(dependencies.generated)
-		for _, path in reach(dependencies) do
-			if not noted[path] then
-				table.insert(dependencies.generated, path)
-			end
-		end
-		table.sort(dependencies.generated)
-		return nil
-	end
-end
 function UnitReuse.plan(lookup: Lookup): Plan
 	local diffs: { [string]: (dependencies: Dependencies) -> { string } } = {}
 	local unknown: { [string]: boolean } = {}
 	local function cause(since: string, dependencies: Dependencies): string?
-		if not diffs[since] and not unknown[since] then
+		if not diffs[since] then
 			local ok, output = lookup.git({ "diff", "--name-only", "--no-renames", since, lookup.commit, "-z" })
-			local paths: { string } = {}
-			for path in output:gmatch("[^\r\n\0]+") do
-				table.insert(paths, path)
-			end
 			unknown[since] = not ok
-			diffs[since] = reached(paths)
+			diffs[since] = reached(Ops.matches(output, "[^\r\n\0]+"))
 		end
 		return if unknown[since] then "unknown commit " .. since else diffs[since](dependencies)[1]
 	end
-	local extend = untracked(lookup)
+	local listed, output = lookup.git(OTHERS)
+	local others: { string } = {}
+	for path in (if listed then output else ""):gmatch("[^\0]+") do
+		if not vendoredPath(lookup.tree, path) then
+			table.insert(others, path)
+		end
+	end
+	local untracked = reached(others)
 	local dependencies: { Dependencies } = {}
 	local generated: { string } = {}
 	local hashed: { [string]: boolean } = {}
 	for index, row in lookup.rows do
 		local found = UnitReuse.dependencies(row.entries, lookup.tree)
-		found.open = found.open or extend(found)
-		dependencies[index] = found
-		for _, path in found.generated do
-			if not hashed[path] then
-				hashed[path] = true
-				table.insert(generated, path)
+		if not listed then
+			found.open = found.open or "untracked files that Git cannot list"
+		elseif not found.open then
+			local more = untracked(found)
+			if #more > 0 then
+				appendUnique(found.generated, PathText.set(found.generated), more)
+				table.sort(found.generated)
 			end
 		end
+		dependencies[index] = found
+		appendUnique(generated, hashed, found.generated)
 	end
 	local hashes = lookup.hash(generated)
 	local partial: { [string]: boolean } = {}
